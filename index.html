@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Financeiro Pessoal</title>
+<meta name="description" content="Painel financeiro pessoal: movimentações, categorias e cartões.">
+<meta name="theme-color" content="#0d1f1a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Financeiro">
+<style>
+:root{
+  --bg:#0d1f1a; --bg2:#122a22; --card:#17342a; --card2:#1c4033;
+  --text:#eef6f2; --muted:#9db8ad; --teal:#5ecfb0; --amber:#d6a456;
+  --red:#f08a80; --line:rgba(94,207,176,.16); --radius:16px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:10;background:rgba(13,31,26,.92);
+  backdrop-filter:blur(10px);padding:calc(14px + env(safe-area-inset-top)) 18px 10px;
+  border-bottom:1px solid var(--line)}
+header h1{margin:0;font-size:20px;letter-spacing:.2px}
+header .sub{color:var(--muted);font-size:13px;margin-top:2px}
+main{max-width:720px;margin:0 auto;padding:16px 14px 24px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  padding:16px;margin-bottom:12px}
+.card h2{margin:0 0 12px;font-size:15px;color:var(--teal);font-weight:600}
+.monthbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.monthbar button{background:var(--card);color:var(--text);border:1px solid var(--line);
+  width:40px;height:40px;border-radius:12px;font-size:18px;cursor:pointer}
+.monthbar .mes{font-size:17px;font-weight:600;text-transform:capitalize}
+.kpis{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.kpi{background:var(--bg2);border-radius:12px;padding:12px 10px;text-align:center}
+.kpi .rot{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+.kpi .val{font-size:16px;font-weight:700;margin-top:4px;word-break:break-word}
+.pos{color:var(--teal)} .neg{color:var(--red)} .amb{color:var(--amber)}
+.catrow{margin-bottom:12px}
+.catrow .top{display:flex;justify-content:space-between;font-size:14px;margin-bottom:5px}
+.catrow .top .nome{display:flex;align-items:center;gap:8px}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.bar{height:8px;background:var(--bg2);border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:99px;background:var(--teal)}
+.bar i.over{background:var(--red)}
+.catrow .meta{font-size:12px;color:var(--muted);margin-top:4px}
+.evo{display:flex;align-items:flex-end;gap:8px;height:110px;padding-top:8px}
+.evo .col{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end}
+.evo .bars{display:flex;align-items:flex-end;gap:3px;height:78px}
+.evo .b{width:12px;border-radius:4px 4px 0 0}
+.evo .b.rec{background:var(--teal)} .evo .b.desp{background:var(--amber)}
+.evo .rot{font-size:11px;color:var(--muted);text-transform:capitalize}
+input,select,textarea{width:100%;background:var(--bg2);color:var(--text);
+  border:1px solid var(--line);border-radius:12px;padding:12px;font-size:16px;margin-bottom:10px}
+label{font-size:13px;color:var(--muted);display:block;margin:6px 0 4px}
+.btn{display:block;width:100%;background:var(--teal);color:#0d1f1a;border:0;border-radius:12px;
+  padding:14px;font-size:16px;font-weight:700;cursor:pointer;text-align:center}
+.btn.sec{background:var(--card2);color:var(--text);border:1px solid var(--line)}
+.btn.danger{background:transparent;color:var(--red);border:1px solid rgba(240,138,128,.4)}
+.btn+.btn{margin-top:10px}
+.filtros{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mov{display:flex;justify-content:space-between;gap:12px;padding:12px 2px;
+  border-bottom:1px solid var(--line);cursor:pointer}
+.mov:last-child{border-bottom:0}
+.mov .desc{font-size:14px;line-height:1.35}
+.mov .info{font-size:12px;color:var(--muted);margin-top:3px}
+.mov .valor{font-size:15px;font-weight:700;white-space:nowrap;text-align:right}
+.mov .valor .parc{display:block;font-size:11px;color:var(--muted);font-weight:400}
+.tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:99px;
+  background:var(--bg2);color:var(--muted);margin-left:6px;vertical-align:1px}
+.linha{display:flex;justify-content:space-between;font-size:14px;padding:7px 0;
+  border-bottom:1px solid var(--line)}
+.linha:last-child{border-bottom:0}
+.linha .rot{color:var(--muted)}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:10;display:flex;
+  background:rgba(18,42,34,.97);border-top:1px solid var(--line);
+  padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;border:0;color:var(--muted);font-size:11px;
+  padding:9px 2px 7px;cursor:pointer}
+nav button .ic{display:block;font-size:20px;margin-bottom:2px}
+nav button.ativo{color:var(--teal)}
+.vazio{text-align:center;color:var(--muted);padding:28px 10px;line-height:1.55;font-size:15px}
+.aviso{background:rgba(214,164,86,.12);border:1px solid rgba(214,164,86,.35);
+  border-radius:12px;padding:12px;font-size:13px;line-height:1.5;margin-bottom:12px}
+dialog{background:var(--card);color:var(--text);border:1px solid var(--line);
+  border-radius:18px;padding:20px;width:min(92vw,480px);max-height:88vh;overflow:auto}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog h3{margin:0 0 6px;font-size:17px}
+dialog .sub{color:var(--muted);font-size:13px;margin-bottom:14px;line-height:1.5}
+.small{font-size:12px;color:var(--muted);line-height:1.55}
+.clicavel{cursor:pointer}
+.clicavel:active{opacity:.65}
+.catrow.clicavel{padding:6px 4px;margin:0 -4px 8px;border-radius:10px}
+.seta{color:var(--muted);font-weight:700}
+#toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));
+  transform:translate(-50%,16px);background:var(--teal);color:#0d1f1a;font-weight:600;
+  font-size:15px;padding:13px 20px;border-radius:99px;box-shadow:0 8px 28px rgba(0,0,0,.45);
+  opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:60;
+  max-width:calc(100vw - 32px);text-align:center}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+#toast .girando{display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;
+  border:2px solid rgba(13,31,26,.3);border-top-color:#0d1f1a;border-radius:50%;
+  animation:girar .7s linear infinite}
+@keyframes girar{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Financeiro</h1>
+  <div class="sub" id="cabecalho-sub">seu painel pessoal</div>
+</header>
+<main id="app"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<nav id="nav">
+  <button data-view="inicio" class="ativo"><span class="ic">⌂</span>Início</button>
+  <button data-view="movs"><span class="ic">≣</span>Movimentações</button>
+  <button data-view="cartoes"><span class="ic">▭</span>Cartões</button>
+  <button data-view="ajustes"><span class="ic">⚙</span>Ajustes</button>
+</nav>
+<dialog id="dlg"></dialog>
+<script>
+'use strict';
+/* Financeiro Pessoal (PWA local-first), versão genérica.
+   Cada pessoa instala a própria cópia: dados no aparelho e, se conectar os
+   bancos, no servidor dela. Sem regras pessoais de ninguém. */
+const $ = (s, el=document) => el.querySelector(s);
+const fmt = v => (v<0?'-':'') + 'R$ ' + Math.abs(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const MESES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- armazenamento (IndexedDB, com reserva em localStorage) ---------- */
+const store = {
+  db: null,
+  open() {
+    return new Promise((resolve) => {
+      if (!('indexedDB' in window)) return resolve(false);
+      const req = indexedDB.open('financeiro-pessoal', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('kv');
+      req.onsuccess = () => { store.db = req.result; resolve(true); };
+      req.onerror = () => resolve(false);
+    });
+  },
+  get(key) {
+    if (!store.db) {
+      try { const v = localStorage.getItem('fp:'+key); return Promise.resolve(v ? JSON.parse(v) : null); }
+      catch { return Promise.resolve(null); }
+    }
+    return new Promise((resolve) => {
+      const tx = store.db.transaction('kv').objectStore('kv').get(key);
+      tx.onsuccess = () => resolve(tx.result ?? null);
+      tx.onerror = () => resolve(null);
+    });
+  },
+  set(key, value) {
+    if (!store.db) {
+      try { localStorage.setItem('fp:'+key, JSON.stringify(value)); } catch {}
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      const tx = store.db.transaction('kv','readwrite').objectStore('kv').put(value, key);
+      tx.onsuccess = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  }
+};
+
+/* ---------- estado ---------- */
+let dados = null;          // {config, movimentacoes, terceiros, importadoEm}
+let view = 'inicio';
+let mesAtual = null;       // 'YYYY-MM'
+let filtros = { busca:'', kind:'', category:'', account:'' };
+let limiteMovs = 80;
+
+const contas = () => dados?.config?.contas || [];
+const categorias = () => dados?.config?.categorias_e_orcamentos || [];
+const movs = () => dados?.movimentacoes || [];
+const nomeConta = id => contas().find(c => c.id === id)?.name || id || '';
+const catPorId = id => categorias().find(c => c.id === id);
+const nomeCat = id => catPorId(id)?.name || id || 'sem categoria';
+const corCat = id => catPorId(id)?.color || '#5ecfb0';
+
+function mesesDisponiveis() {
+  const s = new Set(movs().map(m => String(m.date).slice(0,7)));
+  return [...s].filter(m => /^\d{4}-\d{2}$/.test(m)).sort();
+}
+function rotuloMes(ym) {
+  const [a,m] = ym.split('-').map(Number);
+  return MESES[m-1] + ' de ' + a;
+}
+function somarMes(ym, delta) {
+  const [a,m] = ym.split('-').map(Number);
+  const d = new Date(a, m-1+delta, 1);
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0');
+}
+function resumoMes(ym) {
+  const doMes = movs().filter(m => String(m.date).startsWith(ym));
+  const receitas = doMes.filter(m => m.kind === 'income').reduce((s,m) => s + (+m.amount||0), 0);
+  const despesas = -doMes.filter(m => m.kind === 'expense').reduce((s,m) => s + (+m.amount||0), 0);
+  return { receitas, despesas, saldo: receitas - despesas, qtd: doMes.length, doMes };
+}
+
+/* ---------- importação e backup ---------- */
+function normalizarImportado(json) {
+  // Formato do export completo (Claude/Muse) e do backup deste app.
+  if (json && Array.isArray(json.movimentacoes) && json.config) {
+    return {
+      config: json.config,
+      movimentacoes: json.movimentacoes,
+      terceiros: json.terceiros || {},
+      importadoEm: new Date().toISOString(),
+      origem: json.origem?.artefato || 'backup do Financeiro Pessoal'
+    };
+  }
+  throw new Error('Arquivo não reconhecido. Use o financeiro_export_completo.json ou um backup exportado deste app.');
+}
+async function importarArquivo(file) {
+  const texto = await file.text();
+  const novo = normalizarImportado(JSON.parse(texto));
+  // Mescla com o que já existe, deduplicando por data+descrição+valor+conta.
+  if (dados && movs().length) {
+    const chave = m => [m.date, String(m.desc||'').toLowerCase().trim(), (+m.amount||0).toFixed(2), m.account].join('|');
+    const existentes = new Set(movs().map(chave));
+    let novas = 0;
+    for (const m of novo.movimentacoes) {
+      if (!existentes.has(chave(m))) { dados.movimentacoes.push(m); existentes.add(chave(m)); novas++; }
+    }
+    dados.config = novo.config;
+    if (Object.keys(novo.terceiros||{}).length) dados.terceiros = novo.terceiros;
+    dados.importadoEm = novo.importadoEm;
+    await salvar();
+    return novas + ' movimentações novas acrescentadas, sem duplicar as que já estavam.';
+  }
+  dados = novo;
+  await salvar();
+  return novo.movimentacoes.length + ' movimentações importadas.';
+}
+async function salvar() { await store.set('dados', dados); }
+function exportarBackup() {
+  const blob = new Blob([JSON.stringify({
+    exportado_em: new Date().toISOString(),
+    origem: { artefato: 'Financeiro Pessoal (PWA)' },
+    config: dados.config, movimentacoes: dados.movimentacoes, terceiros: dados.terceiros
+  }, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'financeiro-backup-' + new Date().toISOString().slice(0,10) + '.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+/* ---------- telas ---------- */
+function barraMes() {
+  return `<div class="monthbar">
+    <button id="mes-ant" aria-label="Mês anterior">‹</button>
+    <div class="mes">${rotuloMes(mesAtual)}</div>
+    <button id="mes-prox" aria-label="Próximo mês">›</button>
+  </div>`;
+}
+function ligarBarraMes() {
+  $('#mes-ant')?.addEventListener('click', () => { mesAtual = somarMes(mesAtual,-1); render(); });
+  $('#mes-prox')?.addEventListener('click', () => { mesAtual = somarMes(mesAtual, 1); render(); });
+}
+function telaVazia() {
+  return `<div class="card"><div class="vazio">
+    <p><strong>Bem-vindo ao seu Financeiro.</strong></p>
+    <p>Conecte suas contas em <strong>Ajustes</strong> para trazer as movimentações
+    dos bancos, ou comece agora com as categorias padrão e lance na mão.
+    Se você já usa o app em outro aparelho, importe o backup exportado de lá.</p>
+    <button class="btn" id="comecar-zero">Começar agora</button>
+    <label class="btn sec" for="arquivo">Importar backup</label>
+    <input type="file" id="arquivo" accept="application/json,.json" hidden>
+    <p class="small" id="msg-import"></p>
+  </div></div>`;
+}
+function telaInicio() {
+  const r = resumoMes(mesAtual);
+  const porCat = {};
+  for (const m of r.doMes) {
+    if (m.kind !== 'expense') continue;
+    porCat[m.category] = (porCat[m.category] || 0) - (+m.amount||0);
+  }
+  const cats = Object.entries(porCat).filter(([,v]) => v > 0).sort((a,b) => b[1]-a[1]);
+  const maior = cats[0]?.[1] || 1;
+  const catsHtml = cats.length ? cats.map(([id, v]) => {
+    const orc = catPorId(id)?.budget || 0;
+    const pct = orc > 0 ? Math.min(100, v/orc*100) : v/maior*100;
+    const meta = orc > 0
+      ? `${fmt(v)} de ${fmt(orc)} de orçamento (${Math.round(v/orc*100)}%)`
+      : fmt(v);
+    return `<div class="catrow clicavel" data-cat="${esc(id)}" role="button" aria-label="Ver detalhe de ${esc(nomeCat(id))}">
+      <div class="top"><span class="nome"><span class="dot" style="background:${corCat(id)}"></span>${esc(nomeCat(id))}</span>
+      <span>${fmt(v)} <span class="seta">›</span></span></div>
+      <div class="bar"><i class="${orc>0 && v>orc ? 'over':''}" style="width:${pct}%;background:${orc>0 && v>orc ? '' : corCat(id)}"></i></div>
+      <div class="meta">${meta}</div>
+    </div>`;
+  }).join('') : '<p class="small">Sem despesas neste mês.</p>';
+
+  const evoMeses = [];
+  for (let i = 5; i >= 0; i--) evoMeses.push(somarMes(mesAtual, -i));
+  const evoDados = evoMeses.map(ym => ({ ym, ...resumoMes(ym) }));
+  const evoMax = Math.max(1, ...evoDados.flatMap(d => [d.receitas, d.despesas]));
+  const evoHtml = evoDados.map(d => `<div class="col">
+      <div class="bars">
+        <div class="b rec" style="height:${Math.max(2, d.receitas/evoMax*78)}px" title="Receitas ${fmt(d.receitas)}"></div>
+        <div class="b desp" style="height:${Math.max(2, d.despesas/evoMax*78)}px" title="Despesas ${fmt(d.despesas)}"></div>
+      </div>
+      <div class="rot">${MESES[+d.ym.slice(5)-1].slice(0,3)}</div>
+    </div>`).join('');
+
+  return barraMes() + `
+  <div class="card"><div class="kpis">
+    <div class="kpi clicavel" data-kind="income" role="button" aria-label="Ver receitas do mês"><div class="rot">Receitas ›</div><div class="val pos">${fmt(r.receitas)}</div></div>
+    <div class="kpi clicavel" data-kind="expense" role="button" aria-label="Ver despesas do mês"><div class="rot">Despesas ›</div><div class="val amb">${fmt(r.despesas)}</div></div>
+    <div class="kpi clicavel" data-kind="" role="button" aria-label="Ver movimentações do mês"><div class="rot">Saldo ›</div><div class="val ${r.saldo>=0?'pos':'neg'}">${fmt(r.saldo)}</div></div>
+  </div>
+  <p class="small" style="margin:12px 0 0">${r.qtd} movimentações no mês. Pagamento de fatura e transferência entre suas contas não entram como despesa.</p></div>
+  <div class="card"><h2>Gastos por categoria</h2>${catsHtml}</div>
+  <div class="card"><h2>Últimos 6 meses</h2><div class="evo">${evoHtml}</div>
+  <p class="small"><span class="pos">■</span> receitas &nbsp; <span class="amb">■</span> despesas</p></div>
+  <button class="btn" id="novo-lanc">＋ Novo lançamento</button>`;
+}
+
+function movsFiltradas() {
+  const busca = filtros.busca.toLowerCase().trim();
+  return movs()
+    .filter(m => String(m.date).startsWith(mesAtual))
+    .filter(m => !filtros.kind || m.kind === filtros.kind)
+    .filter(m => !filtros.category || m.category === filtros.category)
+    .filter(m => !filtros.account || m.account === filtros.account)
+    .filter(m => !busca || String(m.desc||'').toLowerCase().includes(busca))
+    .sort((a,b) => String(b.date).localeCompare(String(a.date)));
+}
+function linhaMov(m) {
+  const v = +m.amount || 0;
+  const cls = m.kind === 'income' ? 'pos' : (m.kind === 'neutral' ? '' : (v < 0 ? '' : 'pos'));
+  const data = String(m.date).slice(8,10) + '/' + String(m.date).slice(5,7);
+  return `<div class="mov" data-id="${esc(m.id)}">
+    <div><div class="desc">${esc(m.desc || '(sem descrição)')}</div>
+    <div class="info">${data} · ${esc(nomeConta(m.account))}<span class="tag">${esc(nomeCat(m.category))}</span>${m.kind==='neutral'?'<span class="tag">neutro</span>':''}</div></div>
+    <div class="valor ${cls}">${fmt(v)}${m.parc ? `<span class="parc">parcela ${esc(m.parc)}</span>` : ''}</div>
+  </div>`;
+}
+function telaMovs() {
+  const lista = movsFiltradas();
+  const optsCat = ['<option value="">Todas as categorias</option>']
+    .concat(categorias().map(c => `<option value="${esc(c.id)}" ${filtros.category===c.id?'selected':''}>${esc(c.name)}</option>`)).join('');
+  const optsConta = ['<option value="">Todas as contas</option>']
+    .concat(contas().map(c => `<option value="${esc(c.id)}" ${filtros.account===c.id?'selected':''}>${esc(c.name)}</option>`)).join('');
+  return barraMes() + `
+  <div class="card">
+    <input id="f-busca" type="search" placeholder="Buscar descrição..." value="${esc(filtros.busca)}">
+    <div class="filtros">
+      <select id="f-kind">
+        <option value="">Receitas e despesas</option>
+        <option value="expense" ${filtros.kind==='expense'?'selected':''}>Só despesas</option>
+        <option value="income" ${filtros.kind==='income'?'selected':''}>Só receitas</option>
+        <option value="neutral" ${filtros.kind==='neutral'?'selected':''}>Só neutros</option>
+      </select>
+      <select id="f-cat">${optsCat}</select>
+    </div>
+    <select id="f-conta">${optsConta}</select>
+    <p class="small">${lista.length} movimentações. Toque numa para corrigir categoria ou tipo.</p>
+    <div id="lista-movs">${lista.slice(0, limiteMovs).map(linhaMov).join('') || '<p class="small">Nada por aqui com esses filtros.</p>'}</div>
+    ${lista.length > limiteMovs ? '<button class="btn sec" id="mais-movs">Mostrar mais</button>' : ''}
+  </div>
+  <button class="btn" id="novo-lanc">＋ Novo lançamento</button>`;
+}
+
+function telaCartoes() {
+  const cartoes = contas().filter(c => /cart/i.test(c.type || '') || /cc/.test(c.id));
+  const html = cartoes.map(c => {
+    const doMes = movs().filter(m => m.account === c.id && String(m.date).startsWith(mesAtual));
+    const total = -doMes.filter(m => (+m.amount||0) < 0).reduce((s,m) => s + (+m.amount||0), 0);
+    // Parcelas futuras estimadas a partir das parcelas já vistas (x/y).
+    let futuras = 0, qtdFuturas = 0;
+    for (const m of movs()) {
+      if (m.account !== c.id || !m.parc) continue;
+      const partes = String(m.parc).match(/^(\d+)\/(\d+)$/);
+      if (!partes) continue;
+      const atual = +partes[1], totalP = +partes[2];
+      if (String(m.date).startsWith(mesAtual) && atual < totalP) {
+        futuras += Math.abs(+m.amount||0) * (totalP - atual);
+        qtdFuturas += (totalP - atual);
+      }
+    }
+    if (!doMes.length && !futuras) return '';
+    return `<div class="card"><h2 style="color:${esc(c.color||'#5ecfb0')}">${esc(c.name)}</h2>
+      <div class="linha"><span class="rot">Compras no mês</span><strong>${fmt(total)}</strong></div>
+      <div class="linha"><span class="rot">Lançamentos</span><span>${doMes.length}</span></div>
+      ${futuras ? `<div class="linha"><span class="rot">Parcelas futuras estimadas</span><span class="amb">${fmt(futuras)} em ${qtdFuturas}</span></div>` : ''}
+      ${c.limit ? `<div class="linha"><span class="rot">Limite informado</span><span>${fmt(c.limit)}</span></div>` : ''}
+    </div>`;
+  }).join('');
+  return barraMes() + (html || '<div class="card"><p class="small">Nenhuma compra de cartão neste mês.</p></div>');
+}
+
+/* ---------- diálogos: corrigir e lançar ---------- */
+function abrirDlg(html) {
+  const dlg = $('#dlg');
+  dlg.innerHTML = html;
+  if (!dlg.open) dlg.showModal();
+  return dlg;
+}
+function fecharDlg() { $('#dlg').close(); }
+
+function editarMov(id) {
+  const m = movs().find(x => String(x.id) === String(id));
+  if (!m) return;
+  const optsCat = categorias().map(c =>
+    `<option value="${esc(c.id)}" ${m.category===c.id?'selected':''}>${esc(c.name)}</option>`).join('');
+  const dlg = abrirDlg(`
+    <h3>${esc(m.desc || '(sem descrição)')}</h3>
+    <div class="sub">${esc(String(m.date).split('-').reverse().join('/'))} · ${esc(nomeConta(m.account))} · ${fmt(+m.amount||0)}</div>
+    <label>Categoria</label>
+    <select id="e-cat">${optsCat}</select>
+    <label>Tipo</label>
+    <select id="e-kind">
+      <option value="expense" ${m.kind==='expense'?'selected':''}>Despesa</option>
+      <option value="income" ${m.kind==='income'?'selected':''}>Receita</option>
+      <option value="neutral" ${m.kind==='neutral'?'selected':''}>Neutro (fatura, transferência própria)</option>
+    </select>
+    <button class="btn" id="e-salvar">Salvar correção</button>
+    <button class="btn danger" id="e-apagar">Apagar movimentação</button>
+    <button class="btn sec" id="e-fechar">Fechar</button>`);
+  $('#e-fechar', dlg).onclick = fecharDlg;
+  $('#e-salvar', dlg).onclick = async () => {
+    m.category = $('#e-cat', dlg).value;
+    m.kind = $('#e-kind', dlg).value;
+    // Aprende a regra para descrições iguais, como no painel original.
+    dados.config.catRules = dados.config.catRules || {};
+    dados.config.catRules[String(m.desc||'').toLowerCase().trim()] = m.category;
+    await salvar(); fecharDlg(); render();
+  };
+  $('#e-apagar', dlg).onclick = async () => {
+    if (!confirm('Apagar esta movimentação?')) return;
+    dados.movimentacoes = movs().filter(x => String(x.id) !== String(id));
+    await salvar(); fecharDlg(); render();
+  };
+}
+
+function novoLancamento() {
+  const hoje = new Date().toISOString().slice(0,10);
+  const optsConta = contas().map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+  const optsCat = categorias().map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+  const dlg = abrirDlg(`
+    <h3>Novo lançamento</h3>
+    <div class="sub">Para gasto em dinheiro, Pix fora do extrato ou ajuste manual.</div>
+    <label>Descrição</label><input id="n-desc" placeholder="Ex.: feira, Pix para...">
+    <label>Valor (R$)</label><input id="n-valor" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0,00">
+    <label>Data</label><input id="n-data" type="date" value="${hoje}">
+    <label>Conta</label><select id="n-conta">${optsConta}</select>
+    <label>Categoria</label><select id="n-cat">${optsCat}</select>
+    <label>Tipo</label>
+    <select id="n-kind">
+      <option value="expense">Despesa</option>
+      <option value="income">Receita</option>
+      <option value="neutral">Neutro</option>
+    </select>
+    <button class="btn" id="n-salvar">Lançar</button>
+    <button class="btn sec" id="n-fechar">Fechar</button>`);
+  $('#n-fechar', dlg).onclick = fecharDlg;
+  $('#n-salvar', dlg).onclick = async () => {
+    const desc = $('#n-desc', dlg).value.trim();
+    const valor = parseFloat($('#n-valor', dlg).value.replace(',', '.'));
+    if (!desc || !(valor > 0)) { alert('Preencha descrição e valor.'); return; }
+    const kind = $('#n-kind', dlg).value;
+    dados.movimentacoes.push({
+      id: 'manual-' + Date.now(),
+      date: $('#n-data', dlg).value || hoje,
+      desc, amount: kind === 'income' ? valor : -valor,
+      account: $('#n-conta', dlg).value,
+      category: $('#n-cat', dlg).value,
+      kind, parc: null
+    });
+    mesAtual = ($('#n-data', dlg).value || hoje).slice(0,7);
+    await salvar(); fecharDlg(); render();
+  };
+}
+
+/* ---------- sincronização com os bancos (Pluggy via servidor) ---------- */
+const normDesc = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+function autocat(desc) {
+  const d = normDesc(desc);
+  const rules = dados?.config?.catRules || {};
+  if (rules[d]) return rules[d];
+  const chaves = Object.keys(rules).sort((a, b) => b.length - a.length);
+  for (const k of chaves) { if (k.length >= 4 && d.includes(k)) return rules[k]; }
+  for (const c of categorias()) {
+    for (const k of (c.kw || [])) {
+      if (d.includes(normDesc(k))) return c.id;
+    }
+  }
+  return 'outros';
+}
+function classificar(m) {
+  // Regras gerais, válidas para qualquer pessoa:
+  // pagamento de fatura, transferência entre contas próprias e aplicação ou
+  // resgate de investimento são neutros (não são receita nem despesa).
+  // Parcela de compra antiga (2/10, 3/6...) vem datada no ciclo da fatura e
+  // já foi contada quando a compra foi feita, então também é neutra.
+  const desc = m.desc || '';
+  const d = normDesc(desc);
+  const pluggyCat = normDesc(m._pluggyCat || '');
+  if (/credit card payment|pagamento.*fatura|pgto fat|inclusao de pagamento|pagamento recebido|fatura.*cartao/.test(pluggyCat + ' ' + d)) {
+    return { category: 'cartao', kind: 'neutral' };
+  }
+  if (/automatic investment|mutual funds|resgate|integralizacao|rende facil|aplicacao automatica/.test(pluggyCat + ' ' + d)) {
+    return { category: 'investimentos', kind: 'neutral' };
+  }
+  if (/same person transfer/.test(pluggyCat)) {
+    return { category: 'outros', kind: 'neutral' };
+  }
+  const ehCartao = /cc|cartao/.test(m.account || '');
+  if (ehCartao && m.amount > 0) return { category: 'cartao', kind: 'neutral' };
+  if (ehCartao && m.parc && !/^1\//.test(String(m.parc))) {
+    return { category: 'cartao', kind: 'neutral' };
+  }
+  let category = autocat(desc);
+  if (category === 'emprestimo' || category === 'a-receber') {
+    return { category, kind: 'neutral' };
+  }
+  if (m.amount < 0) return { category, kind: 'expense' };
+  const receita = /salario|ajuda.{0,6}custo|remuner|ferias|auxilio|gratific|abono|indeniz|plr|proventos/.test(d);
+  return { category, kind: receita ? 'income' : 'neutral' };
+}
+function dadosPadrao() {
+  const cat = (id, name, color, budget, kw) => ({ id, name, color, budget, kw });
+  return {
+    config: {
+      contas: [{ id: 'manual', name: 'Dinheiro', type: 'Conta corrente', color: '#9db8ad' }],
+      categorias_e_orcamentos: [
+        cat('mercado','Mercado','#5ecfb0',1200,['mercado','supermercado','atacadao','assai','carrefour','pao de acucar']),
+        cat('alimentacao','Alimentação','#f08a80',1000,['restaurante','ifood','lanchonete','padaria','pizzaria','cafe']),
+        cat('moradia','Moradia','#d6a456',2500,['aluguel','condominio','energia','enel','copel','sanepar','sabesp','internet','claro','vivo','tim']),
+        cat('transporte','Transporte','#7ab8f5',700,['uber','99app','posto','combustivel','estacionamento','pedagio']),
+        cat('saude','Saúde','#f58ac0',600,['farmacia','drogaria','clinica','hospital','laboratorio','plano de saude']),
+        cat('lazer','Lazer','#b48af5',600,['cinema','teatro','show','ingresso','sympla','ticketmaster']),
+        cat('assinaturas','Assinaturas','#f5d76e',300,['netflix','spotify','youtube','amazon prime','disney','hbo','apple.com','google']),
+        cat('compras','Compras','#8af5c8',800,['amazon','mercado livre','shopee','magalu','shein','aliexpress']),
+        cat('educacao','Educação','#8ac8f5',500,['curso','escola','faculdade','livro','udemy']),
+        cat('seguros','Seguros','#c8c8c8',400,['seguro','allianz','porto seguro','tokio marine']),
+        cat('investimentos','Investimentos','#5ecfb0',0,[]),
+        cat('emprestimo','Empréstimo','#9db8ad',0,[]),
+        cat('a-receber','A receber','#9db8ad',0,[]),
+        cat('cartao','Cartão','#9db8ad',0,[]),
+        cat('receita','Receita','#5ecfb0',0,['salario']),
+        cat('outros','Outros','#9db8ad',300,[])
+      ],
+      catRules: {}
+    },
+    movimentacoes: [],
+    terceiros: {},
+    versaoClassificacao: 2
+  };
+}
+async function apiSync(rota, opcoes = {}) {
+  const res = await fetch(rota, { headers: { 'Content-Type': 'application/json' }, ...opcoes });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.ok === false) throw new Error(data.erro || ('HTTP ' + res.status));
+  return data;
+}
+async function mesclarSincronizadas(lista) {
+  const chave = m => [m.date, normDesc(m.desc), (+m.amount || 0).toFixed(2), m.account].join('|');
+  const existentes = new Set(movs().map(chave));
+  const ids = new Set(movs().map(m => String(m.id)));
+  let novas = 0;
+  for (const bruta of lista) {
+    const m = { ...bruta, amount: +bruta.amount || 0 };
+    if (ids.has(String(m.id)) || existentes.has(chave(m))) continue;
+    if (!contas().some(c => c.id === m.account)) {
+      dados.config.contas.push({
+        id: m.account, name: m.account_name || m.account,
+        type: /cc|cartao/.test(m.account) ? 'Cartão de crédito' : 'Conta corrente', color: '#5ecfb0'
+      });
+    }
+    m._pluggyCat = m.category || null;
+    const { category, kind } = classificar(m);
+    dados.movimentacoes.push({
+      id: m.id, date: m.date, desc: m.desc, amount: m.amount, account: m.account,
+      category, kind, parc: m.parc || null, _autoKind: true, _pluggyCat: m.category || null
+    });
+    existentes.add(chave(m)); ids.add(String(m.id)); novas++;
+  }
+  if (novas) await salvar();
+  return novas;
+}
+let sincronizando = false;
+function mostrarToast(texto) {
+  const t = $('#toast');
+  if (!t) return;
+  t.innerHTML = '<span class="girando"></span>' + texto;
+  t.classList.add('on');
+}
+function esconderToast() { $('#toast')?.classList.remove('on'); }
+
+async function sincronizarAgora(silencioso = false) {
+  if (sincronizando) {
+    if (!silencioso) mostrarToast('Aguarde, já estou atualizando pelos bancos...');
+    return;
+  }
+  let relogio = null;
+  if (!silencioso) {
+    const inicio = Date.now();
+    mostrarToast('Aguarde, buscando movimentações nos bancos...');
+    relogio = setInterval(() => {
+      const seg = Math.round((Date.now() - inicio) / 1000);
+      mostrarToast('Aguarde, buscando nos bancos... ' + seg + 's');
+    }, 1000);
+  }
+  sincronizando = true;
+  const msg = $('#sync-msg');
+  const botao = $('#sync-agora');
+  const textoBotao = botao?.textContent;
+  if (botao) { botao.disabled = true; botao.textContent = 'Aguarde, atualizando...'; }
+  const avisar = texto => {
+    if (relogio) clearInterval(relogio);
+    esconderToast();
+    if (msg) { msg.textContent = texto; msg.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    if (!silencioso) alert(texto);
+  };
+  let mescladas = 0;
+  try {
+    if (msg) msg.textContent = 'Buscando movimentações nos bancos...';
+    const baixarEMesclar = async () => {
+      const desde = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10);
+      const lista = await apiSync('/api/movimentacoes?desde=' + desde);
+      return mesclarSincronizadas(lista.movimentacoes || []);
+    };
+    // Primeiro mescla o que já está no servidor (rápido). Assim, mesmo se a
+    // busca nova nos bancos cair no meio, o app já fica atualizado.
+    if (dados && movs().length) mescladas += await baixarEMesclar();
+    const r = await apiSync('/api/sync', { method: 'POST', body: JSON.stringify({ dias: 60 }) });
+    if (!dados || !movs().length) {
+      // Aparelho sem histórico importado: a sincronização vale no servidor
+      // e entra no app quando o histórico for importado.
+      avisar('Sincronização feita no servidor: ' + r.novas +
+        ' movimentações novas de ' + (r.contas || []).join(', ') +
+        '. Importe o histórico neste aparelho para vê-las aqui.');
+      return r.novas;
+    }
+    mescladas += await baixarEMesclar();
+    dados.ultimaSync = new Date().toISOString();
+    await salvar();
+    avisar(mescladas
+      ? mescladas + ' movimentações novas entraram no app.'
+      : 'Tudo atualizado, nenhuma movimentação nova.');
+    if (mescladas) render();
+    return mescladas;
+  } catch (e) {
+    const detalhe = /load failed|failed to fetch|network/i.test(e.message || '')
+      ? 'a conexão caiu no meio da busca nos bancos'
+      : e.message;
+    if (mescladas) {
+      dados.ultimaSync = new Date().toISOString();
+      await salvar().catch(() => {});
+      avisar(mescladas + ' movimentações novas entraram no app. A busca nova nos bancos não terminou (' +
+        detalhe + '), toca em atualizar de novo daqui a pouco.');
+      render();
+    } else {
+      avisar('Não consegui sincronizar: ' + detalhe + '. Toca em atualizar de novo.');
+    }
+  } finally {
+    sincronizando = false;
+    if (botao) { botao.disabled = false; botao.textContent = textoBotao || 'Atualizar pelos bancos agora'; }
+  }
+}
+async function mostrarStatusSync() {
+  const el = $('#sync-status');
+  if (!el) return;
+  try {
+    const s = await apiSync('/api/status');
+    if (!s.pluggyConfigurado) {
+      el.textContent = 'Falta configurar as credenciais do Pluggy no Cloudflare (PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET). Sem elas o servidor não fala com os bancos.';
+    } else if (!s.conexoes) {
+      el.textContent = 'Credenciais configuradas. Falta vincular suas contas pelo botão Conectar Meu Pluggy, uma vez para cada conta.';
+    } else {
+      el.textContent = s.conexoes + ' conexão(ões) vinculada(s), ' + s.movimentacoesSincronizadas +
+        ' movimentações no servidor' + (s.ultimaSync ? ', última sincronização em ' +
+        new Date(s.ultimaSync.at).toLocaleString('pt-BR') + '.' : '.');
+    }
+  } catch (e) {
+    el.textContent = 'Não consegui falar com o servidor de sincronização: ' + e.message;
+  }
+}
+function carregarWidgetPluggy() {
+  return new Promise((resolve, reject) => {
+    if (window.PluggyConnect) return resolve();
+    const s = document.createElement('script');
+    s.src = 'https://cdn.pluggy.ai/pluggy-connect/latest/pluggy-connect.js';
+    s.onload = resolve;
+    s.onerror = () => reject(new Error('não carregou o conector do Pluggy'));
+    document.head.appendChild(s);
+  });
+}
+async function conectarMeuPluggy() {
+  const msg = $('#sync-msg');
+  try {
+    if (msg) msg.textContent = 'Abrindo o conector do Pluggy. Escolha o conector MeuPluggy, não o banco direto.';
+    const { accessToken } = await apiSync('/api/connect-token', { method: 'POST', body: '{}' });
+    await carregarWidgetPluggy();
+    const widget = new window.PluggyConnect({
+      connectToken: accessToken,
+      includeSandbox: false,
+      onSuccess: async ({ item }) => {
+        await apiSync('/api/itens', { method: 'POST', body: JSON.stringify({ itemId: item.id, nome: item.connector?.name || '' }) });
+        if (msg) msg.textContent = 'Conta vinculada. Sincronizando...';
+        await sincronizarAgora();
+        mostrarStatusSync();
+      },
+      onError: (erro) => { if (msg) msg.textContent = 'Conexão não concluída: ' + (erro?.message || 'tente de novo'); }
+    });
+    widget.init();
+  } catch (e) {
+    if (msg) msg.textContent = 'Não consegui abrir o conector: ' + e.message;
+  }
+}
+
+/* ---------- renderização ---------- */
+function render() {
+  document.querySelectorAll('#nav button').forEach(b =>
+    b.classList.toggle('ativo', b.dataset.view === view));
+  const app = $('#app');
+  if ((!dados || !movs().length) && view !== 'ajustes') {
+    app.innerHTML = telaVazia();
+    ligarImportacao();
+    $('#comecar-zero')?.addEventListener('click', async () => {
+      if (!dados || !dados.config) dados = dadosPadrao();
+      await salvar(); view = 'ajustes'; render();
+    });
+    return;
+  }
+  if (!mesAtual) {
+    const meses = mesesDisponiveis();
+    mesAtual = meses[meses.length-1] || new Date().toISOString().slice(0,7);
+  }
+  $('#cabecalho-sub').textContent = movs().length + ' movimentações neste aparelho';
+  app.innerHTML =
+    view === 'inicio' ? telaInicio() :
+    view === 'movs' ? telaMovs() :
+    view === 'cartoes' ? telaCartoes() :
+    telaAjustes();
+  ligarBarraMes();
+  $('#novo-lanc')?.addEventListener('click', novoLancamento);
+  if (view === 'inicio') {
+    const abrirDetalhe = (kind, category) => {
+      filtros = { busca:'', kind: kind || '', category: category || '', account:'' };
+      limiteMovs = 80; view = 'movs'; render();
+      window.scrollTo({ top: 0 });
+    };
+    document.querySelectorAll('.kpi.clicavel').forEach(el =>
+      el.addEventListener('click', () => abrirDetalhe(el.dataset.kind, '')));
+    document.querySelectorAll('.catrow.clicavel').forEach(el =>
+      el.addEventListener('click', () => abrirDetalhe('expense', el.dataset.cat)));
+  }
+  if (view === 'movs') {
+    const aplicar = () => {
+      filtros = {
+        busca: $('#f-busca').value, kind: $('#f-kind').value,
+        category: $('#f-cat').value, account: $('#f-conta').value
+      };
+      limiteMovs = 80; render();
+      const b = $('#f-busca'); b.focus(); b.setSelectionRange(b.value.length, b.value.length);
+    };
+    $('#f-busca').addEventListener('input', aplicar);
+    ['#f-kind','#f-cat','#f-conta'].forEach(s => $(s).addEventListener('change', aplicar));
+    $('#mais-movs')?.addEventListener('click', () => { limiteMovs += 120; render(); });
+    document.querySelectorAll('.mov').forEach(el =>
+      el.addEventListener('click', () => editarMov(el.dataset.id)));
+  }
+  if (view === 'ajustes') {
+    ligarImportacao();
+    $('#backup')?.addEventListener('click', exportarBackup);
+    mostrarStatusSync();
+    $('#sync-agora')?.addEventListener('click', () => sincronizarAgora());
+    $('#sync-conectar')?.addEventListener('click', conectarMeuPluggy);
+    $('#sync-item-salvar')?.addEventListener('click', async () => {
+      const itemId = $('#sync-item').value.trim();
+      const msg = $('#sync-msg');
+      if (!itemId) { if (msg) msg.textContent = 'Informe o ID da conexão.'; return; }
+      try {
+        await apiSync('/api/itens', { method: 'POST', body: JSON.stringify({ itemId }) });
+        if (msg) msg.textContent = 'Conexão vinculada. Sincronizando...';
+        await sincronizarAgora();
+        mostrarStatusSync();
+      } catch (e) { if (msg) msg.textContent = 'Não consegui vincular: ' + e.message; }
+    });
+  }
+  window.scrollTo({ top: 0 });
+}
+function ligarImportacao() {
+  const input = $('#arquivo');
+  if (!input) return;
+  input.addEventListener('change', async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    const msg = $('#msg-import');
+    try {
+      const resultado = await importarArquivo(file);
+      mesAtual = null; view = 'inicio';
+      render();
+      alert(resultado);
+      // Depois de importar, busca o que já sincronizou dos bancos.
+      sincronizarAgora(true);
+    } catch (e) {
+      if (msg) msg.textContent = 'Não consegui importar: ' + e.message;
+    }
+  });
+}
+
+document.querySelectorAll('#nav button').forEach(b =>
+  b.addEventListener('click', () => { view = b.dataset.view; limiteMovs = 80; render(); }));
+
+(async function iniciar() {
+  await store.open();
+  dados = await store.get('dados');
+  if (migrarClassificacao()) await salvar();
+  render();
+  // Atualização automática ao abrir, no máximo a cada 12 horas.
+  if (dados && movs().length && navigator.onLine) {
+    const ultima = dados.ultimaSync ? new Date(dados.ultimaSync).getTime() : 0;
+    if (Date.now() - ultima > 12 * 3600000) sincronizarAgora(true);
+  }
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>

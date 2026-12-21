@@ -1,0 +1,94 @@
+# Financeiro Pessoal, sua cópia
+
+Um painel financeiro pessoal que roda no seu iPhone (ou Android), com as
+movimentações dos seus bancos entrando sozinhas. Cada pessoa instala a
+**própria cópia**: os dados ficam no seu aparelho e no seu servidor, ninguém
+mais vê. Não há mensalidade: Cloudflare e Meu Pluggy têm plano gratuito para
+esse uso pessoal.
+
+O que ele faz:
+
+- Resumo do mês: receitas, despesas e saldo, clicáveis para abrir o detalhe
+- Gastos por categoria contra orçamento, cada categoria clicável
+- Movimentações com busca e filtros; toque numa para corrigir a categoria e
+  o app aprende a regra para as próximas
+- Cartões com compras do mês e parcelas futuras estimadas
+- Lançamento manual, backup em JSON e funcionamento offline depois de instalado
+- Regras gerais de classificação: pagamento de fatura, transferência entre
+  suas contas e aplicação/resgate de investimento não contam como despesa;
+  parcela de compra antiga não conta duas vezes
+
+## O que você precisa
+
+1. Uma conta gratuita no Cloudflare (dash.cloudflare.com)
+2. Uma conta gratuita no Meu Pluggy (meu.pluggy.ai), com seus bancos
+   conectados por lá (é o Open Finance oficial, somente leitura)
+3. Cerca de 20 minutos
+
+## Instalação
+
+### 1. Publique o app no seu Cloudflare Pages
+
+No painel do Cloudflare, **Workers & Pages, Create, Pages, Upload assets**.
+Crie um projeto chamado `financeiro-pessoal` e envie os arquivos desta pasta
+(`index.html`, `manifest.webmanifest`, `sw.js`, `icons/`, `_headers` e
+`_worker.js`). Você ganha um endereço tipo `financeiro-pessoal-xxx.pages.dev`.
+
+### 2. Feche o acesso só para você
+
+Antes de usar, proteja o endereço com o Cloudflare Access, senão qualquer
+pessoa com o link abre a tela do app:
+
+**Zero Trust, Access, Applications, Add an application, Self-hosted**,
+aponte para o domínio do projeto (e `*.seu-projeto.pages.dev` para os
+previews), crie uma política **Allow** incluindo só o seu e-mail e ative o
+login por código enviado ao e-mail (One-time PIN). Sessão de 30 dias é um
+bom valor.
+
+### 3. Crie o banco de dados da sincronização
+
+**Workers & Pages, D1, Create database**, nome `financeiro-pessoal-db`.
+Depois, no seu projeto Pages, **Settings, Functions, D1 database bindings**:
+adicione o binding `DB` apontando para esse banco, em produção e preview.
+
+### 4. Configure as variáveis
+
+No projeto Pages, **Settings, Environment variables** (produção):
+
+- `EMAIL_PERMITIDO`: o seu e-mail, o mesmo do Access
+- `PLUGGY_CLIENT_ID` e `PLUGGY_CLIENT_SECRET`: como **Secret**, do passo 5
+
+### 5. Crie sua aplicação no Pluggy
+
+Em dashboard.pluggy.ai, crie uma aplicação (ex.: Financeiro Pessoal). Em
+**Customização, Conectores**, habilite o conector **MeuPluggy**: é ele que
+traz, de graça, as contas que você já conectou no Meu Pluggy. Não escolha
+banco direto nem Sandbox. Copie o Client ID e o Client Secret para as
+variáveis do passo 4. O secret não deve ir para chat, e-mail nem arquivo:
+só para a variável secreta.
+
+### 6. Instale no iPhone
+
+Abra o endereço do app no Safari, entre com o código do e-mail, toque em
+**Compartilhar, Adicionar à Tela de Início**. Abra pelo ícone novo, toque em
+**Começar agora**, vá em **Ajustes, Conectar Meu Pluggy** e autorize cada
+conta. Depois toque em **Atualizar pelos bancos agora**.
+
+Pronto: o app atualiza sozinho ao abrir, no máximo a cada 12 horas.
+
+## Segurança e privacidade
+
+- Nenhum dado financeiro vai no código: o histórico fica no aparelho e as
+  movimentações sincronizadas, no seu banco D1
+- A API só responde para o e-mail configurado, atrás do Access
+- O Pluggy acessa suas contas em modo somente leitura pelo Open Finance;
+  você pode revogar quando quiser no Meu Pluggy ou no seu banco
+- Faça backup de tempos em tempos em **Ajustes, Exportar backup**: apagar o
+  app apaga os dados do aparelho
+- O Client Secret do Pluggy expira em cerca de 180 dias: quando vencer,
+  gere outro no Dashboard, atualize a variável secreta e publique de novo
+
+## Sem conectar bancos
+
+Também funciona só com lançamento manual e importação de backup. Nesse caso
+dá para pular os passos 3 a 5 e publicar só os arquivos do app.
