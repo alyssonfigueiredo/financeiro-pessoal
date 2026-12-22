@@ -15,10 +15,17 @@ function autocat(desc) {
   for (const k of chaves) { if (k.length >= 4 && d.includes(k)) return rules[k]; }
   for (const c of categorias()) {
     for (const k of (c.kw || [])) {
-      if (d.includes(normDesc(k))) return c.id;
+      if (casaPalavra(d, normDesc(k))) return c.id;
     }
   }
   return 'outros';
+}
+// Palavra-chave curta só vale como palavra inteira ("posto" não casa em
+// "imposto"); plural, número colado e "autoposto" continuam valendo.
+function casaPalavra(d, k) {
+  if (k.length > 5) return d.includes(k);
+  const seguro = k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp('(^|[^a-z])(auto)?' + seguro + 's?(?![a-z])').test(d);
 }
 
 function extrairParcela(m) {
@@ -71,7 +78,7 @@ async function reclassificarAutomaticas() {
       && m.account !== debito.account
       && Math.abs((+m.amount || 0) + (+debito.amount || 0)) < 0.01
       && Math.abs(new Date(m.date) - new Date(debito.date)) <= 2 * 86400000
-      && /transfer|pix|ted|doc/.test(normDesc(debito.desc || '') + ' ' + normDesc(m.desc || '')));
+      && /transfer|\bpix|\bted\b|\bdoc\b/.test(normDesc(debito.desc || '') + ' ' + normDesc(m.desc || '')));
     if (credito) { parTransferenciaPropria.add(String(debito.id)); parTransferenciaPropria.add(String(credito.id)); }
   }
   let mudaram = 0;
@@ -210,7 +217,7 @@ function classificar(m) {
   if (/pagamento.*fatura|pgto.*fat|pagto.*cartao|pagamento.*cartao|fatura paga|debito automatico.*fatura|pag.*fatura|inclusao de pagamento|pagamento recebido|fatura.*cartao|credit card payment/.test(pluggyCat + ' ' + d)) {
     return { category: 'cartao', kind: 'neutral' };
   }
-  if (/aplicacao|resgate|investimento|cdb|tesouro|fundo|poupanca|integralizacao|rende facil|debenture|lci|lca|previdencia|automatic investment|mutual funds/.test(pluggyCat + ' ' + d)) {
+  if (/aplicacao|resgate|investimento|\bcdb|tesouro|\bfundos?\b|poupanca|integralizacao|rende facil|debenture|\b(lci|lca)\b|previdencia|automatic investment|mutual funds/.test(pluggyCat + ' ' + d)) {
     return { category: 'investimentos', kind: 'neutral' };
   }
   if (/same person transfer|transferencia entre contas|mesma titularidade|conta corrente.*poupanca|poupanca.*conta corrente|transf.*conta propria|pix.*mesma titularidade/.test(pluggyCat + ' ' + d)) {
@@ -502,7 +509,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.9';
+const VERSAO_APP = '2.0.10';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
