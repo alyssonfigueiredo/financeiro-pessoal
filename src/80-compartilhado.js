@@ -91,6 +91,11 @@ async function ligarCompartilhado() {
     '<p class="small" id="comp-msg" role="status" aria-live="polite" ' +
     'style="font-weight:600;color:var(--text)"></p>' +
     '<div id="comp-passo"></div>' +
+    (r.accessAuto && (r.accessAuto.criados?.length || r.accessAuto.erro)
+      ? '<p class="small" id="comp-access-auto">Liberação automática no Access, ' +
+        esc(new Date(r.accessAuto.em).toLocaleString('pt-BR')) + ': ' +
+        (r.accessAuto.erro ? 'não deu (' + esc(r.accessAuto.erro) + ')'
+          : 'criei ' + esc(r.accessAuto.criados.join(', '))) + '.</p>' : '') +
     '<h3>2. Pessoas pareadas</h3>' +
     (ativos.length ? ativos.map(p =>
       '<div class="linha" style="align-items:flex-start"><div style="flex:1"><strong>' + esc(p.nome) + '</strong>' +
@@ -278,17 +283,36 @@ async function ligarCompartilhado() {
     };
   };
   // Autoteste: o próprio webhook precisa responder sem login do Access.
+  // Se estiver barrado, a atualização automática cria a liberação sozinha;
+  // sem permissão no token, sobra o passo manual pronto.
+  const webhookBarrado = async () => {
+    const r = await fetch('/api/muse/compartilhado/webhook', { method: 'POST',
+      credentials: 'omit', redirect: 'manual', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    return r.type === 'opaqueredirect' || (r.status >= 300 && r.status < 400);
+  };
   const conferirMeuWebhook = async () => {
     try {
-      const r = await fetch('/api/muse/compartilhado/webhook', { method: 'POST',
-        credentials: 'omit', redirect: 'manual', cache: 'no-store',
-        headers: { 'Content-Type': 'application/json' }, body: '{}' });
-      if (r.type === 'opaqueredirect' || (r.status >= 300 && r.status < 400)) {
-        avisarPareamento('Seu app barra os avisos de quem pareou com você: o caminho ' +
-          'do webhook está atrás da tela de login do Cloudflare Access. Faça o passo abaixo.');
-        mostrarPasso('meu-webhook', 'Faça isto no seu Cloudflare:',
-          textoPassoAccess(location.host, false));
+      if (!(await webhookBarrado())) return;
+      let lib = null;
+      try { lib = await apiSync('/api/compartilhado/liberar-access', { method: 'POST', body: '{}' }); }
+      catch {}
+      const reg = lib && lib.access;
+      if (reg && !reg.erro && (reg.criados.length || reg.jaExistiam.length)) {
+        msg('Liberei sozinho o webhook do Compartilhado no Cloudflare Access. ' +
+          'O resto do app continua fechado. Conferindo de novo em alguns segundos.');
+        await new Promise(ok => setTimeout(ok, 20000));
+        if (!(await webhookBarrado())) {
+          avisarPareamento('Webhook liberado: os avisos de quem pareou com você já chegam.');
+          return;
+        }
       }
+      avisarPareamento('Seu app barra os avisos de quem pareou com você: o caminho ' +
+        'do webhook está atrás da tela de login do Cloudflare Access' +
+        (reg && reg.erro ? ' e não consegui liberar sozinho (' + reg.erro + ')' : '') +
+        '. Faça o passo abaixo.');
+      mostrarPasso('meu-webhook', 'Faça isto no seu Cloudflare:',
+        textoPassoAccess(location.host, false));
     } catch {}
   };
   const conferirPareamento = async (silencioso) => {
@@ -335,7 +359,7 @@ async function ligarCompartilhado() {
       }
     }
   });
-  if (ativos.length) conferirMeuWebhook();
+  conferirMeuWebhook();
   // Reparo automático ao abrir: se um lado perdeu o registro, recria sozinho.
   if (ativos.length && (meuNome() || dados.compartilhadoNome)) {
     conferirPareamento(true).catch(e => msg('Não consegui conferir o pareamento agora: ' + e.message + ' Toque em Conferir pareamento para tentar de novo.'));

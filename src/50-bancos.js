@@ -560,7 +560,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.12';
+const VERSAO_APP = '2.0.13';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
@@ -583,7 +583,7 @@ async function verificarAtualizacao() {
       status.innerHTML = 'Tem versão nova: <strong>' + r.versaoDisponivel + '</strong> ' +
         '(você está na ' + r.versaoAtual + '), mas a atualização com um toque ainda não está ' +
         'ativada nesta cópia. Para ativar uma única vez: no Cloudflare, crie um token em ' +
-        'My Profile, API Tokens, com a permissão <strong>Account, Cloudflare Pages, Edit</strong> ' +
+        'My Profile, API Tokens, com as permissões <strong>Account, Cloudflare Pages, Edit</strong> e <strong>Account, Access: Apps and Policies, Edit</strong> ' +
         'só na sua conta; no projeto Pages, Settings, Variables and secrets, guarde esse token como ' +
         'secret <strong>CF_API_TOKEN</strong> e crie as variáveis <strong>CF_ACCOUNT_ID</strong> ' +
         '(o ID da sua conta) e <strong>CF_PAGES_PROJECT</strong> (o nome do projeto), em produção; ' +

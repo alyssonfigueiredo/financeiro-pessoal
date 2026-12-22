@@ -132,9 +132,20 @@ o app.
 Para ligar, uma única vez (o instalador automático já oferece):
 
 1. No Cloudflare, **My Profile, API Tokens, Create Token**, crie um token
-   com uma única permissão: **Account, Cloudflare Pages, Edit**, restrito
-   à sua conta. É a permissão mínima para publicar deploy no seu projeto
-   Pages; esse token não lê seus dados financeiros nem mexe no banco.
+   restrito à sua conta com duas permissões: **Account, Cloudflare Pages,
+   Edit** (publicar a versão nova) e **Account, Access: Apps and Policies,
+   Edit** (desde a v2.0.13, para o app criar sozinho as liberações do
+   webhook do Compartilhado e do Modo Muse quando faltarem). Esse token não
+   lê seus dados financeiros nem mexe no banco.
+
+   **Risco da segunda permissão:** quem tiver esse token consegue mudar o
+   Cloudflare Access da sua conta, inclusive abrir o app sem login. O
+   código do app só cria, pelo nome, as duas aplicações separadas de Bypass
+   da lista fixa (`api/muse/compartilhado/webhook` e, com Modo Muse,
+   `api/muse`); nunca altera nem apaga outra aplicação, nunca toca na
+   aplicação principal nem nas políticas dela, e registra o que fez em
+   Dividir, Pessoas. O token fica só como secret do projeto. Se preferir
+   não dar essa permissão, crie as liberações na mão (veja Compartilhado).
 2. No seu projeto Pages, **Settings, Variables and secrets** (produção),
    guarde o token como **Secret** com o nome `CF_API_TOKEN` e crie as
    variáveis `CF_ACCOUNT_ID` (o ID da sua conta do Cloudflare) e
@@ -323,8 +334,9 @@ sem servidor central: os dois apps conversam direto um com o outro.
 um app para o outro chega em `api/muse/compartilhado/webhook`, de servidor
 para servidor, sem login. Por isso esse caminho precisa de uma aplicação
 própria no Cloudflare Access com política **Bypass**, incluindo Everyone,
-separada da aplicação do app. O instalador da v2.0.12 cria essa aplicação
-sozinho, com ou sem Modo Muse. Quem instalou na mão: Zero Trust, Access,
+separada da aplicação do app. O instalador cria essa aplicação
+sozinho, com ou sem Modo Muse, e desde a v2.0.13 a atualização automática
+também cria quando faltar, se o token dela tiver a permissão de Access. Quem instalou na mão: Zero Trust, Access,
 Applications, Add an application, Self-hosted, nome Financeiro Pessoal
 Compartilhado, domínio do seu app e caminho `api/muse/compartilhado/webhook`,
 política Bypass com Everyone. Quem já tem o bypass do Modo Muse em

@@ -224,7 +224,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.12' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.13' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -805,9 +805,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.12 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.12'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.12'"));
+confere('versão 2.0.13 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.13'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.13'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
@@ -1055,6 +1055,58 @@ estadoGabi = await (await worker.fetch(new Request('https://gabi.exemplo.com/api
   { headers: donoGabi }), envGabi)).json();
 confere('liberado o webhook, o reenvio entrega o gasto', (await r.json()).resumo.fila.length === 0 &&
   estadoGabi.eventos.some(ev => ev.descricao === 'Mercado'));
+// v2.0.13: a atualização automática cria sozinha as liberações da lista
+// fixa no Access, só pelo nome, sem nunca alterar ou apagar outra aplicação.
+const envAccessAuto = { DB: bancoComp(), EMAIL_PERMITIDO: 'hana@exemplo.com', MUSE_TOKEN: 'chave-teste-123',
+  CF_API_TOKEN: 'tok-auto-' + 'x'.repeat(30), CF_ACCOUNT_ID: 'conta9', CF_PAGES_PROJECT: 'meu-fin',
+  ASSETS: { fetch: async () => new Response('app') } };
+const donoHana = { 'cf-access-authenticated-user-email': 'hana@exemplo.com', 'content-type': 'application/json' };
+const chamadasCf = [];
+let appsCf = [{ id: 'app-principal', name: 'Financeiro Pessoal', domain: 'hana.exemplo.com' }];
+let cfNega = false;
+globalThis.fetch = async (url, opcoes = {}) => {
+  const u = String(url);
+  if (!u.startsWith('https://api.cloudflare.com/')) throw new Error('rede inesperada ' + u);
+  chamadasCf.push({ metodo: opcoes.method || 'GET', u, corpo: opcoes.body });
+  const resp = (obj, st = 200) => new Response(JSON.stringify(obj), { status: st, headers: { 'content-type': 'application/json' } });
+  if (cfNega) return resp({ success: false, errors: [{ message: 'Authentication error' }] }, 403);
+  if ((opcoes.method || 'GET') === 'GET') return resp({ success: true, result: appsCf });
+  const novo = JSON.parse(opcoes.body); appsCf.push({ id: 'n' + appsCf.length, ...novo });
+  return resp({ success: true, result: { id: 'n' } });
+};
+r = await worker.fetch(new Request('https://hana.exemplo.com/api/compartilhado/liberar-access',
+  { method: 'POST', headers: donoHana, body: '{}' }), envAccessAuto);
+let regAccess = (await r.json()).access;
+confere('cria só as liberações da lista fixa, no caminho certo',
+  regAccess.criados.join(',') === 'hana.exemplo.com/api/muse/compartilhado/webhook,hana.exemplo.com/api/muse' &&
+  chamadasCf.filter(c => c.metodo === 'POST').every(c => JSON.parse(c.corpo).policies.every(p => p.decision === 'bypass')));
+confere('nunca altera nem apaga aplicação existente, a principal inclusive',
+  chamadasCf.every(c => c.metodo === 'GET' || c.metodo === 'POST') &&
+  chamadasCf.every(c => !c.u.includes('app-principal')));
+chamadasCf.length = 0;
+r = await worker.fetch(new Request('https://hana.exemplo.com/api/compartilhado/liberar-access',
+  { method: 'POST', headers: donoHana, body: '{}' }), envAccessAuto);
+regAccess = (await r.json()).access;
+confere('rodar de novo não duplica: só confere e não cria',
+  regAccess.criados.length === 0 && regAccess.jaExistiam.length === 2 &&
+  !chamadasCf.some(c => c.metodo === 'POST'));
+cfNega = true;
+r = await worker.fetch(new Request('https://hana.exemplo.com/api/compartilhado/liberar-access',
+  { method: 'POST', headers: donoHana, body: '{}' }), envAccessAuto);
+regAccess = (await r.json()).access;
+confere('token sem permissão de Access: erro legível, sem vazar o token',
+  /Access: Apps and Policies/.test(regAccess.erro) && !JSON.stringify(regAccess).includes(envAccessAuto.CF_API_TOKEN));
+let estadoHana = await (await worker.fetch(new Request('https://hana.exemplo.com/api/compartilhado/estado',
+  { headers: donoHana }), envAccessAuto)).json();
+confere('o que a liberação automática fez fica registrado nos Ajustes',
+  estadoHana.accessAuto && estadoHana.accessAuto.erro && html.includes('comp-access-auto') &&
+  !JSON.stringify(estadoHana).includes(envAccessAuto.CF_API_TOKEN));
+const envAccessSemToken = { ...envAccessAuto, DB: bancoComp(), CF_API_TOKEN: '' };
+chamadasCf.length = 0;
+r = await worker.fetch(new Request('https://hana.exemplo.com/api/compartilhado/liberar-access',
+  { method: 'POST', headers: donoHana, body: '{}' }), envAccessSemToken);
+confere('sem token de atualização, não chama o Cloudflare', chamadasCf.length === 0 &&
+  (await r.json()).access === null);
 confere('app mostra o passo pronto do Access e confere o próprio webhook',
   html.includes('id="comp-passo"') && html.includes('api/muse/compartilhado/webhook') &&
   html.includes('conferirMeuWebhook()') && html.includes("redirect: 'manual'"));

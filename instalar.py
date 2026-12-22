@@ -181,10 +181,14 @@ def main():
     print("guardado como secret na sua cópia, o app avisa quando sair versão")
     print("nova e atualiza com um toque nos Ajustes, sem baixar ZIP nem rodar")
     print("o instalador de novo. Crie esse token em dash.cloudflare.com,")
-    print("My Profile, API Tokens, Create Token, com uma única permissão:")
-    print("Account > Cloudflare Pages > Edit, só na sua conta. Diferente do")
-    print("token temporário acima, este fica guardado como secret")
+    print("My Profile, API Tokens, Create Token, com duas permissões, só na")
+    print("sua conta: Account > Cloudflare Pages > Edit e Account > Access:")
+    print("Apps and Policies > Edit. A segunda deixa o app criar sozinho as")
+    print("liberações do webhook do Compartilhado e do Modo Muse quando faltarem.")
+    print("Diferente do token temporário acima, este fica guardado como secret")
     print("CF_API_TOKEN no seu projeto; ele não aparece no app nem no código.")
+    print("Atenção: com essa permissão, quem tiver o token consegue mexer no")
+    print("Access da conta. Guarde só como secret e revogue se desconfiar.")
     token_atualizacao = getpass.getpass(
         "Token de atualização (Enter para pular; dá para ativar depois): ").strip()
     conta_id = ""
@@ -292,7 +296,8 @@ B. Abra https://{dominio} no Safari do iPhone, entre com o código do
 """)
     if not token_atualizacao:
         print("Atualização com um toque ficou desligada. Para ligar depois:")
-        print("crie um token com Account > Cloudflare Pages > Edit, guarde como")
+        print("crie um token com Account > Cloudflare Pages > Edit e Account >")
+        print("Access: Apps and Policies > Edit, guarde como")
         print("secret CF_API_TOKEN no projeto e crie as variáveis CF_ACCOUNT_ID")
         print("e CF_PAGES_PROJECT em produção; publique uma vez para valer.")
         print("Os Ajustes do app também explicam o passo a passo.")

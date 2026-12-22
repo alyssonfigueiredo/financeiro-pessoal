@@ -208,7 +208,7 @@ async function sincronizar(env, dias, origem = 'app') {
    não mexe em variáveis, secrets, bindings nem no banco D1: só troca os
    arquivos do app. Nada atualiza sem o toque: conferir é leitura, publicar
    é só pelo botão nos Ajustes, atrás do Access e do e-mail permitido. */
-const VERSAO_ATUAL = '2.0.12';
+const VERSAO_ATUAL = '2.0.13';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],
@@ -388,6 +388,54 @@ async function cfJson(env, etapa, caminho, opcoes = {}, token) {
   const dados = await res.json().catch(() => ({}));
   if (!res.ok || dados.success === false) throw erroCf(etapa, res.status, dados, env);
   return dados.result;
+}
+
+/* ---------- liberações do Access criadas pela atualização automática ----------
+   Com o token da atualização (CF_API_TOKEN) com a permissão Account, Access:
+   Apps and Policies, Edit, o servidor cria sozinho as aplicações separadas de
+   Bypass que faltarem, de uma lista fixa de caminhos. Só cria pelo nome
+   dessa lista: nunca altera nem apaga outra aplicação, e nunca toca na
+   aplicação principal do app nem nas políticas dela. Resultado registrado e
+   mostrado nos Ajustes. Roda ao conferir a versão, no máximo a cada 6 horas. */
+function liberacoesAccess(env, dominio) {
+  const lista = [{ nome: 'Financeiro Pessoal Compartilhado',
+    caminho: dominio + '/api/muse/compartilhado/webhook', politica: 'Compartilhado (assinatura)' }];
+  if (env.MUSE_TOKEN) lista.push({ nome: 'Financeiro Pessoal Modo Muse',
+    caminho: dominio + '/api/muse', politica: 'Modo Muse (token)' });
+  return lista.map(l => ({ name: l.nome, type: 'self_hosted', domain: l.caminho,
+    destinations: [{ type: 'public', uri: l.caminho }],
+    session_duration: '720h', auto_redirect_to_identity: false,
+    policies: [{ name: l.politica, decision: 'bypass', include: [{ everyone: {} }] }] }));
+}
+const ACCESS_CAMINHOS_PERMITIDOS = /\/api\/muse(\/compartilhado\/webhook)?$/;
+async function garantirLiberacoesAccess(env, dominio, forcar) {
+  if (!env.DB || !atualizacaoConfigurada(env)) return null;
+  const e = await compEstado(env.DB);
+  const ultimo = e.accessAuto || null;
+  if (!forcar && ultimo && ultimo.em &&
+      Date.now() - new Date(ultimo.em).getTime() < 6 * 3600000) return ultimo;
+  const registro = { em: new Date().toISOString(), criados: [], jaExistiam: [], erro: null };
+  try {
+    const base = '/accounts/' + encodeURIComponent(env.CF_ACCOUNT_ID) + '/access/apps';
+    const apps = await cfJson(env, 'listar as aplicações do Access', base);
+    const nomes = new Set((Array.isArray(apps) ? apps : []).map(a => a.name));
+    for (const corpo of liberacoesAccess(env, dominio)) {
+      if (!ACCESS_CAMINHOS_PERMITIDOS.test(corpo.domain)) continue;
+      if (nomes.has(corpo.name)) { registro.jaExistiam.push(corpo.domain); continue; }
+      await cfJson(env, 'criar a liberação ' + corpo.domain, base,
+        { method: 'POST', body: JSON.stringify(corpo) });
+      registro.criados.push(corpo.domain);
+    }
+  } catch (err) {
+    registro.erro = String(err.message || err).replace(/\. Confira o token e as variáveis CF_ACCOUNT_ID e CF_PAGES_PROJECT\.$/, '')
+      .slice(0, 200) + '. O token da atualização precisa também da permissão Account, Access: Apps and Policies, Edit.';
+  }
+  const atual = await compEstado(env.DB);
+  atual.accessAuto = registro;
+  atual.accessHistorico = [registro, ...(atual.accessHistorico || [])]
+    .filter(r => r.criados.length || r.erro).slice(0, 10);
+  await compSalvar(env.DB, atual);
+  return registro;
 }
 
 async function baixarArquivoDaTag(tag, caminho) {
@@ -728,7 +776,8 @@ function compResumo(e) {
         pagador: ev.pagador, status: ev.status, envio: ev.envio || null, criadoEm: ev.criadoEm })),
     fila: e.fila.filter(f => f.status !== 'enviado').map(f =>
       ({ id: f.id, parceiroId: f.parceiroId, status: f.status, tentativas: f.tentativas, erro: f.erro || null })),
-    pendencias: parceiros.filter(p => p.saldo !== 0) };
+    pendencias: parceiros.filter(p => p.saldo !== 0),
+    accessAuto: e.accessAuto || null };
 }
 async function compEnviar(env, e, item) {
   const parceiro = e.parceiros.find(p => p.id === item.parceiroId && p.ativo);
@@ -1019,6 +1068,10 @@ async function rotaCompartilhadoDono(request, env, url) {
     await compSalvar(env.DB, e);
     return json({ ok: true, resumo: compResumo(e) });
   }
+  if (url.pathname === '/api/compartilhado/liberar-access' && request.method === 'POST') {
+    const reg = await garantirLiberacoesAccess(env, url.host, true);
+    return json({ ok: true, access: reg, configurado: atualizacaoConfigurada(env) });
+  }
   if (url.pathname === '/api/compartilhado/reenviar' && request.method === 'POST') {
     for (const f of e.fila) f.proximaTentativa = null;
     await compProcessarFila(env, e, true);
@@ -1157,7 +1210,10 @@ export default {
     }
     try {
       if (url.pathname === '/api/atualizacao' && request.method === 'GET') {
-        return json(await conferirAtualizacao(env, url.searchParams.get('forcar') === '1'));
+        const infoVersao = await conferirAtualizacao(env, url.searchParams.get('forcar') === '1');
+        infoVersao.access = await garantirLiberacoesAccess(env, url.host,
+          url.searchParams.get('forcar') === '1').catch(() => null);
+        return json(infoVersao);
       }
       if (url.pathname === '/api/atualizar' && request.method === 'POST') {
         return json(await atualizarApp(env));
