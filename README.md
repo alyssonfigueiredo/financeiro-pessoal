@@ -1,5 +1,10 @@
 # Financeiro Pessoal, sua cópia
 
+**[Baixar o arquivo do app (ZIP)](https://github.com/alyssonfigueiredo/financeiro-pessoal/archive/refs/heads/main.zip)**
+
+Baixe, descompacte e siga o passo a passo abaixo. Quem preferir pode usar o
+botão verde **Code, Download ZIP** no topo desta página, que baixa o mesmo arquivo.
+
 Um painel financeiro pessoal que roda no seu iPhone (ou Android), com as
 movimentações dos seus bancos entrando sozinhas. Cada pessoa instala a
 **própria cópia**: os dados ficam no seu aparelho e no seu servidor, ninguém
