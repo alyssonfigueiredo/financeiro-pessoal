@@ -74,7 +74,7 @@ function mapearConta(conta, instituicao) {
   if (/c6/.test(nome)) return cartao ? ('c6cc' + (ultimos4 ? '_' + ultimos4 : '')) : 'c6';
   if (/brasil|ourocard/.test(nome)) return cartao ? ('bbcc' + (ultimos4 ? '_' + ultimos4 : '')) : 'bb';
   if (/santander|unique/.test(nome)) return cartao ? ('santcc' + (ultimos4 ? '_' + ultimos4 : '')) : 'sant';
-  if (/rico|\\bxp\\b/.test(nome)) return 'rico';
+  if (/rico|\bxp\b/.test(nome)) return 'rico';
   if (/mercado pago/.test(nome)) return 'mpcc';
   return (cartao ? 'cartao_' : 'conta_') + (ultimos4 || String(conta.id).slice(0, 6));
 }
@@ -451,7 +451,7 @@ async function rotaMuse(request, env, url) {
     const estado = linha ? JSON.parse(linha.json) : null;
     const movs = estado?.movimentacoes || [];
     if (url.pathname === '/api/muse/resumo' && request.method === 'GET') {
-      const mes = url.searchParams.get('mes') || new Date().toISOString().slice(0, 7);
+      const mes = url.searchParams.get('mes') || dataSP(new Date().toISOString()).slice(0, 7);
       const doMes = movs.filter(m => String(m.date).startsWith(mes));
       const receitas = doMes.filter(m => m.kind === 'income').reduce((s, m) => s + (+m.amount || 0), 0);
       const despesas = -doMes.filter(m => m.kind === 'expense').reduce((s, m) => s + (+m.amount || 0), 0);
@@ -481,8 +481,8 @@ async function rotaMuse(request, env, url) {
       return json({ ok: true, movimentacoes: lista });
     }
     if (url.pathname === '/api/muse/resumo-semanal' && request.method === 'GET') {
-      const ate = new Date().toISOString().slice(0, 10);
-      const desde = new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10);
+      const ate = dataSP(new Date().toISOString());
+      const desde = dataSP(new Date(Date.now() - 6 * 86400000).toISOString());
       const semana = movs.filter(m => m.date >= desde && m.date <= ate);
       const receitas = semana.filter(m => m.kind === 'income').reduce((x, m) => x + (+m.amount || 0), 0);
       const despesas = -semana.filter(m => m.kind === 'expense').reduce((x, m) => x + (+m.amount || 0), 0);
@@ -513,7 +513,7 @@ async function rotaMuse(request, env, url) {
     }
 
     if (url.pathname === '/api/muse/relatorio-mensal' && request.method === 'GET') {
-      const mes = url.searchParams.get('mes') || new Date().toISOString().slice(0, 7);
+      const mes = url.searchParams.get('mes') || dataSP(new Date().toISOString()).slice(0, 7);
       const anteriorMes = (() => { const [a, m] = mes.split('-').map(Number);
         const d = new Date(a, m - 2, 1);
         return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); })();
@@ -630,13 +630,15 @@ function compResumo(e) {
     pendentes: e.eventos.filter(ev => ev.parceiroId === p.id && ev.tipo === 'gasto' && ev.status === 'pendente').length }));
   const grupos = e.grupos.map(g => {
     const evs = e.eventos.filter(ev => ev.grupoId === g.id && ev.tipo === 'gasto');
+    const unicos = [...new Map(evs.map(ev => [ev.gastoId || ev.id, ev])).values()];
+    const soma = unicos.reduce((s, ev) => s + ev.total, 0);
     const porDia = {};
-    for (const ev of evs) porDia[ev.data] = (porDia[ev.data] || 0) + ev.total;
-    return { ...g, totalGasto: evs.reduce((s, ev) => s + ev.total, 0),
+    for (const ev of unicos) porDia[ev.data] = (porDia[ev.data] || 0) + ev.total;
+    return { ...g, totalGasto: soma,
       porDia, dias: Object.keys(porDia).length,
-      mediaDia: Object.keys(porDia).length ? evs.reduce((s, ev) => s + ev.total, 0) / Object.keys(porDia).length : 0,
+      mediaDia: Object.keys(porDia).length ? soma / Object.keys(porDia).length : 0,
       saldo: g.parceiroIds.reduce((s, id) => s + compSaldoParceiro(e, id, g.id), 0),
-      eventos: evs.length };
+      eventos: unicos.length };
   });
   return { ok: true, parceiros, grupos,
     eventos: [...e.eventos].sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm))).slice(0, 80)
@@ -732,7 +734,8 @@ async function rotaCompartilhadoPeer(request, env, url) {
     const existente = e.parceiros.find(p => p.id === corpo.parId);
     if (existente && !existente.ativo)
       return json({ ok: false, erro: 'pareamento desfeito neste app' }, 401);
-    const convite = e.convites.find(c => c.parId === corpo.parId && !c.revogado);
+    const convite = e.convites.find(c => c.parId === corpo.parId && !c.revogado
+      && (c.usado || c.expiraEm > new Date().toISOString()));
     const segredo = existente?.segredo || convite?.segredo;
     if (!segredo)
       return json({ ok: false, erro: 'pareamento não encontrado neste app' }, 401);
@@ -925,11 +928,12 @@ async function rotaCompartilhadoDono(request, env, url) {
     const parteMinha = corpo.parteMinha != null && !grupo
       ? Math.round(+corpo.parteMinha * 100) / 100 : parteIgual;
     const criados = [];
+    const gastoId = compId('rateio');
     for (const parceiro of alvos) {
       const parteOutro = grupo ? parteIgual
         : Math.round((total - parteMinha) * 100) / 100;
       if (!(parteOutro > 0)) return json({ ok: false, erro: 'a parte da outra pessoa precisa ser maior que zero' }, 400);
-      const ev = { id: compId('gasto'), parceiroId: parceiro.id,
+      const ev = { id: compId('gasto'), gastoId, parceiroId: parceiro.id,
         grupoId: grupo?.id || null, grupoNome: grupo?.nome || null, tipo: 'gasto',
         descricao: String(corpo.descricao || 'Gasto dividido').slice(0, 120),
         data: String(corpo.data || new Date().toISOString().slice(0, 10)).slice(0, 10),
@@ -1055,7 +1059,7 @@ export default {
     try {
       await garantirTabelas(env.DB);
       if (url.pathname.startsWith('/api/compartilhado/')) {
-        return rotaCompartilhadoDono(request, env, url);
+        return await rotaCompartilhadoDono(request, env, url);
       }
       if (url.pathname === '/api/status' && request.method === 'GET') {
         const itens = await env.DB.prepare('SELECT COUNT(*) AS n FROM itens').first();

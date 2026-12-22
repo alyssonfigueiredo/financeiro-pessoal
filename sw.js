@@ -1,7 +1,7 @@
 // Service worker do Financeiro Pessoal.
 // Cache apenas do app (HTML, manifest, ícones). Nenhum dado financeiro
 // passa por aqui: os dados ficam no IndexedDB do aparelho.
-const CACHE = 'financeiro-generico-v12';
+const CACHE = 'financeiro-generico-v13';
 const ASSETS = [
   './',
   './index.html',
@@ -34,8 +34,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(event.request)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((cache) => cache.put('./index.html', copy));
+          if (res.ok && !res.redirected && /\/(index\.html)?$/.test(url.pathname)) {
+            const copy = res.clone();
+            caches.open(CACHE).then((cache) => cache.put('./index.html', copy));
+          }
           return res;
         })
         .catch(() => caches.match('./index.html'))

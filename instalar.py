@@ -239,8 +239,11 @@ def main():
     lista = wrangler("pages", "project", "list", "--json", conferir=False)
     try:
         for proj in json.loads(lista or "[]"):
-            if proj.get("name") == PROJETO and proj.get("subdomain"):
-                dominio = proj["subdomain"]
+            nome = proj.get("Project Name") or proj.get("name")
+            dominios = proj.get("Project Domains") or proj.get("subdomain") or ""
+            if nome == PROJETO and dominios:
+                dominio = next((d.strip() for d in dominios.split(",")
+                                if d.strip().endswith(".pages.dev")), dominio)
     except Exception:
         pass
     if token_cf:

@@ -257,6 +257,9 @@ function normalizarImportado(json) {
       movimentacoes: json.movimentacoes.map(m => (m.bid || m._doc || m._importado)
         ? { ...m, _importado: true, _autoKind: false } : m),
       terceiros: json.terceiros || {},
+      ...(json.planejamento ? { planejamento: json.planejamento } : {}),
+      ...(json.automacoes ? { automacoes: json.automacoes } : {}),
+      apagadas: json.apagadas || [],
       importadoEm: new Date().toISOString(),
       origem: json.origem?.artefato || 'backup do Financeiro Pessoal'
     };
@@ -269,12 +272,23 @@ async function importarArquivo(file) {
   // Mescla com o que já existe, deduplicando por data+descrição+valor+conta.
   if (dados && movs().length) {
     const chave = m => [m.date, String(m.desc||'').toLowerCase().trim(), (+m.amount||0).toFixed(2), m.account].join('|');
-    const existentes = new Set(movs().map(chave));
+    const existentes = new Map();
+    for (const m of movs()) existentes.set(chave(m), (existentes.get(chave(m)) || 0) + 1);
+    const ids = new Set(movs().map(m => String(m.id)));
     let novas = 0;
     for (const m of novo.movimentacoes) {
-      if (!existentes.has(chave(m))) { dados.movimentacoes.push(m); existentes.add(chave(m)); novas++; }
+      const k = chave(m), resta = existentes.get(k) || 0;
+      if (resta) existentes.set(k, resta - 1);
+      if (resta || (m.id && ids.has(String(m.id)))) continue;
+      dados.movimentacoes.push(m); novas++;
     }
-    dados.config = novo.config;
+    const unir = (a = [], b = []) => [...new Map([...a, ...b].map(x => [x.id, x])).values()];
+    dados.config = { ...dados.config, ...novo.config,
+      contas: unir(contas(), novo.config.contas),
+      categorias_e_orcamentos: unir(categorias(), novo.config.categorias_e_orcamentos),
+      catRules: { ...dados.config.catRules, ...novo.config.catRules } };
+    if (novo.planejamento && !dados.planejamento) dados.planejamento = novo.planejamento;
+    if (novo.automacoes && !dados.automacoes) dados.automacoes = novo.automacoes;
     if (Object.keys(novo.terceiros||{}).length) dados.terceiros = novo.terceiros;
     dados.importadoEm = novo.importadoEm;
     await salvar();
@@ -289,13 +303,14 @@ function exportarBackup() {
   const blob = new Blob([JSON.stringify({
     exportado_em: new Date().toISOString(),
     origem: { artefato: 'Financeiro Pessoal (PWA)' },
-    config: dados.config, movimentacoes: dados.movimentacoes, terceiros: dados.terceiros
+    config: dados.config, movimentacoes: dados.movimentacoes, terceiros: dados.terceiros,
+    planejamento: dados.planejamento, automacoes: dados.automacoes, apagadas: dados.apagadas
   }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'financeiro-backup-' + new Date().toISOString().slice(0,10) + '.json';
   a.click();
-  URL.revokeObjectURL(a.href);
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 /* ---------- telas ---------- */
@@ -561,7 +576,7 @@ function editarMov(id) {
     m._manual = true; m._autoKind = false;
     // Aprende a regra para descrições iguais, como no painel original.
     dados.config.catRules = dados.config.catRules || {};
-    dados.config.catRules[String(m.desc||'').toLowerCase().trim()] = m.category;
+    dados.config.catRules[normDesc(m.desc)] = m.category;
     await salvar(); fecharDlg();
     const semelhantes = parecidasCom(m).filter(x => x.category !== m.category || x.kind !== m.kind);
     if (semelhantes.length && confirm('Aplicar esta correção também às ' + semelhantes.length +
@@ -595,13 +610,14 @@ function editarMov(id) {
   $('#e-dividir-parceiro', dlg).onclick = () => dividirComParceiro(m);
   $('#e-apagar', dlg).onclick = async () => {
     if (!confirm('Apagar esta movimentação?')) return;
+    dados.apagadas = [...(dados.apagadas || []), String(id)];
     dados.movimentacoes = movs().filter(x => String(x.id) !== String(id));
     await salvar(); fecharDlg(); render();
   };
 }
 
 function novoLancamento() {
-  const hoje = new Date().toISOString().slice(0,10);
+  const hoje = hojeISO();
   const optsConta = contas().map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
   const optsCat = categorias().map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
   const dlg = abrirDlg(`
@@ -663,7 +679,8 @@ const ehAutomaticaPluggy = m => !!(m && m._autoKind && !ehImportada(m) && !ehMan
 
 function autocat(desc) {
   const d = normDesc(desc);
-  const rules = dados?.config?.catRules || {};
+  const rules = Object.fromEntries(Object.entries(dados?.config?.catRules || {})
+    .map(([k, v]) => [normDesc(k), v]));
   if (rules[d]) return rules[d];
   const chaves = Object.keys(rules).sort((a, b) => b.length - a.length);
   for (const k of chaves) { if (k.length >= 4 && d.includes(k)) return rules[k]; }
@@ -679,7 +696,7 @@ function extrairParcela(m) {
   if (m.parc && /^\d+\/\d+$/.test(String(m.parc))) return String(m.parc);
   const d = normDesc(m.desc || '');
   let achado = d.match(/\b(?:parc(?:ela)?\.?|prestacao)\s*0*(\d{1,2})\s*(?:\/|de)\s*0*(\d{1,2})\b/);
-  if (!achado) achado = d.match(/(?:^|\s)0*(\d{1,2})\/0*(\d{1,2})\s*$/);
+  if (!achado && ehContaCartao(m)) achado = d.match(/(?:^|\s)0*(\d{1,2})\/0*(\d{1,2})\s*$/);
   if (!achado) return null;
   const atual = +achado[1], total = +achado[2];
   if (!(atual >= 1 && total >= 2 && atual <= total && total <= 60)) return null;
@@ -971,7 +988,7 @@ async function baixarRegrasMuse() {
 async function mesclarSincronizadas(lista) {
   const chave = m => [m.date, normDesc(m.desc), (+m.amount || 0).toFixed(2), m.account].join('|');
   const existentes = new Set(movs().map(chave));
-  const ids = new Set(movs().map(m => String(m.id)));
+  const ids = new Set([...movs().map(m => String(m.id)), ...(dados.apagadas || [])]);
   let novas = 0;
   for (const bruta of lista) {
     const m = { ...bruta, amount: +bruta.amount || 0 };
@@ -1015,7 +1032,7 @@ let sincronizando = false;
 function mostrarToast(texto) {
   const t = $('#toast');
   if (!t) return;
-  t.innerHTML = '<span class="girando"></span>' + texto;
+  t.innerHTML = '<span class="girando"></span>' + esc(texto);
   t.classList.add('on');
 }
 function esconderToast() { $('#toast')?.classList.remove('on'); }
@@ -1466,7 +1483,7 @@ function previsaoMes(ym) {
   }
   let recorrentes = 0;
   for (const v of Object.values(vistos)) {
-    if (v.meses.size >= 3 && !v.meses.has(ym)) {
+    if (v.meses.size >= 3 && !v.meses.has(ym) && [...v.meses].some(x => x >= somarMes(ym, -2) && x < ym)) {
       const ordenados = [...v.valores].sort((a, b) => a - b);
       recorrentes += ordenados[Math.floor(ordenados.length / 2)];
     }
@@ -1522,8 +1539,9 @@ async function aplicarRetroativo(m, categoria, kind) {
   if (!alvos.length) return 0;
   prefsAuto().ultimaAplicacao = {
     quando: new Date().toISOString(), descricao: m.desc,
-    antes: alvos.map(x => ({ id: x.id, category: x.category, kind: x.kind })) };
-  for (const x of alvos) { x.category = categoria; x.kind = kind; }
+    antes: alvos.map(x => ({ id: x.id, category: x.category, kind: x.kind,
+      _manual: x._manual, _autoKind: x._autoKind })) };
+  for (const x of alvos) { x.category = categoria; x.kind = kind; x._manual = true; x._autoKind = false; }
   await salvar();
   return alvos.length;
 }
@@ -1533,7 +1551,7 @@ async function desfazerRetroativo() {
   let n = 0;
   for (const a of u.antes) {
     const m = movs().find(x => String(x.id) === String(a.id));
-    if (m) { m.category = a.category; m.kind = a.kind; n++; }
+    if (m) { Object.assign(m, a, { id: m.id }); n++; }
   }
   prefsAuto().ultimaAplicacao = null;
   await salvar();
@@ -1617,6 +1635,8 @@ function excluirCategoria(id) {
   let movidas = 0;
   for (const m of movs()) if (m.category === id) { m.category = 'outros'; movidas++; }
   dados.config.categorias_e_orcamentos.splice(indice, 1);
+  for (const [k, v] of Object.entries(dados.config.catRules || {}))
+    if (v === id) delete dados.config.catRules[k];
   return movidas;
 }
 function htmlCategoriasAjustes() {
@@ -1763,7 +1783,8 @@ async function guardarBackupServidor(forcar) {
   if (!forcar && Date.now() - ultimo < 7 * 86400000) return null;
   const r = await apiSync('/api/backups', { method: 'POST', body: JSON.stringify({
     dados: { config: dados.config, movimentacoes: dados.movimentacoes, terceiros: dados.terceiros || {},
-      automacoes: { ...p, ultimaAplicacao: undefined } } }) });
+      automacoes: { ...p, ultimaAplicacao: undefined },
+      planejamento: dados.planejamento, apagadas: dados.apagadas } }) });
   p.ultimoBackupSemanal = new Date().toISOString();
   await salvar();
   return r;
@@ -1886,14 +1907,17 @@ function ligarAutomacoes() {
       : 'Atualização automática desligada. Volta a ser só pelo botão.');
   });
   $('#voltar-versao')?.addEventListener('click', async (ev) => {
+    const botao = ev.currentTarget;
     const versao = prefsAuto().versaoAnterior;
     if (!versao || !confirm('Voltar para a versão ' + versao + '? Dados e conexões ficam.')) return;
-    ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde, voltando...';
+    botao.disabled = true; botao.textContent = 'Aguarde, voltando...';
     try {
       const r = await apiSync('/api/voltar', { method: 'POST', body: JSON.stringify({ versao }) });
-      alert('Versão ' + r.para + ' publicada de volta. Feche e reabra o app.');
+      prefsAuto().atualizacaoAutomatica = false; prefsAuto().versaoAnterior = null;
+      await salvar();
+      alert('Versão ' + r.para + ' publicada de volta. A atualização automática foi desligada. Feche e reabra o app.');
     } catch (e) {
-      ev.currentTarget.disabled = false;
+      botao.disabled = false;
       alert('Não consegui voltar: ' + e.message);
     }
   });
@@ -1942,8 +1966,9 @@ function ligarAutomacoes() {
       await salvar(); render();
     }));
   $('#backup-agora')?.addEventListener('click', async (ev) => {
+    const botao = ev.currentTarget;
     const msg = $('#backup-msg');
-    ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde, guardando...';
+    botao.disabled = true; botao.textContent = 'Aguarde, guardando...';
     try {
       await guardarBackupServidor(true);
       if (msg) msg.textContent = 'Backup guardado no servidor agora.';
@@ -1951,7 +1976,7 @@ function ligarAutomacoes() {
     } catch (e) {
       if (msg) msg.textContent = 'Não consegui guardar o backup: ' + e.message;
     } finally {
-      ev.currentTarget.disabled = false; ev.currentTarget.textContent = 'Guardar backup no servidor agora';
+      botao.disabled = false; botao.textContent = 'Guardar backup no servidor agora';
     }
   });
   if ($('#backups-lista')) listarBackups();
@@ -2108,7 +2133,7 @@ function eventosCalendario(ym) {
     grupos[k].valores.push(Math.abs(+m.amount || 0));
   }
   for (const g of Object.values(grupos)) {
-    if (g.meses.size >= 3 && !g.meses.has(ym)) {
+    if (g.meses.size >= 3 && !g.meses.has(ym) && [...g.meses].some(x => x >= somarMes(ym, -2) && x < ym)) {
       const dias = [...g.dias].sort((a, b) => a - b);
       const valores = [...g.valores].sort((a, b) => a - b);
       add(Math.min(ultimoDia, dias[Math.floor(dias.length / 2)]),
@@ -2200,12 +2225,13 @@ function previsaoFatura(contaId) {
   const fechamentoDia = +conta.fechamentoDia || 0;
   const hoje = hojeISO(), diaHoje = +hoje.slice(8, 10), ym = hoje.slice(0, 7);
   let inicioCiclo, fimCiclo;
-  if (fechamentoDia && diaHoje > fechamentoDia) {
-    inicioCiclo = ym + '-' + String(fechamentoDia + 1).padStart(2, '0');
-    fimCiclo = somarMes(ym, 1) + '-' + String(fechamentoDia).padStart(2, '0');
-  } else if (fechamentoDia) {
-    inicioCiclo = somarMes(ym, -1) + '-' + String(fechamentoDia + 1).padStart(2, '0');
-    fimCiclo = ym + '-' + String(fechamentoDia).padStart(2, '0');
+  if (fechamentoDia) {
+    // Mês curto fecha no último dia; o ciclo começa no dia seguinte ao anterior.
+    const fecha = mes => { const [a, n] = mes.split('-').map(Number);
+      return mes + '-' + String(Math.min(fechamentoDia, new Date(a, n, 0).getDate())).padStart(2, '0'); };
+    const atual = hoje > fecha(ym) ? somarMes(ym, 1) : ym;
+    fimCiclo = fecha(atual);
+    inicioCiclo = new Date(Date.parse(fecha(somarMes(atual, -1))) + 86400000).toISOString().slice(0, 10);
   } else { inicioCiclo = ym + '-01'; fimCiclo = ym + '-31'; }
   const doCiclo = movs().filter(m => m.account === contaId && m.date >= inicioCiclo && m.date <= hoje
     && (+m.amount || 0) < 0 && m.kind === 'expense');
@@ -2262,7 +2288,7 @@ function fechamentoMes(ym) {
 function gerarCSV(ym) {
   ym = ym || mesAtual || hojeISO().slice(0, 7);
   const r = resumoMes(ym);
-  const campo = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const campo = v => '"' + String(v ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""') + '"';
   const numero = v => (+v || 0).toFixed(2).replace('.', ',');
   const linhas = [['Data', 'Descrição', 'Conta', 'Categoria', 'Tipo', 'Valor', 'Parcela'].join(';')];
   for (const m of [...r.doMes].sort((a, b) => String(a.date).localeCompare(String(b.date))))
@@ -2652,7 +2678,8 @@ function ligarPlanejamento() {
       '. Use esse valor no lançamento manual e anote o câmbio na descrição.';
   });
   $('#divisoes-baixar')?.addEventListener('click', async (ev) => {
-    ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde, conferindo Pix...';
+    const botao = ev.currentTarget;
+    botao.disabled = true; botao.textContent = 'Aguarde, conferindo Pix...';
     const r = baixarDivisoesPix();
     await salvar();
     const msg = $('#divisoes-msg');
@@ -2664,7 +2691,7 @@ function ligarPlanejamento() {
       texto += ' Ambíguas, sem baixa automática: ' + r.ambiguas.map(a =>
         a.pessoa + ' tem ' + a.candidatos + ' Pix do mesmo valor; confira e baixe na mão se for o caso').join('; ') + '.';
     if (msg) msg.textContent = texto;
-    ev.currentTarget.disabled = false; ev.currentTarget.textContent = 'Conferir Pix recebidos e baixar divisões';
+    botao.disabled = false; botao.textContent = 'Conferir Pix recebidos e baixar divisões';
     if (r.baixadas.length) setTimeout(render, 1200);
   });
 }
@@ -2714,9 +2741,13 @@ async function conferirPixCompartilhado(resumo) {
   const baixados = new Set(dados.compartilhadoPixBaixados || []);
   for (const p of (resumo.parceiros || []).filter(x => x.ativo && x.saldo > 0)) {
     const nomeNorm = normDesc(p.nome);
+    const partes = nomeNorm.split(' ').filter(t => t.length > 2);
+    const desde = (resumo.eventos || []).filter(e => e.parceiroId === p.id && e.tipo === 'gasto'
+      && e.status === 'pendente').map(e => e.data).sort()[0] || '';
+    if (!partes.length) continue;
     const candidatos = movs().filter(m => (+m.amount || 0) > 0 && !baixados.has(String(m.id))
-      && /pix/i.test(m.desc || '')
-      && nomeNorm.split(' ').filter(t => t.length > 2).every(t => normDesc(m.desc).includes(t))
+      && /pix/i.test(m.desc || '') && m.date >= desde
+      && partes.every(t => normDesc(m.desc).includes(t))
       && Math.abs((+m.amount || 0) - p.saldo) < 0.01);
     if (candidatos.length !== 1) continue;
     const m = candidatos[0];
@@ -2724,7 +2755,8 @@ async function conferirPixCompartilhado(resumo) {
       const r = await apiSync('/api/compartilhado/acerto-pix', { method: 'POST',
         body: JSON.stringify({ parceiroId: p.id, valor: +m.amount, data: m.date,
           origemMovId: String(m.id) }) });
-      dados.compartilhadoPixBaixados = [...baixados, String(m.id)];
+      baixados.add(String(m.id));
+      dados.compartilhadoPixBaixados = [...baixados];
       dados.compartilhadoResumo = r.resumo;
       await salvar();
       mostrarToast('Pix de ' + p.nome + ' baixou o compartilhado: ' + fmt(+m.amount) + '.');
@@ -2834,13 +2866,14 @@ async function ligarCompartilhado() {
     setTimeout(esconderToast, 9000);
   };
   $('#comp-gerar')?.addEventListener('click', async (ev) => {
+    const botao = ev.currentTarget;
     if (!meuNome()) {
       avisarPareamento('Falta seu nome: escreva no campo destacado, ' +
         'para a outra pessoa saber quem está pareando. Depois toque em Gerar de novo.');
       destacarCampo($('#comp-meu-nome'));
       return;
     }
-    ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde, gerando...';
+    botao.disabled = true; botao.textContent = 'Aguarde, gerando...';
     try {
       dados.compartilhadoNome = meuNome(); await salvar();
       const r2 = await apiSync('/api/compartilhado/convite', { method: 'POST',
@@ -2856,7 +2889,7 @@ async function ligarCompartilhado() {
       };
       msg('Código gerado. Assim que a pessoa colar no app dela, vocês ficam pareados.');
     } catch (e) { msg('Não consegui gerar: ' + e.message); }
-    ev.currentTarget.disabled = false; ev.currentTarget.textContent = 'Gerar código para mandar';
+    botao.disabled = false; botao.textContent = 'Gerar código para mandar';
   });
   $('#comp-aceitar')?.addEventListener('click', async (ev) => {
     const botao = ev.currentTarget;
@@ -2970,23 +3003,25 @@ async function ligarCompartilhado() {
     conferirPareamento(true).catch(e => msg('Não consegui conferir o pareamento agora: ' + e.message + ' Toque em Conferir pareamento para tentar de novo.'));
   }
   $('#comp-reenviar')?.addEventListener('click', async (ev) => {
-    ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde, enviando...';
+    const botao = ev.currentTarget;
+    botao.disabled = true; botao.textContent = 'Aguarde, enviando...';
     try { await apiSync('/api/compartilhado/reenviar', { method: 'POST', body: '{}' });
       await atualizarCompartilhado(false); render(); }
-    catch (e) { ev.currentTarget.disabled = false; msg('Não consegui reenviar: ' + e.message); }
+    catch (e) { botao.disabled = false; msg('Não consegui reenviar: ' + e.message); }
   });
   $('#comp-grupo-criar')?.addEventListener('click', async (ev) => {
+    const botao = ev.currentTarget;
     const nome = $('#comp-grupo-nome').value.trim();
     const ids = [...document.querySelectorAll('.comp-grupo-membro:checked')].map(x => x.value);
     if (!nome || !ids.length) { msg('Dê um nome ao grupo e marque pelo menos uma pessoa pareada.'); return; }
-    ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde, criando...';
+    botao.disabled = true; botao.textContent = 'Aguarde, criando...';
     try {
       await apiSync('/api/compartilhado/grupo', { method: 'POST',
         body: JSON.stringify({ nome, teto: parseFloat($('#comp-grupo-teto').value) || 0,
           parceiroIds: ids }) });
       await atualizarCompartilhado(false); render();
       alert('Grupo "' + nome + '" criado. Ao dividir um gasto, escolha o grupo e entra igual para todos.');
-    } catch (e) { ev.currentTarget.disabled = false; msg('Não consegui criar o grupo: ' + e.message); }
+    } catch (e) { botao.disabled = false; msg('Não consegui criar o grupo: ' + e.message); }
   });
 }
 async function dividirComParceiro(m) {
@@ -3161,7 +3196,7 @@ function render() {
   }
   if (!mesAtual) {
     const meses = mesesDisponiveis();
-    mesAtual = meses[meses.length-1] || new Date().toISOString().slice(0,7);
+    mesAtual = meses[meses.length-1] || hojeISO().slice(0,7);
   }
   $('#cabecalho-sub').textContent = movs().length + ' movimentações neste aparelho';
   app.innerHTML =
