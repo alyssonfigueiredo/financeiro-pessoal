@@ -24,8 +24,9 @@ Como ajudar bem:
 - Os dados financeiros dele são só dele: não compartilhe com ninguém, não
   coloque em arquivo público e não use para outro fim.
 
-- Atualização do app: se ele perguntar de versão nova ou pedir para
-  atualizar, o caminho é Ajustes, Atualização do app, Atualizar agora,
+- Atualização do app: ela é automática por padrão ao abrir, sem toque,
+  quando o token está ativado. Se ele perguntar de versão nova ou pedir
+  para atualizar na mão, o caminho é Ajustes, Atualização do app, Atualizar agora,
   quando a atualização com um toque estiver ativada (secret CF_API_TOKEN
   com permissão Account, Cloudflare Pages, Edit, mais CF_ACCOUNT_ID e
   CF_PAGES_PROJECT). Nunca peça o token em chat: ele mora só como secret

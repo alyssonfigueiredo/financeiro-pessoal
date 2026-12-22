@@ -230,11 +230,12 @@ se alguma categoria estourar o orçamento".
   guarda uma cópia datada no seu D1 e mantém as últimas 8. Listar e
   restaurar fica nos Ajustes, com confirmação antes de substituir os dados
   do aparelho.
-- **Atualização automática opcional**: interruptor nos Ajustes, desligado
-  por padrão. Ligado e com o token de atualização ativado, o app confere ao
-  abrir e publica a versão nova avisando na tela, sem tentar a mesma versão
-  em loop se falhar. A versão anterior fica registrada e dá para voltar com
-  um toque nos Ajustes.
+- **Atualização automática**: ligada por padrão, sem precisar tocar. Ao
+  abrir, com o token de atualização ativado, o app confere e publica a
+  versão nova em segundo plano, com aviso discreto na tela. Nos Ajustes dá
+  para desligar e voltar à versão anterior com um toque. Se uma atualização
+  falhar, ele espera um dia antes de tentar de novo. Sem o token ativado,
+  nada trava: os Ajustes mostram como ativar uma única vez.
 - **Webhook do Pluggy (opcional)**: cadastre no Pluggy a URL mostrada nos
   Ajustes, `https://SEU-APP.pages.dev/api/webhook/pluggy`. Ao receber o
   evento, o servidor sincroniza as conexões já vinculadas, com trava de

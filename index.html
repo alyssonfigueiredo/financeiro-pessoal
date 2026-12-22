@@ -1002,7 +1002,7 @@ function telaAjustes() {
     <p class="small">Versão instalada: ${VERSAO_APP}.</p>
     <p class="small" id="atualizacao-status">Conferindo se tem versão nova...</p>
     <button class="btn" id="atualizar-app" hidden>Atualizar agora</button>
-    <p class="small">Por padrão, a atualização só acontece com o seu toque aqui. Se você ligar a atualização automática no cartão Automações, ela acontece ao abrir, com aviso.
+    <p class="small">Por padrão, o app se atualiza sozinho ao abrir quando há versão nova e o token está ativado, com aviso na tela. Dá para desligar no cartão Automações e voltar à versão anterior por lá.
     Ela troca os arquivos do app na sua cópia do Cloudflare e preserva dados,
     conexões, variáveis e senhas.</p>
   </div>`;
@@ -1016,7 +1016,7 @@ function telaAjustes() {
 function prefsAuto() {
   dados.automacoes = dados.automacoes || {};
   const p = dados.automacoes;
-  if (p.atualizacaoAutomatica === undefined) p.atualizacaoAutomatica = false;
+  if (p.atualizacaoAutomatica === undefined) p.atualizacaoAutomatica = true;
   p.avisosIgnorados = p.avisosIgnorados || [];
   p.contasPagar = p.contasPagar || [];
   return p;
@@ -1388,7 +1388,7 @@ function htmlAutomacoesAjustes() {
     (typeof verificarAtualizacao === 'function'
       ? '<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="auto-atualizacao" style="width:auto" ' +
         (p.atualizacaoAutomatica ? 'checked' : '') + '> Atualizar o app sozinho ao abrir, quando houver versão nova</label>' +
-        '<p class="small">Desligado por padrão. Ligado, ele confere ao abrir e publica a versão nova usando o mesmo mecanismo do botão, avisando na tela. Se uma versão falhar, ele não tenta a mesma de novo em loop.' +
+        '<p class="small">Ligado por padrão: ao abrir, se houver versão nova e o token estiver ativado, o app atualiza sozinho em segundo plano e avisa. Desligue aqui se preferir atualizar só pelo botão. Se uma atualização falhar, ele espera um dia antes de tentar de novo.' +
         (p.versaoAnterior ? ' Versão anterior registrada: ' + esc(p.versaoAnterior) + '.' : '') + '</p>' +
         (p.versaoAnterior ? '<button class="btn sec" id="voltar-versao">Voltar para a versão ' + esc(p.versaoAnterior) + '</button>' : '')
       : '<p class="small">Nesta cópia, a atualização do app é publicada pelo seu Muse; os avisos, a previsão e o backup abaixo funcionam aqui.</p>') +
@@ -1473,7 +1473,7 @@ function ligarAutomacoes() {
     prefsAuto().atualizacaoAutomatica = caixa.checked;
     await salvar();
     alert(caixa.checked
-      ? 'Atualização automática ligada. Ao abrir, se houver versão nova e o token estiver ativado, o app atualiza e avisa.'
+      ? 'Atualização automática ligada, como já vem por padrão. Ao abrir, se houver versão nova e o token estiver ativado, o app atualiza sozinho e avisa.'
       : 'Atualização automática desligada. Volta a ser só pelo botão.');
   });
   $('#voltar-versao')?.addEventListener('click', async (ev) => {
@@ -1559,17 +1559,21 @@ async function atualizacaoAutomaticaAoAbrir() {
   try {
     const r = await apiSync('/api/atualizacao');
     if (!r.temNova || !r.configurado) return;
-    if (prefsAuto().tentativaAtualizacao === r.versaoDisponivel) return;
+    const ultimaTentativa = prefsAuto().tentativaAtualizacaoEm
+      ? new Date(prefsAuto().tentativaAtualizacaoEm).getTime() : 0;
+    if (prefsAuto().tentativaAtualizacao === r.versaoDisponivel
+        && Date.now() - ultimaTentativa < 24 * 3600000) return;
     prefsAuto().tentativaAtualizacao = r.versaoDisponivel;
+    prefsAuto().tentativaAtualizacaoEm = new Date().toISOString();
     prefsAuto().versaoAnterior = r.versaoAtual;
     await salvar();
     mostrarToast('Atualizando o app para a versão ' + r.versaoDisponivel + '...');
     const resultado = await apiSync('/api/atualizar', { method: 'POST', body: '{}' });
     esconderToast();
     if (resultado.atualizado) {
-      alert('O app foi atualizado sozinho para a versão ' + resultado.para +
-        ', como você ligou nos Ajustes. Feche e reabra para usar a versão nova. ' +
-        'Se algo estranhar, nos Ajustes dá para voltar para a ' + r.versaoAtual + '.');
+      mostrarToast('App atualizado para a versão ' + resultado.para +
+        '. Feche e reabra para usar; dá para voltar à ' + r.versaoAtual + ' nos Ajustes.');
+      setTimeout(esconderToast, 9000);
     }
   } catch (e) {
     esconderToast();

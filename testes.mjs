@@ -415,8 +415,9 @@ confere('interface de categorias e automações nos Ajustes',
   ['id="cat-criar"','Nova categoria','id="auto-atualizacao"','id="boleto-ler"',
    'id="backup-agora"','/api/webhook/pluggy','Previsão até o fim do mês','Resumo da semana']
     .every(trecho => html.includes(trecho)));
-confere('atualização automática é opt-in e tem trava contra loop',
-  html.includes('atualizacaoAutomatica = false') &&
+confere('atualização automática ligada por padrão, com trava contra loop',
+  html.includes('atualizacaoAutomatica = true') &&
+  html.includes('24 * 3600000') &&
   html.includes('tentativaAtualizacao === r.versaoDisponivel') &&
   html.includes('/api/voltar'));
 
