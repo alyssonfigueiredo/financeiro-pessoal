@@ -4,9 +4,8 @@
 Uso:  python3 instalar.py
 Ele pede seu e-mail e as chaves do Pluggy, cria o projeto no Cloudflare
 Pages, o banco D1, configura as variáveis e publica o app. O que continua
-manual, porque é decisão de segurança sua: fechar o acesso com o
-Cloudflare Access (o script mostra o passo a passo no fim) e conectar os
-bancos dentro do app.
+manual só a autorização dos bancos dentro do app, que o Open Finance
+exige ser feita pela própria pessoa.
 
 Requer Node.js instalado (para o Wrangler, a ferramenta do Cloudflare).
 Nenhuma chave é salva em arquivo: elas vão direto para as variáveis
@@ -18,6 +17,8 @@ import secrets
 import shutil
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 
 PROJETO = "financeiro-pessoal"
 BANCO = "financeiro-pessoal-db"
@@ -42,6 +43,68 @@ def wrangler(*args, entrada=None, conferir=True):
     return rodar(["npx", "--yes", "wrangler", *args], entrada=entrada, conferir=conferir)
 
 
+
+def api_cf(token, metodo, caminho, corpo=None):
+    """Chama a API do Cloudflare com o token temporário da pessoa."""
+    if SECO:
+        print(f"  [seco] {metodo} {caminho}")
+        return {}
+    req = urllib.request.Request(
+        "https://api.cloudflare.com/client/v4" + caminho,
+        method=metodo,
+        headers={"Authorization": "Bearer " + token,
+                 "Content-Type": "application/json"},
+        data=json.dumps(corpo).encode() if corpo is not None else None)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            dados = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        dados = json.loads(e.read() or b"{}")
+        if not dados.get("success"):
+            raise SystemExit(f"A API do Cloudflare recusou {metodo} {caminho}: "
+                             f"{dados.get('errors')}. Confira o token e rode de novo.")
+    return dados.get("result") or {}
+
+
+def configurar_access(token, email, dominio, usar_muse):
+    """Fecha o app com Cloudflare Access: só o e-mail do dono entra."""
+    contas = api_cf(token, "GET", "/accounts")
+    if not contas and not SECO:
+        raise SystemExit("Token sem conta do Cloudflare. Confira as permissões.")
+    conta = contas[0]["id"] if contas else "conta"
+    base = f"/accounts/{conta}/access"
+    org = api_cf(token, "GET", base + "/organizations")
+    if not org.get("auth_domain"):
+        nome = email.split("@")[0].replace(".", "").replace("_", "") or "financeiro"
+        org = api_cf(token, "POST", base + "/organizations",
+                     {"name": "Financeiro Pessoal",
+                      "auth_domain": nome + ".cloudflareaccess.com"})
+    idps = api_cf(token, "GET", base + "/identity_providers")
+    if not any(i.get("type") == "onetimepin" for i in (idps if isinstance(idps, list) else [])):
+        api_cf(token, "POST", base + "/identity_providers",
+               {"name": "Código por e-mail", "type": "onetimepin", "config": {}})
+    politicas = [{"name": "Só o dono", "decision": "allow",
+                  "include": [{"email": {"email": email}}]}]
+    destinos = [{"type": "public", "uri": dominio},
+                {"type": "public", "uri": "*." + dominio}]
+    if usar_muse:
+        politicas.append({"name": "Modo Muse (token)", "decision": "bypass",
+                          "include": [{"everyone": {}}]})
+        destinos.append({"type": "public", "uri": dominio + "/api/muse"})
+    apps = api_cf(token, "GET", base + "/apps")
+    existente = next((a for a in (apps if isinstance(apps, list) else [])
+                      if a.get("name") == "Financeiro Pessoal"), None)
+    corpo = {"name": "Financeiro Pessoal", "type": "self_hosted",
+             "domain": dominio, "destinations": destinos,
+             "session_duration": "720h", "auto_redirect_to_identity": True,
+             "policies": politicas}
+    if existente:
+        api_cf(token, "PUT", base + "/apps/" + existente["id"], corpo)
+    else:
+        api_cf(token, "POST", base + "/apps", corpo)
+    return org.get("auth_domain", "")
+
+
 def main():
     print("Financeiro Pessoal: instalador da sua cópia\n")
     if not shutil.which("npx") and not SECO:
@@ -50,6 +113,12 @@ def main():
     pluggy_id = input("Pluggy Client ID (do dashboard.pluggy.ai): ").strip()
     pluggy_secret = getpass.getpass("Pluggy Client Secret (não aparece na tela): ").strip()
     usar_muse = input("Quer ligar o Modo Muse? (s/n): ").strip().lower().startswith("s")
+    print("\nPara fechar o acesso automaticamente, crie um token temporário em")
+    print("dash.cloudflare.com, My Profile, API Tokens, Create Token, com as")
+    print("permissões Account > Access: Apps and Policies > Edit e Account >")
+    print("Access: Organizations, Identity Providers, and Groups > Edit.")
+    print("Depois de instalar, você pode apagar esse token.")
+    token_cf = getpass.getpass("Token do Cloudflare (Enter para pular e fazer na mão): ").strip()
     muse_token = secrets.token_urlsafe(32) if usar_muse else ""
 
     print("\n1. Entrando na sua conta do Cloudflare (abre o navegador)...")
@@ -94,16 +163,37 @@ def main():
     print("\n5. Publicando de novo, já com as variáveis...")
     wrangler("pages", "deploy", ".", "--project-name", PROJETO)
 
-    print(f"""
+    dominio = PROJETO + ".pages.dev"
+    lista = wrangler("pages", "project", "list", "--json", conferir=False)
+    try:
+        for proj in json.loads(lista or "[]"):
+            if proj.get("name") == PROJETO and proj.get("subdomain"):
+                dominio = proj["subdomain"]
+    except Exception:
+        pass
+    if token_cf:
+        print("\n6. Fechando o acesso com o Cloudflare Access...")
+        configurar_access(token_cf, email, dominio, usar_muse)
+        print("Access configurado: só " + email + " entra, por código no e-mail.")
+        print("Pode apagar o token temporário agora, se quiser.")
+        print(f"""
+Pronto. Falta só conectar os bancos:
+
+Abra https://{dominio} no Safari do iPhone, entre com o código do
+e-mail, Compartilhar > Adicionar à Tela de Início. Abra pelo ícone,
+toque em Começar agora e conecte seus bancos em Ajustes.
+""")
+    else:
+        print(f"""
 Pronto. Agora os dois passos manuais, de segurança:
 
 A. Feche o acesso só para você, no painel do Cloudflare:
    Zero Trust > Access > Applications > Add an application > Self-hosted,
-   domínio do projeto {PROJETO} (o endereço .pages.dev que apareceu acima),
-   política Allow incluindo só {email}, login por código no e-mail.
+   domínio {dominio}, política Allow incluindo só {email},
+   login por código no e-mail.
    {"Na mesma aplicação, adicione uma política Bypass só para o caminho api/muse (Modo Muse)." if usar_muse else ""}
 
-B. Abra o endereço do app no Safari do iPhone, entre com o código do
+B. Abra https://{dominio} no Safari do iPhone, entre com o código do
    e-mail, Compartilhar > Adicionar à Tela de Início. Abra pelo ícone,
    toque em Começar agora e conecte seus bancos em Ajustes.
 """)
