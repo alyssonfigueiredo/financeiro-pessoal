@@ -7,6 +7,20 @@ botão verde **Code, Download ZIP** no topo desta página, que baixa o mesmo arq
 
 ![Tela inicial do Financeiro](docs/tela-inicial.png)
 
+## Jeito mais rápido: um clique, ou peça ao seu Muse
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/alyssonfigueiredo/financeiro-pessoal)
+
+O botão publica o app na sua conta do Cloudflare. Depois siga os passos 2
+a 6 abaixo para fechar o acesso, configurar as variáveis e conectar os bancos.
+
+Se você usa o Muse, copie e cole isto para ele:
+
+> Instala esse Financeiro para mim: https://github.com/alyssonfigueiredo/financeiro-pessoal
+> Lê o README, roda o instalador, faz os passos do navegador e só me pede
+> login, código e a autorização dos bancos. No fim, liga o Modo Muse e me
+> manda o resumo do mês.
+
 ## Jeito rápido: instalador automático
 
 Com o Node.js instalado, dentro da pasta descompactada:
@@ -15,11 +29,11 @@ Com o Node.js instalado, dentro da pasta descompactada:
 python3 instalar.py
 ```
 
-Ele pede seu e-mail e as chaves do Pluggy, cria o projeto e o banco no seu
-Cloudflare, configura as variáveis secretas e publica o app. Sobram dois
-passos manuais de segurança, que ele mesmo mostra no fim: fechar o acesso
-com o Cloudflare Access e conectar os bancos dentro do app. Quem preferir
-fazer tudo na mão segue o passo a passo abaixo.
+Ele pede seu e-mail, as chaves do Pluggy e um token temporário do
+Cloudflare, cria o projeto e o banco, configura as variáveis secretas,
+publica o app e fecha o acesso com o Cloudflare Access, só para o seu
+e-mail. Sobra só conectar os bancos dentro do app, que o Open Finance
+exige ser você. Quem preferir fazer tudo na mão segue o passo a passo abaixo.
 
 Um painel financeiro pessoal que roda no seu iPhone (ou Android), com as
 movimentações dos seus bancos entrando sozinhas. Cada pessoa instala a
