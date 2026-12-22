@@ -74,6 +74,7 @@ let dados = { config: { categorias_e_orcamentos: [], catRules: {} }, regrasMuse:
 const categorias = () => dados.config.categorias_e_orcamentos;
 eval(trecho + ';globalThis.classificar=classificar;globalThis.dadosPadrao=dadosPadrao;');
 const { classificar, dadosPadrao } = globalThis;
+const normDescTeste = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
 confere('regra do Muse classifica LOJA Y como compras',
   classificar({ desc: 'LOJA Y CENTRO', amount: -50, account: 'c6' }).category === 'compras');
 confere('pagamento de fatura é neutro',
@@ -211,7 +212,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.10' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.11' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -792,9 +793,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.10 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.10'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.10'"));
+confere('versão 2.0.11 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.11'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.11'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
@@ -1119,6 +1120,34 @@ cel(`dados.apagadas = ['b']; dados.movimentacoes = movs().filter(m => m.id !== '
 await pc('sincronizarNuvem()'); await cel('sincronizarNuvem()'); await pc('sincronizarNuvem()');
 confere('correção, meta e exclusão valem nos dois',
   [cel, pc].every(a => a('movs().length') === 1 && a('movs()[0].category') === 'mercado' && a('planejamento().metas.length') === 1));
+
+// v2.0.11: câmbio neutro, regra manual vence, conta de consumo como "fatura"
+// e parcela herdando a classificação da anterior.
+dados = dadosPadrao();
+confere('câmbio e IOF de câmbio são neutros',
+  classificar({ desc: 'CAMBIO COMPRA MOEDA', amount: -5000, account: 'c6' }).kind === 'neutral' &&
+  classificar({ desc: 'IOF CAMBIO', amount: -55, account: 'c6' }).kind === 'neutral');
+confere('conta de gás paga como fatura é despesa, não pagamento de cartão',
+  classificar({ desc: 'PAGAMENTO FATURA DE GAS', amount: -120, account: 'c6' }).kind === 'expense' &&
+  classificar({ desc: 'PAGAMENTO FATURA CARTAO', amount: -3000, account: 'c6' }).kind === 'neutral');
+dados.config.catRules = { [normDescTeste('PAGAMENTO FATURA LOJA Q')]: 'compras', [normDescTeste('APLICACAO AMIGO')]: 'a-receber' };
+confere('regra manual vence a classificação automática',
+  classificar({ desc: 'PAGAMENTO FATURA LOJA Q', amount: -300, account: 'c6' }).category === 'compras' &&
+  classificar({ desc: 'PAGAMENTO FATURA LOJA Q', amount: -300, account: 'c6' }).kind === 'expense' &&
+  classificar({ desc: 'APLICACAO AMIGO', amount: -300, account: 'c6' }).kind === 'neutral');
+dados.config.catRules = {};
+dados.movimentacoes = [
+  { id: 'p3', date: '2026-11-10', desc: 'LOJA PARCELADA 03/10', amount: -200, account: 'cartao_1', category: 'a-receber', kind: 'neutral', _manual: true, _autoKind: false },
+  { id: 'q1', date: '2026-11-10', desc: 'OUTRA LOJA 01/05', amount: -90, account: 'cartao_1', category: 'compras', kind: 'expense', _autoKind: true }
+];
+confere('parcela herda a classificação da parcela anterior da mesma compra',
+  classificar({ id: 'p4', date: '2026-12-10', desc: 'LOJA PARCELADA 04/10', amount: -200, account: 'cartao_1' }).category === 'a-receber');
+confere('parcela 2 de compra automática segue neutra, sem herdar a despesa da 1',
+  classificar({ id: 'q2', date: '2026-12-10', desc: 'OUTRA LOJA 02/05', amount: -90, account: 'cartao_1' }).kind === 'neutral');
+confere('parcela de outra compra ou outro cartão não herda',
+  classificar({ id: 'x4', date: '2026-12-10', desc: 'LOJA PARCELADA 04/10', amount: -200, account: 'cartao_2' }).category === 'cartao' &&
+  classificar({ id: 'y4', date: '2026-12-10', desc: 'MERCADO TAL 04/10', amount: -200, account: 'cartao_1' }).category === 'cartao');
+dados = antes;
 
 // Sem configurar nada: o primeiro token válido do dono liga a proteção.
 const envAuto = { DB: d1, EMAIL_PERMITIDO: 'dono@exemplo.com' };

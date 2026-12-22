@@ -38,6 +38,35 @@ function extrairParcela(m) {
   if (!(atual >= 1 && total >= 2 && atual <= total && total <= 60)) return null;
   return atual + '/' + total;
 }
+// Raiz da descrição sem o número da parcela, para achar outra parcela da
+// mesma compra ("LOJA X 03/10" e "LOJA X 04/10").
+const raizDesc = s => normDesc(s)
+  .replace(/\b(?:parc(?:ela)?\.?|prestacao)\s*0*\d{1,2}\s*(?:\/|de)\s*0*\d{1,2}\b/, ' ')
+  .replace(/(?:^|\s)0*\d{1,2}\/0*\d{1,2}\s*$/, ' ')
+  .replace(/[^a-z0-9]/g, '').slice(0, 12);
+// Parcela anterior (n-1 de m) da mesma compra, no mesmo cartão, com valor
+// parecido, para a parcela nova herdar a classificação dela.
+function parcelaAnterior(m, parc) {
+  const [n, total] = String(parc).split('/').map(Number);
+  const raiz = raizDesc(m.desc);
+  if (!(n >= 2) || raiz.length < 4) return null;
+  const valor = Math.abs(+m.amount || 0);
+  const cand = (dados?.movimentacoes || []).filter(x => x !== m && x.id !== m.id &&
+    x.account === m.account && (+x.amount || 0) < 0 &&
+    String(x.date) < String(m.date) && extrairParcela(x) === (n - 1) + '/' + total &&
+    Math.abs(Math.abs(+x.amount || 0) - valor) <= Math.max(1, valor * 0.1) &&
+    (raizDesc(x.desc).startsWith(raiz.slice(0, 8)) || raiz.startsWith(raizDesc(x.desc).slice(0, 8))));
+  if (!cand.length) return null;
+  cand.sort((a, b) => Math.abs(Math.abs(+a.amount) - valor) - Math.abs(Math.abs(+b.amount) - valor) ||
+    String(b.date).localeCompare(String(a.date)));
+  const ant = cand[0];
+  // Parcela 1 automática conta como despesa da compra; a 2 em diante segue
+  // neutra pela regra de parcela antiga. Herda quando a anterior já é 2 ou
+  // mais, ou quando a pessoa corrigiu a anterior na mão.
+  const nAnt = n - 1;
+  if (nAnt >= 2 || ant._manual || ant._autoKind === false) return ant;
+  return null;
+}
 function ehContaCartao(m) {
   const conta = (dados?.config?.contas || []).find(c => c.id === m.account);
   return /cc|cartao/.test(m.account || '') || /cart/i.test(conta?.type || '') ||
@@ -67,7 +96,6 @@ function motivoNeutro(m) {
 }
 async function reclassificarAutomaticas() {
   if (!dados || !movs().length) return 0;
-  const regrasManuais = dados.config?.catRules || {};
   // Transferência entre contas próprias sem categoria do banco: débito e
   // crédito do mesmo valor, em até 2 dias, em contas diferentes, com
   // descrição de transferência/Pix/TED de um dos lados, são neutros.
@@ -84,7 +112,6 @@ async function reclassificarAutomaticas() {
   let mudaram = 0;
   for (const m of movs()) {
     if (!ehAutomaticaPluggy(m)) continue;
-    if (regrasManuais[normDesc(m.desc || '')]) continue;
     const parc = extrairParcela(m);
     if (parc && !m.parc) m.parc = parc;
     let { category, kind } = classificar(m);
@@ -200,7 +227,22 @@ function htmlComposicaoMes() {
     '<button class="btn sec" id="composicao-detalhes-btn">Ver detalhes</button>' +
     '<div id="composicao-detalhes" hidden>' + detalhes + '</div></div>';
 }
+// Categorias que não são receita nem despesa.
+const CATEGORIAS_NEUTRAS = ['investimentos', 'emprestimo', 'a-receber', 'cartao'];
 function classificar(m) {
+  const auto = classificarAuto(m);
+  // A regra que a pessoa ensinou corrigindo uma movimentação (mesma
+  // descrição) vence a classificação automática.
+  const regras = dados?.config?.catRules || {};
+  const d = normDesc(m.desc || '');
+  const regra = regras[d] ?? Object.entries(regras).find(([k]) => normDesc(k) === d)?.[1];
+  if (!regra) return auto;
+  const kind = CATEGORIAS_NEUTRAS.includes(regra) ? 'neutral'
+    : (+m.amount || 0) < 0 ? 'expense'
+    : auto.kind === 'neutral' ? 'neutral' : 'income';
+  return { category: regra, kind };
+}
+function classificarAuto(m) {
   // Regras gerais, válidas para qualquer pessoa:
   // pagamento de fatura, transferência entre contas próprias e aplicação ou
   // resgate de investimento são neutros (não são receita nem despesa).
@@ -214,10 +256,13 @@ function classificar(m) {
       return { category: r.category, kind: r.kind || (m.amount < 0 ? 'expense' : 'neutral') };
     }
   }
-  if (/pagamento.*fatura|pgto.*fat|pagto.*cartao|pagamento.*cartao|fatura paga|debito automatico.*fatura|pag.*fatura|inclusao de pagamento|pagamento recebido|fatura.*cartao|credit card payment/.test(pluggyCat + ' ' + d)) {
+  // Conta de consumo paga como "fatura" (gás, água, luz...) é despesa, não
+  // pagamento de cartão.
+  const contaConsumo = /\bfatura (?:de |da |do )?(?:gas|agua|luz|energia|internet|celular|telefone|condominio)\b/.test(d);
+  if (!contaConsumo && /pagamento.*fatura|pgto.*fat|pagto.*cartao|pagamento.*cartao|fatura paga|debito automatico.*fatura|pag.*fatura|inclusao de pagamento|pagamento recebido|fatura.*cartao|credit card payment/.test(pluggyCat + ' ' + d)) {
     return { category: 'cartao', kind: 'neutral' };
   }
-  if (/aplicacao|resgate|investimento|\bcdb|tesouro|\bfundos?\b|poupanca|integralizacao|rende facil|debenture|\b(lci|lca)\b|previdencia|automatic investment|mutual funds/.test(pluggyCat + ' ' + d)) {
+  if (/aplicacao|resgate|investimento|\bcdb|tesouro|\bfundos?\b|poupanca|integralizacao|rende facil|debenture|\b(lci|lca)\b|previdencia|automatic investment|mutual funds|\bcambio\b/.test(pluggyCat + ' ' + d)) {
     return { category: 'investimentos', kind: 'neutral' };
   }
   if (/same person transfer|transferencia entre contas|mesma titularidade|conta corrente.*poupanca|poupanca.*conta corrente|transf.*conta propria|pix.*mesma titularidade/.test(pluggyCat + ' ' + d)) {
@@ -236,6 +281,12 @@ function classificar(m) {
   }
   const ehCartao = ehContaCartao(m);
   if (ehCartao && m.amount > 0) return { category: 'cartao', kind: 'neutral' };
+  if (ehCartao && m.amount < 0) {
+    // Parcela segue a classificação da parcela anterior da mesma compra.
+    const parc = extrairParcela(m);
+    const anterior = parc && !/^1\//.test(parc) ? parcelaAnterior(m, parc) : null;
+    if (anterior && anterior.category && anterior.kind) return { category: anterior.category, kind: anterior.kind };
+  }
   if (ehCartao && m.amount < 0 && parcelaAntiga(m)) {
     return { category: 'cartao', kind: 'neutral' };
   }
@@ -509,7 +560,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.10';
+const VERSAO_APP = '2.0.11';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
