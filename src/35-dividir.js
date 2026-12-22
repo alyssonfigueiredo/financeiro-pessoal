@@ -8,7 +8,7 @@ const lerValor = t => {
   const milhar = s.includes(',') || /^\d{1,3}(\.\d{3})+$/.test(s);
   return parseFloat(milhar ? s.replace(/\./g, '').replace(',', '.') : s) || 0;
 };
-const escolhaNova = () => ({ pessoas: new Set(), grupo: '', modo: 'igual', valor: '' });
+const escolhaNova = () => ({ pessoas: new Set(), grupo: '', modo: 'igual', valor: '', pagou: 'eu' });
 
 // Quanto cada pessoa escolhida paga. "tudo" e "valor" só com uma pessoa.
 function partesDivisao(total, esc_) {
@@ -27,16 +27,21 @@ function htmlEscolha(esc_, total) {
   const p = partesDivisao(total, esc_);
   const uma = p.n === 1 && !esc_.grupo;
   const nomes = ativos.filter(x => esc_.pessoas.has(x.id)).map(x => x.nome);
+  if (!uma) esc_.pagou = 'eu';
+  const outro = uma && esc_.pagou === 'outro';
   return '<div class="chips">' +
     ativos.map(x => chip('data-pessoa', x.id, x.nome, esc_.pessoas.has(x.id))).join('') +
     compGrupos().map(g => chip('data-grupo', g.id, 'Grupo ' + g.nome, esc_.grupo === g.id)).join('') +
     '<button type="button" class="chip" data-convidar>+ Convidar</button></div>' +
+    (uma ? '<div class="chips">' + chip('data-pagou', 'eu', 'Eu paguei', !outro) +
+      chip('data-pagou', 'outro', (nomes[0] || 'A outra pessoa') + ' pagou', outro) + '</div>' : '') +
     (uma ? '<div class="chips">' + chip('data-modo', 'igual', 'Partes iguais', esc_.modo === 'igual') +
-      chip('data-modo', 'tudo', 'Devolve tudo', esc_.modo === 'tudo') +
+      chip('data-modo', 'tudo', outro ? 'Devo tudo' : 'Devolve tudo', esc_.modo === 'tudo') +
       chip('data-modo', 'valor', 'Outro valor', esc_.modo === 'valor') + '</div>' : '') +
     (uma && esc_.modo === 'valor' ? '<input class="valor-parte" inputmode="decimal" aria-label="Parte da outra pessoa" ' +
-      'placeholder="Parte de ' + esc(nomes[0] || '') + ' (R$)" value="' + esc(esc_.valor) + '">' : '') +
-    (p.n ? '<div class="linha"><span class="rot">' + esc(uma ? (nomes[0] || '') + ' te paga' : 'Cada pessoa te paga') +
+      'placeholder="' + (outro ? 'Sua parte' : 'Parte de ' + esc(nomes[0] || '')) + ' (R$)" value="' + esc(esc_.valor) + '">' : '') +
+    (p.n ? '<div class="linha"><span class="rot">' + esc(outro ? 'Você deve a ' + (nomes[0] || '')
+      : uma ? (nomes[0] || '') + ' te paga' : 'Cada pessoa te paga') +
       '</span><strong class="parte">' + fmt(p.cada) + '</strong></div>' : '');
 }
 
@@ -55,6 +60,7 @@ function ligarEscolha(caixa, esc_, total, mudou) {
       esc_.grupo = esc_.grupo === b.dataset.grupo ? '' : b.dataset.grupo;
     });
     toque('[data-modo]', b => { esc_.modo = b.dataset.modo; });
+    toque('[data-pagou]', b => { esc_.pagou = b.dataset.pagou; });
     caixa.querySelector('[data-convidar]')?.addEventListener('click', () => {
       fecharDlg(); view = 'dividir'; convidarAberto = true; render();
       $('#pessoas')?.scrollIntoView();
@@ -93,7 +99,11 @@ async function enviarDivisao({ desc, data, total }, esc_) {
   else {
     if (!(p.cada > 0) || p.cada > total) throw new Error('A parte da outra pessoa precisa ser maior que zero e não passar do total.');
     corpo.parceiroId = [...esc_.pessoas][0];
-    corpo.parteMinha = centavos(total - p.cada);
+    if (esc_.pagou === 'outro') {
+      await conferirOutroPagou(corpo.parceiroId);
+      corpo.pagou = 'outro';
+      corpo.parteMinha = p.cada;
+    } else corpo.parteMinha = centavos(total - p.cada);
   }
   const r2 = await apiSync('/api/compartilhado/dividir', { method: 'POST', body: JSON.stringify(corpo) });
   dados.compartilhadoResumo = r2.resumo;
@@ -101,6 +111,15 @@ async function enviarDivisao({ desc, data, total }, esc_) {
   return (r2.resumo.fila || []).length
     ? 'Dividido. O aviso ficou na fila e reenvia sozinho.'
     : 'Dividido e avisado.';
+}
+// O app da outra pessoa precisa entender "quem pagou" (v2.0.17 ou mais nova).
+async function conferirOutroPagou(parceiroId) {
+  const r = await apiSync('/api/compartilhado/recursos', { method: 'POST', body: JSON.stringify({ parceiroId }) });
+  if (r.pagouOutro) return true;
+  throw new Error(r.alcancou
+    ? 'O app de ' + r.nome + ' ainda não sabe receber gasto que ele(a) pagou. Peça para abrir o app, ' +
+      'ir em Ajustes e tocar em Atualizar agora (versão 2.0.17 ou mais nova). Nada foi enviado.'
+    : 'Não consegui falar com o app de ' + r.nome + ': ' + (r.erro || 'sem resposta') + '. Nada foi enviado.');
 }
 function nomesDaEscolha(esc_) {
   const g = compGrupos().find(x => x.id === esc_.grupo);

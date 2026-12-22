@@ -208,7 +208,7 @@ async function sincronizar(env, dias, origem = 'app') {
    não mexe em variáveis, secrets, bindings nem no banco D1: só troca os
    arquivos do app. Nada atualiza sem o toque: conferir é leitura, publicar
    é só pelo botão nos Ajustes, atrás do Access e do e-mail permitido. */
-const VERSAO_ATUAL = '2.0.16';
+const VERSAO_ATUAL = '2.0.17';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],
@@ -796,7 +796,8 @@ function compResumo(e) {
       .map(ev => ({ id: ev.id, parceiroId: ev.parceiroId, grupoId: ev.grupoId || null,
         grupoNome: ev.grupoNome || null, tipo: ev.tipo, descricao: ev.descricao, data: ev.data,
         total: ev.total, parteMinha: ev.parteMinha, parteOutro: ev.parteOutro,
-        pagador: ev.pagador, status: ev.status, envio: ev.envio || null, criadoEm: ev.criadoEm })),
+        pagador: ev.pagador, status: ev.status, envio: ev.envio || null, criadoEm: ev.criadoEm,
+        chave: ev.chave || null })),
     fila: e.fila.filter(f => f.status !== 'enviado').map(f =>
       ({ id: f.id, parceiroId: f.parceiroId, status: f.status, tentativas: f.tentativas, erro: f.erro || null })),
     pendencias: parceiros.filter(p => p.saldo !== 0),
@@ -907,7 +908,13 @@ async function rotaCompartilhadoPeer(request, env, url) {
   if (!parceiro) return json({ ok: false, erro: 'pareamento não encontrado ou desfeito' }, 401);
   if (assinatura !== await compAssinar(parceiro.segredo, texto))
     return json({ ok: false, erro: 'assinatura inválida' }, 401);
-  if (corpo.tipo === 'gasto-dividido') {
+  // Pergunta do outro app: o que esta versão sabe receber.
+  if (corpo.tipo === 'recursos') return json({ ok: true, recursos: ['pagou-outro'] });
+  // v2 diz quem pagou. 'destinatario' = quem recebe o aviso pagou e o
+  // remetente deve a parte dele. Versão antiga recusa o tipo e o aviso
+  // fica na fila, sem gravar saldo invertido.
+  if (corpo.tipo === 'gasto-dividido' || corpo.tipo === 'gasto-dividido-v2') {
+    const euPaguei = corpo.tipo === 'gasto-dividido-v2' && corpo.pagou === 'destinatario';
     if (e.eventos.some(ev => ev.id === corpo.eventoId))
       return json({ ok: true, repetido: true });
     let grupoId = null;
@@ -924,7 +931,7 @@ async function rotaCompartilhadoPeer(request, env, url) {
       data: String(corpo.data || '').slice(0, 10), total: +corpo.total || 0,
       parteMinha: +corpo.parteDestinatario || 0, parteOutro: +corpo.parteRemetente || 0,
       restanteMinha: +corpo.parteDestinatario || 0, restanteOutro: +corpo.parteRemetente || 0,
-      pagador: 'outro', status: 'pendente', envio: 'recebido', criadoEm: new Date().toISOString() });
+      pagador: euPaguei ? 'eu' : 'outro', status: 'pendente', envio: 'recebido', criadoEm: new Date().toISOString() });
     await compSalvar(env.DB, e);
     return json({ ok: true, registrado: true });
   }
@@ -1027,9 +1034,24 @@ async function rotaCompartilhadoDono(request, env, url) {
     await compSalvar(env.DB, e);
     return json({ ok: true, grupo: { id: grupo.id, nome, teto: grupo.teto, parceiroIds: ids } });
   }
+  if (url.pathname === '/api/compartilhado/recursos' && request.method === 'POST') {
+    const parceiro = e.parceiros.find(p => p.id === corpo.parceiroId && p.ativo && p.segredo);
+    if (!parceiro) return json({ ok: false, erro: 'pessoa pareada não encontrada' }, 404);
+    const rr = await compPostar(parceiro.url, parceiro.segredo, { tipo: 'recursos', parId: parceiro.id });
+    const recursos = rr.ok ? (rr.data.recursos || []) : [];
+    return json({ ok: true, nome: parceiro.nome, pagouOutro: recursos.includes('pagou-outro'),
+      alcancou: rr.ok || /não reconhecido/.test(rr.erro || ''), erro: rr.ok ? null : rr.erro });
+  }
   if (url.pathname === '/api/compartilhado/dividir' && request.method === 'POST') {
     const total = Math.round(Math.abs(+corpo.total || 0) * 100) / 100;
     if (!(total > 0)) return json({ ok: false, erro: 'valor do gasto inválido' }, 400);
+    // pagou 'outro': a outra pessoa pagou e parteMinha é o que eu devo.
+    const outroPagou = corpo.pagou === 'outro';
+    if (outroPagou && corpo.grupoId)
+      return json({ ok: false, erro: 'quando a outra pessoa pagou, escolha só uma pessoa, sem grupo' }, 400);
+    const chave = corpo.chave ? String(corpo.chave).slice(0, 80) : null;
+    if (chave && e.eventos.some(ev => ev.chave === chave))
+      return json({ ok: true, repetido: true, resumo: compResumo(e) });
     let alvos = [], grupo = null;
     if (corpo.grupoId) {
       grupo = e.grupos.find(g => g.id === corpo.grupoId);
@@ -1049,15 +1071,19 @@ async function rotaCompartilhadoDono(request, env, url) {
     for (const parceiro of alvos) {
       const parteOutro = grupo ? parteIgual
         : Math.round((total - parteMinha) * 100) / 100;
-      if (!(parteOutro > 0)) return json({ ok: false, erro: 'a parte da outra pessoa precisa ser maior que zero' }, 400);
+      if (outroPagou ? !(parteMinha > 0 && parteOutro >= 0) : !(parteOutro > 0))
+        return json({ ok: false, erro: outroPagou ? 'a sua parte precisa ser maior que zero e não passar do total'
+          : 'a parte da outra pessoa precisa ser maior que zero' }, 400);
       const ev = { id: compId('gasto'), gastoId, parceiroId: parceiro.id,
         grupoId: grupo?.id || null, grupoNome: grupo?.nome || null, tipo: 'gasto',
         descricao: String(corpo.descricao || 'Gasto dividido').slice(0, 120),
         data: String(corpo.data || new Date().toISOString().slice(0, 10)).slice(0, 10),
         total, parteMinha, parteOutro, restanteMinha: parteMinha, restanteOutro: parteOutro,
-        pagador: 'eu', status: 'pendente', envio: 'pendente', criadoEm: new Date().toISOString() };
+        pagador: outroPagou ? 'outro' : 'eu', status: 'pendente', envio: 'pendente',
+        chave, criadoEm: new Date().toISOString() };
       e.eventos.push(ev); criados.push(ev.id);
-      compEnfileirar(e, parceiro.id, { tipo: 'gasto-dividido', parId: parceiro.id,
+      compEnfileirar(e, parceiro.id, { tipo: outroPagou ? 'gasto-dividido-v2' : 'gasto-dividido',
+        pagou: outroPagou ? 'destinatario' : 'remetente', parId: parceiro.id,
         eventoId: ev.id, descricao: ev.descricao, data: ev.data, total,
         parteRemetente: parteMinha, parteDestinatario: parteOutro,
         grupoNome: grupo?.nome || null, grupoTeto: grupo?.teto || 0 });

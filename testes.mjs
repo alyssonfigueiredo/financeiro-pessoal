@@ -224,7 +224,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.16' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.17' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -787,6 +787,30 @@ r = await worker.fetch(reqAna('/api/compartilhado/acerto-pix', { method: 'POST',
   body: JSON.stringify({ parceiroId: idBruno, valor: 300, data: '2026-12-22',
     origemMovId: 'pix-bruno-1' }) }), envAna);
 confere('mesmo Pix não baixa duas vezes', (await r.json()).repetido === true);
+r = await worker.fetch(reqAna('/api/compartilhado/recursos', { method: 'POST', headers: donoAna,
+  body: JSON.stringify({ parceiroId: idBruno }) }), envAna);
+confere('recursos: o app do outro lado diz que entende quem pagou', (await r.json()).pagouOutro === true);
+r = await worker.fetch(reqAna('/api/compartilhado/dividir', { method: 'POST', headers: donoAna,
+  body: JSON.stringify({ parceiroId: idBruno, pagou: 'outro', descricao: 'Hotel que o Bruno pagou',
+    data: '2027-01-01', total: 120, parteMinha: 120, chave: 'teste-hotel-1' }) }), envAna);
+estadoAna = (await r.json()).resumo;
+estadoBruno = await (await worker.fetch(reqBruno('/api/compartilhado/estado', { headers: donoBruno }), envBruno)).json();
+confere('outro pagou: eu devo, e o outro lado vê que eu devo a ele',
+  estadoAna.parceiros[0].saldo === -120 && estadoBruno.parceiros[0].saldo === 120 &&
+  estadoBruno.eventos.find(e => e.descricao === 'Hotel que o Bruno pagou')?.pagador === 'eu' &&
+  estadoAna.fila.length === 0);
+r = await worker.fetch(reqAna('/api/compartilhado/dividir', { method: 'POST', headers: donoAna,
+  body: JSON.stringify({ parceiroId: idBruno, pagou: 'outro', descricao: 'Hotel que o Bruno pagou',
+    data: '2027-01-01', total: 120, parteMinha: 120, chave: 'teste-hotel-1' }) }), envAna);
+confere('mesma chave não lança duas vezes', (await r.json()).repetido === true);
+r = await worker.fetch(reqAna('/api/compartilhado/dividir', { method: 'POST', headers: donoAna,
+  body: JSON.stringify({ grupoId: grupoComp.id, pagou: 'outro', descricao: 'X', total: 10 }) }), envAna);
+confere('outro pagou com grupo é recusado', r.status === 400);
+r = await worker.fetch(reqAna('/api/compartilhado/acerto', { method: 'POST', headers: donoAna,
+  body: JSON.stringify({ parceiroId: idBruno, valor: 120, data: '2027-01-05' }) }), envAna);
+confere('já paguei baixa o que eu devia', (await r.json()).resumo.parceiros[0].saldo === 0);
+confere('tela de dividir oferece quem pagou e confere a versão do outro app',
+  html.includes('data-pagou') && html.includes('conferirOutroPagou') && html.includes('Devo tudo'));
 r = await worker.fetch(reqAna('/api/muse/compartilhado',
   { headers: { authorization: 'Bearer ' + 'chave-teste-123' } }), envAna);
 const museComp = await r.json();
@@ -805,9 +829,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.16 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.16'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.16'"));
+confere('versão 2.0.17 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.17'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.17'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
