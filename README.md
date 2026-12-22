@@ -367,6 +367,13 @@ Compartilhado: o estado recarrega do servidor sem cache e o app confere o
 pareamento sozinho, recriando o registro que faltar sem código novo. O botão
 **Conferir pareamento** faz a mesma conferência na hora e mostra o resultado.
 
+### Novo layout e divisão na movimentação (v2.0.5)
+
+Visual novo, com o botão de lançar no centro da barra e Ajustes no topo, e a
+aba **Planejar**. Toque num gasto para dividir ali mesmo; a tela **Dividir**
+mostra quem deve para quem. Lançamentos e planejamento passam a sincronizar
+entre seus aparelhos, e o app passa a conferir o login do Cloudflare Access.
+
 ### Valores e atualização (correção da v2.0.3)
 
 A reclassificação automática só mexe em movimentação automática vinda do
