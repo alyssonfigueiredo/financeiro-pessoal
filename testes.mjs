@@ -200,7 +200,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.3' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.4' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -781,9 +781,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com parceiro',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.3 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.3'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.3'"));
+confere('versão 2.0.4 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.4'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.4'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
@@ -958,7 +958,7 @@ estadoDavi = await (await worker.fetch(
   envDavi)).json();
 confere('reparo não duplica parceiro', estadoDavi.parceiros.length === 1);
 
-// v2.0.3: conferência de versão sem API do GitHub (403 não prende) e
+// v2.0.4: conferência de versão sem API do GitHub (403 não prende) e
 // reparo de classificação sem tocar manual/importado, com extrato de
 // outro banco: giro entre contas não vira receita nem despesa gigante.
 globalThis.fetch = async (url) => {
@@ -1031,6 +1031,12 @@ confere('composição simplificada: 4 linhas e detalhes fechados por padrão',
   html.includes('id="composicao-detalhes-btn">Ver detalhes</button>') &&
   html.includes('id="composicao-detalhes" hidden'));
 
+
+confere('Ajustes em seções recolhíveis fechadas, uma aberta por vez, com busca',
+  ['Bancos e sincronização','Compartilhado','Categorias','Planejamento',
+   'Automações e alertas','Backup e exportação','Atualização do app','Tour e ajuda',
+   'id="ajustes-busca"','secao-corpo','data-abrir-secao','organizarAjustes()']
+    .every(x => html.includes(x)));
 
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);

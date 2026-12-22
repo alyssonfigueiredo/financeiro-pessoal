@@ -1143,7 +1143,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.3';
+const VERSAO_APP = '2.0.4';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
@@ -1769,7 +1769,90 @@ async function guardarBackupServidor(forcar) {
   return r;
 }
 
+
+function organizarAjustes() {
+  if (view !== 'ajustes') return;
+  const app = $('#app');
+  if (!app || app.querySelector('.secao-ajustes')) return;
+  const definicoes = [
+    ['bancos', 'Bancos e sincronização', 'Contas conectadas e atualização pelos bancos', ['Sincronização com os bancos']],
+    ['compartilhado', 'Compartilhado', 'Parear, dividir gastos e acertar com outra pessoa', ['Compartilhado']],
+    ['categorias', 'Categorias', 'Criar, renomear, cor e orçamento das categorias', ['Categorias']],
+    ['planejamento', 'Planejamento', 'Metas, calendário, relatório, viagem e divisão', ['Planejamento']],
+    ['automacoes', 'Automações e alertas', 'Avisos, contas a pagar, boleto e webhook', ['Automações']],
+    ['backup', 'Backup e exportação', 'Seus dados, importar histórico e exportar backup', ['Seus dados']],
+    ['atualizacao', 'Atualização do app', 'Versão instalada e atualização automática', ['Atualização do app']],
+    ['tour', 'Tour e ajuda', 'Instalar no iPhone e rever o tour guiado', ['Instalar no iPhone']]
+  ];
+  const cards = [...app.querySelectorAll(':scope > .card')];
+  if (!cards.length) return;
+  const busca = document.createElement('div');
+  busca.className = 'card';
+  busca.innerHTML = '<label>Buscar nos Ajustes</label>' +
+    '<input id="ajustes-busca" type="search" placeholder="Ex.: backup, categoria, parear, tour">';
+  app.prepend(busca);
+  const secoes = {};
+  for (const [id, titulo, resumo] of definicoes) {
+    const secao = document.createElement('div');
+    secao.className = 'card secao-ajustes';
+    secao.dataset.secao = id;
+    secao.dataset.busca = normDesc(titulo + ' ' + resumo);
+    secao.innerHTML = '<button type="button" class="secao-cabecalho" data-abrir-secao="' + id + '" ' +
+      'style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;' +
+      'background:none;border:0;color:inherit;text-align:left;padding:4px 0;cursor:pointer">' +
+      '<span><strong>' + titulo + '</strong><br><span class="small">' + resumo + '</span></span>' +
+      '<span aria-hidden="true">›</span></button>' +
+      '<div class="secao-corpo" id="secao-' + id + '" hidden></div>';
+    secoes[id] = secao;
+    app.appendChild(secao);
+  }
+  for (const card of cards) {
+    const tituloCard = card.querySelector('h2')?.textContent?.trim() || '';
+    const def = definicoes.find(d => d[3].includes(tituloCard));
+    const destino = def ? secoes[def[0]].querySelector('.secao-corpo') : secoes.automacoes.querySelector('.secao-corpo');
+    card.classList.remove('card');
+    destino.appendChild(card);
+  }
+  const verTour = app.querySelector('#ver-tour');
+  if (verTour) secoes.tour.querySelector('.secao-corpo').appendChild(verTour);
+  // Seção sem conteúdo some; na pessoal não há cartão de atualização.
+  for (const secao of Object.values(secoes)) {
+    if (!secao.querySelector('.secao-corpo').children.length) secao.remove();
+  }
+  const abrir = id => {
+    app.querySelectorAll('.secao-ajustes').forEach(secao => {
+      const corpo = secao.querySelector('.secao-corpo');
+      const deveAbrir = secao.dataset.secao === id && corpo.hidden;
+      corpo.hidden = !deveAbrir;
+      const seta = secao.querySelector('.secao-cabecalho span:last-child');
+      if (seta) seta.textContent = deveAbrir ? '⌄' : '›';
+    });
+  };
+  app.querySelectorAll('[data-abrir-secao]').forEach(botao =>
+    botao.addEventListener('click', () => abrir(botao.dataset.abrirSecao)));
+  $('#ajustes-busca')?.addEventListener('input', ev => {
+    const termo = normDesc(ev.currentTarget.value || '');
+    if (!termo) {
+      app.querySelectorAll('.secao-ajustes').forEach(s => { s.style.display = ''; });
+      return;
+    }
+    let primeira = null;
+    app.querySelectorAll('.secao-ajustes').forEach(secao => {
+      const corpoTexto = normDesc(secao.textContent || '');
+      const bate = secao.dataset.busca.includes(termo) || corpoTexto.includes(termo);
+      secao.style.display = bate ? '' : 'none';
+      if (bate && !primeira) primeira = secao.dataset.secao;
+    });
+    if (primeira) {
+      app.querySelectorAll('.secao-ajustes').forEach(secao => {
+        secao.querySelector('.secao-corpo').hidden = secao.dataset.secao !== primeira;
+      });
+    }
+  });
+}
+
 function ligarAutomacoes() {
+  organizarAjustes();
   $('#composicao-detalhes-btn')?.addEventListener('click', (ev) => {
     const det = $('#composicao-detalhes');
     if (!det) return;
@@ -2884,7 +2967,7 @@ async function ligarCompartilhado() {
   });
   // Reparo automático ao abrir: se um lado perdeu o registro, recria sozinho.
   if (ativos.length && (meuNome() || dados.compartilhadoNome)) {
-    conferirPareamento(true).catch(() => {});
+    conferirPareamento(true).catch(e => msg('Não consegui conferir o pareamento agora: ' + e.message + ' Toque em Conferir pareamento para tentar de novo.'));
   }
   $('#comp-reenviar')?.addEventListener('click', async (ev) => {
     ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde, enviando...';
