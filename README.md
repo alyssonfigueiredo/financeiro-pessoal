@@ -97,3 +97,40 @@ Pronto: o app atualiza sozinho ao abrir, no máximo a cada 12 horas.
 
 Também funciona só com lançamento manual e importação de backup. Nesse caso
 dá para pular os passos 3 a 5 e publicar só os arquivos do app.
+
+## Modo Muse (opcional)
+
+Se você usa o Muse, seu assistente pessoal de IA da Meta, dá para ligar o
+Muse ao seu Financeiro. Ele passa a ler seu resumo do mês, sugerir categoria
+para o que caiu em Outros, criar regras de classificação com a sua aprovação
+e te mandar resumo de gastos e avisos. As regras pessoais que ele aprende
+ficam na memória do seu Muse e no seu servidor, não no código do app.
+
+Para ligar:
+
+1. No projeto Pages, **Settings, Environment variables**, crie a variável
+   secreta `MUSE_TOKEN` com uma senha longa e aleatória inventada por você
+   (32 caracteres ou mais). Não compartilhe essa chave com ninguém além do
+   seu Muse, pelo cofre de credenciais dele.
+2. No Cloudflare Access, na aplicação do seu app, adicione uma política
+   **Bypass** só para o caminho `api/muse`. É o token que protege essa porta;
+   o resto do app continua fechado só para o seu e-mail.
+3. Abra o app uma vez e sincronize, para ele enviar o estado classificado
+   ao servidor. Depois disso ele mantém o estado atualizado a cada
+   sincronização.
+4. No seu Muse, peça para conectar no seu Financeiro informando o endereço
+   do app. Ele vai usar estes endereços, sempre com o cabeçalho
+   `Authorization: Bearer SUA_CHAVE`:
+   - `GET /api/muse/resumo?mes=2026-12` — receitas, despesas, saldo,
+     gastos por categoria e orçamentos do mês
+   - `GET /api/muse/movimentacoes?mes=2026-12&categoria=outros` —
+     movimentações filtradas por mês, categoria e tipo
+   - `GET /api/muse/regras` — regras de classificação já criadas
+   - `POST /api/muse/regras` com `{"padrao":"trecho da descrição",
+     "category":"mercado","kind":"expense"}` — cria uma regra; o app aplica
+     na próxima abertura ou sincronização
+
+Exemplos do que pedir ao seu Muse depois de ligado: "resume meus gastos do
+mês", "o que caiu em Outros e deveria ter categoria?", "cria uma regra:
+compra nesse cartão é do meu irmão, marca como neutro", "me avisa de manhã
+se alguma categoria estourar o orçamento".
