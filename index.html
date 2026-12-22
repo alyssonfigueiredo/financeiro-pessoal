@@ -987,12 +987,19 @@ async function baixarRegrasMuse() {
 }
 async function mesclarSincronizadas(lista) {
   const chave = m => [m.date, normDesc(m.desc), (+m.amount || 0).toFixed(2), m.account].join('|');
-  const existentes = new Set(movs().map(chave));
+  // Uma movimentação local cujo id o servidor não manda (importada ou lançada
+  // na mão) cobre uma só linha igual do servidor, não todas as repetidas.
+  const doServidor = new Set(lista.map(m => String(m.id)));
+  const semPar = new Map();
+  for (const m of movs()) if (!doServidor.has(String(m.id)))
+    semPar.set(chave(m), (semPar.get(chave(m)) || 0) + 1);
   const ids = new Set([...movs().map(m => String(m.id)), ...(dados.apagadas || [])]);
+  const usadas = new Set();
   let novas = 0;
   for (const bruta of lista) {
     const m = { ...bruta, amount: +bruta.amount || 0 };
-    if (ids.has(String(m.id)) || existentes.has(chave(m))) continue;
+    if (ids.has(String(m.id))) continue;
+    if (semPar.get(chave(m))) { semPar.set(chave(m), semPar.get(chave(m)) - 1); continue; }
     // Não duplicar o histórico importado: o Pluggy traz de novo os últimos
     // 60 dias com descrição levemente diferente. Dentro do período já
     // importado, mesmo valor, data próxima e palavra em comum é a mesma
@@ -1002,11 +1009,11 @@ async function mesclarSincronizadas(lista) {
     if (corteHistorico && String(m.date) <= corteHistorico) {
       const tokens = s => new Set(normDesc(s).split(/[^a-z0-9]+/).filter(x => x.length >= 2 && !['banco','pix','ted','doc','de','da','do','para'].includes(x)));
       const tm = tokens(m.desc);
-      const duplicada = historico.some(s =>
+      const duplicada = historico.find(s => !usadas.has(s) &&
         Math.abs((+s.amount || 0) - m.amount) < 0.01 &&
         Math.abs(new Date(s.date) - new Date(m.date)) <= 3 * 86400000 &&
         [...tokens(s.desc)].some(x => tm.has(x)));
-      if (duplicada) continue;
+      if (duplicada) { usadas.add(duplicada); continue; }
     }
     if (!contas().some(c => c.id === m.account)) {
       dados.config.contas.push({
@@ -1023,7 +1030,7 @@ async function mesclarSincronizadas(lista) {
       purchaseDate: m.purchaseDate || m.purchase_date || null,
       billId: m.billId || m.bill_id || null, account_name: m.account_name || null
     });
-    existentes.add(chave(m)); ids.add(String(m.id)); novas++;
+    ids.add(String(m.id)); novas++;
   }
   if (novas) await salvar();
   return novas;

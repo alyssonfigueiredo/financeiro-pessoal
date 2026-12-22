@@ -800,9 +800,9 @@ function bancoSync() {
         return { meta: { changes: 1 } };
       }
       if (sql.includes('UPDATE movimentacoes SET parc')) {
-        const [parc, pt, pd, bill, id, dedupe] = this.args;
+        const [parc, pt, pd, bill, id] = this.args;
         let n = 0;
-        for (const l of linhasMov) if (l.id === id || l.dedupe === dedupe) {
+        for (const l of linhasMov) if (l.id === id) {
           l.parc = parc ?? l.parc; l.payment_type = pt ?? l.payment_type;
           l.purchase_date = pd ?? l.purchase_date; l.bill_id = bill ?? l.bill_id; n++;
         }
@@ -845,13 +845,13 @@ globalThis.fetch = async (url) => {
 const donoSync = { 'cf-access-authenticated-user-email': 'dono@exemplo.com', 'content-type': 'application/json' };
 r = await worker.fetch(req('/api/sync', { method: 'POST', headers: donoSync, body: '{"dias":60}' }), envSync);
 const sync1 = await r.json();
-confere('sincronizar lote com dedupe repetido não quebra e conta novas certo',
-  r.status === 200 && sync1.novas === 2 && linhasMov.length === 2 &&
+confere('duas compras idênticas no mesmo dia contam as duas',
+  r.status === 200 && sync1.novas === 3 && linhasMov.length === 3 &&
   linhasMov[0].payment_type === 'INSTALLMENT' && linhasMov[0].bill_id === 'bill1');
 r = await worker.fetch(req('/api/sync', { method: 'POST', headers: donoSync, body: '{"dias":60}' }), envSync);
 const sync2 = await r.json();
 confere('sincronizar o mesmo lote de novo: zero novas, sem duplicar, sem erro cru',
-  r.status === 200 && sync2.novas === 0 && linhasMov.length === 2 &&
+  r.status === 200 && sync2.novas === 0 && linhasMov.length === 3 &&
   !/D1_ERROR|UNIQUE|SQLITE/.test(JSON.stringify(sync2)));
 confere('erro de banco nunca aparece cru na tela',
   html.includes('movimentação repetida ao sincronizar') &&

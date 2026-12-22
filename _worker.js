@@ -97,13 +97,15 @@ async function sincronizar(env, dias, origem = 'app') {
   const desde = new Date(Date.now() - dias * 86400000).toISOString().slice(0, 10);
   let novas = 0, lidas = 0;
   const contasVistas = [];
-  await Promise.all(itens.map(async (item) => {
+  const lidasPorConta = new Map(); // conta do painel -> contas do Pluggy lidas
+  const buscas = await Promise.allSettled(itens.map(async (item) => {
     const itemInfo = await pluggyGet(apiKey, '/items/' + encodeURIComponent(item.item_id)).catch(() => ({}));
     const instituicao = itemInfo.connector?.name || item.nome || '';
     const contas = await pluggyGet(apiKey, '/accounts?itemId=' + encodeURIComponent(item.item_id));
     for (const conta of (contas.results || [])) {
       const contaId = mapearConta(conta, instituicao);
       contasVistas.push(contaId);
+      const txsDaConta = [];
       let cursor = null;
       for (let pagina = 0; pagina < 10; pagina++) {
         const qs = new URLSearchParams({ accountId: conta.id, dateFrom: desde, dateTo: hoje });
@@ -113,48 +115,81 @@ async function sincronizar(env, dias, origem = 'app') {
           return pluggyGet(apiKey, '/transactions?' + qs2.toString());
         });
         const txs = lote.results || [];
-        const comandos = [];
-        for (const t of txs) {
-          lidas++;
-          const data = dataSP(t.date);
-          if (data > hoje) continue; // parcela futura entra quando vencer
-          const valor = t.type === 'DEBIT' ? -Math.abs(+t.amount || 0) : Math.abs(+t.amount || 0);
-          const desc = String(t.description || t.descriptionRaw || '(sem descrição)').trim();
-          const meta = t.creditCardMetadata || {};
-          const parc = meta.installmentNumber && meta.totalInstallments && meta.totalInstallments > 1
-            ? meta.installmentNumber + '/' + meta.totalInstallments : null;
-          const paymentType = meta.paymentType || t.paymentType || null;
-          const purchaseDate = meta.purchaseDate || t.purchaseDate || null;
-          const billId = meta.billId || t.billId || null;
-          const dedupe = [data, norm(desc), valor.toFixed(2), contaId].join('|');
+        txsDaConta.push(...txs);
+        cursor = lote.next || null;
+        if (!cursor || !txs.length) break;
+      }
+      if (!lidasPorConta.has(contaId)) lidasPorConta.set(contaId, []);
+      lidasPorConta.get(contaId).push({ nome: conta.name || instituicao || contaId, txs: txsDaConta });
+    }
+  }));
+  // Folga de 2 dias: a data em São Paulo pode cair antes do corte em UTC.
+  const corte = new Date(Date.parse(desde) - 2 * 86400000).toISOString().slice(0, 10);
+  for (const [contaId, fontes] of lidasPorConta) {
+    const { results: gravadas } = await db.prepare(
+      'SELECT id, dedupe FROM movimentacoes WHERE account = ? AND date >= ?').bind(contaId, corte).all();
+    const idsGravados = new Set((gravadas || []).map(g => g.id));
+    const chaves = new Set((gravadas || []).map(g => g.dedupe));
+    const porChave = new Map();
+    for (const g of (gravadas || [])) {
+      const base = String(g.dedupe).replace(/\|#\d+$/, '');
+      porChave.set(base, (porChave.get(base) || 0) + 1);
+    }
+    const comandos = [], insercoes = new Set();
+    for (const { nome, txs } of fontes) {
+      // Compras iguais no mesmo dia contam todas. A mesma conexão vinculada
+      // duas vezes (ou id trocado pelo banco) não duplica: cada fonte só
+      // acrescenta o que passa do que já está gravado.
+      const vistos = new Map();
+      for (const t of txs) {
+        lidas++;
+        const data = dataSP(t.date);
+        if (data > hoje) continue; // parcela futura entra quando vencer
+        const valor = t.type === 'DEBIT' ? -Math.abs(+t.amount || 0) : Math.abs(+t.amount || 0);
+        const desc = String(t.description || t.descriptionRaw || '(sem descrição)').trim();
+        const meta = t.creditCardMetadata || {};
+        const parc = meta.installmentNumber && meta.totalInstallments && meta.totalInstallments > 1
+          ? meta.installmentNumber + '/' + meta.totalInstallments : null;
+        const paymentType = meta.paymentType || t.paymentType || null;
+        const purchaseDate = meta.purchaseDate || t.purchaseDate || null;
+        const billId = meta.billId || t.billId || null;
+        const id = 'pluggy-' + t.id;
+        const base = [data, norm(desc), valor.toFixed(2), contaId].join('|');
+        vistos.set(base, (vistos.get(base) || 0) + 1);
+        if (!idsGravados.has(id) && vistos.get(base) > (porChave.get(base) || 0)) {
+          let dedupe = base;
+          for (let n = 2; chaves.has(dedupe); n++) dedupe = base + '|#' + n;
+          chaves.add(dedupe); idsGravados.add(id);
+          porChave.set(base, (porChave.get(base) || 0) + 1);
+          insercoes.add(comandos.length);
           comandos.push(db.prepare(
             `INSERT OR IGNORE INTO movimentacoes
              (id, dedupe, date, desc, amount, account, account_name, category, kind, parc, origem, created_at, payment_type, purchase_date, bill_id)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pluggy', ?, ?, ?, ?)`
           ).bind(
-            'pluggy-' + t.id, dedupe, data, desc, valor, contaId,
-            conta.name || instituicao || contaId,
+            id, dedupe, data, desc, valor, contaId, nome,
             t.category || null, t.type || null, parc, new Date().toISOString(),
             paymentType, purchaseDate, billId
           ));
-          comandos.push(db.prepare(
-            `UPDATE movimentacoes SET parc = COALESCE(?, parc),
-             payment_type = COALESCE(?, payment_type),
-             purchase_date = COALESCE(?, purchase_date),
-             bill_id = COALESCE(?, bill_id)
-             WHERE id = ? OR dedupe = ?`
-          ).bind(parc, paymentType, purchaseDate, billId, 'pluggy-' + t.id, dedupe));
         }
-        // Grava em lotes: um insert por vez deixava a sincronização lenta.
-        for (let i = 0; i < comandos.length; i += 100) {
-          const resultados = await db.batch(comandos.slice(i, i + 100));
-          resultados.forEach((r, idx) => { if (idx % 2 === 0 && r.meta && r.meta.changes) novas++; });
-        }
-        cursor = lote.next || null;
-        if (!cursor || !txs.length) break;
+        comandos.push(db.prepare(
+          `UPDATE movimentacoes SET parc = COALESCE(?, parc),
+           payment_type = COALESCE(?, payment_type),
+           purchase_date = COALESCE(?, purchase_date),
+           bill_id = COALESCE(?, bill_id)
+           WHERE id = ?`
+        ).bind(parc, paymentType, purchaseDate, billId, id));
       }
     }
-  }));
+    // Grava em lotes: um insert por vez deixava a sincronização lenta.
+    for (let i = 0; i < comandos.length; i += 100) {
+      const resultados = await db.batch(comandos.slice(i, i + 100));
+      resultados.forEach((r, idx) => { if (insercoes.has(i + idx) && r.meta && r.meta.changes) novas++; });
+    }
+  }
+  // O que deu para ler já foi gravado; o erro de uma conexão aparece depois.
+  const falhou = buscas.find(b => b.status === 'rejected');
+  if (falhou) throw falhou.reason;
   await db.prepare('INSERT INTO sync_log (at, novas, detalhe) VALUES (?, ?, ?)')
     .bind(new Date().toISOString(), novas, origem + ': ' + contasVistas.join(',')).run();
   return { novas, lidas, contas: [...new Set(contasVistas)], desde, ate: hoje };
