@@ -116,14 +116,17 @@ def configurar_access(token, email, dominio, usar_muse):
                {"name": "Código por e-mail", "type": "onetimepin", "config": {}})
     existentes = api_cf(token, "GET", base + "/apps")
     existentes = existentes if isinstance(existentes, list) else []
+    aud = ""
     for corpo in montar_apps_access(email, dominio, usar_muse):
         existente = next((a for a in existentes
                           if a.get("name") == corpo["name"]), None)
         if existente:
-            api_cf(token, "PUT", base + "/apps/" + existente["id"], corpo)
+            app = api_cf(token, "PUT", base + "/apps/" + existente["id"], corpo)
         else:
-            api_cf(token, "POST", base + "/apps", corpo)
-    return org.get("auth_domain", "")
+            app = api_cf(token, "POST", base + "/apps", corpo)
+        if corpo["policies"][0]["decision"] == "allow":
+            aud = app.get("aud", "")
+    return org.get("auth_domain", ""), aud
 
 
 def montar_env_atualizacao(configs, conta_id, projeto):
@@ -248,7 +251,13 @@ def main():
         pass
     if token_cf:
         print("\n6. Fechando o acesso com o Cloudflare Access...")
-        configurar_access(token_cf, email, dominio, usar_muse)
+        equipe, aud = configurar_access(token_cf, email, dominio, usar_muse)
+        if equipe and aud:
+            print("Ligando a conferência do token do Access no servidor...")
+            for nome, valor in [("ACCESS_DOMINIO", equipe), ("ACCESS_AUD", aud)]:
+                wrangler("pages", "secret", "put", nome, "--project-name", PROJETO,
+                         entrada=valor + "\n")
+            wrangler("pages", "deploy", ".", "--project-name", PROJETO)
         print("Access configurado: só " + email + " entra, por código no e-mail.")
         print("Pode apagar o token temporário agora, se quiser.")
         print(f"""

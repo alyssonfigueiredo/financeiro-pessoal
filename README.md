@@ -81,6 +81,11 @@ previews), crie uma política **Allow** incluindo só o seu e-mail e ative o
 login por código enviado ao e-mail (One-time PIN). Sessão de 30 dias é um
 bom valor.
 
+**Recomendado:** no projeto Pages, crie as variáveis `ACCESS_DOMINIO`
+(seu-nome.cloudflareaccess.com) e `ACCESS_AUD` (o *Application Audience* que
+aparece na aplicação do Access). Com elas o servidor só aceita quem passou de
+verdade pelo Access. O instalador automático já faz isso.
+
 ### 3. Crie o banco de dados da sincronização
 
 **Workers & Pages, D1, Create database**, nome `financeiro-pessoal-db`.

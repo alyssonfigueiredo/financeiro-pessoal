@@ -1038,6 +1038,24 @@ confere('Ajustes em seções recolhíveis fechadas, uma aberta por vez, com busc
    'id="ajustes-busca"','secao-corpo','data-abrir-secao','organizarAjustes()']
     .every(x => html.includes(x)));
 
+// Prova do Access: com as variáveis, cabeçalho forjado não entra.
+const par = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048,
+  publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+const jwk = { ...await crypto.subtle.exportKey('jwk', par.publicKey), kid: 'k1' };
+const b64 = v => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
+const token = async corpo => { const base = b64({ alg: 'RS256', kid: 'k1' }) + '.' + b64(corpo);
+  return base + '.' + Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', par.privateKey, Buffer.from(base))).toString('base64url'); };
+globalThis.fetch = async () => new Response(JSON.stringify({ keys: [jwk] }));
+const envAccess = { ...env, ACCESS_DOMINIO: 'eq.cloudflareaccess.com', ACCESS_AUD: 'aud1' };
+const pedir = async headers => (await worker.fetch(req('/api/regras', { headers }), envAccess)).status;
+const valido = { iss: 'https://eq.cloudflareaccess.com', aud: ['aud1'], email: 'dono@exemplo.com', exp: Date.now() / 1000 + 60 };
+confere('com Access configurado, cabeçalho de e-mail forjado não entra',
+  await pedir({ 'cf-access-authenticated-user-email': 'dono@exemplo.com' }) === 403);
+confere('token do Access válido entra', await pedir({ 'cf-access-jwt-assertion': await token(valido) }) === 200);
+confere('token vencido ou de outra aplicação não entra',
+  await pedir({ 'cf-access-jwt-assertion': await token({ ...valido, exp: 1 }) }) === 403 &&
+  await pedir({ 'cf-access-jwt-assertion': await token({ ...valido, aud: ['outra'] }) }) === 403);
+
 // Cálculos de verdade: o código de src/ rodando isolado, sem tela.
 const { montar } = await import('./montar.mjs');
 confere('index.html está em dia com src/ (rode: node montar.mjs)', montar() === html);

@@ -1030,6 +1030,42 @@ async function rotaCompartilhadoDono(request, env, url) {
   return json({ ok: false, erro: 'rota compartilhada não encontrada' }, 404);
 }
 
+/* ---------- prova do Cloudflare Access ----------
+   O cabeçalho de e-mail sozinho pode ser forjado se o Access estiver
+   desligado. Com ACCESS_DOMINIO (ex.: nome.cloudflareaccess.com) e
+   ACCESS_AUD (Application Audience da aplicação), o servidor exige o token
+   assinado pelo Access. Sem as variáveis, vale o comportamento antigo, para
+   não trancar para fora quem já instalou. */
+let cacheCerts = null;
+async function chavesAccess(dominio, forcar) {
+  if (!forcar && cacheCerts?.dominio === dominio && Date.now() - cacheCerts.quando < 3600000) return cacheCerts.keys;
+  const res = await fetch('https://' + dominio + '/cdn-cgi/access/certs');
+  const dados = await res.json();
+  cacheCerts = { dominio, keys: dados.keys || [], quando: Date.now() };
+  return cacheCerts.keys;
+}
+async function emailDoAccess(request, env) {
+  const dominio = String(env.ACCESS_DOMINIO).replace(/^https:\/\//, '').replace(/\/.*$/, '');
+  const partes = (request.headers.get('cf-access-jwt-assertion') || '').split('.');
+  if (partes.length !== 3) return '';
+  const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  try {
+    const [cab, corpo] = partes.slice(0, 2).map(p => JSON.parse(new TextDecoder().decode(bytes(p))));
+    const auds = [].concat(corpo.aud || []);
+    const aceitos = String(env.ACCESS_AUD).split(',').map(s => s.trim()).filter(Boolean);
+    if (cab.alg !== 'RS256' || corpo.iss !== 'https://' + dominio ||
+        !(corpo.exp * 1000 > Date.now()) || !auds.some(a => aceitos.includes(a))) return '';
+    let jwk = (await chavesAccess(dominio)).find(k => k.kid === cab.kid);
+    if (!jwk) jwk = (await chavesAccess(dominio, true)).find(k => k.kid === cab.kid);
+    if (!jwk) return '';
+    const chave = await crypto.subtle.importKey('jwk', jwk,
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', chave, bytes(partes[2]),
+      new TextEncoder().encode(partes[0] + '.' + partes[1]));
+    return ok ? String(corpo.email || '') : '';
+  } catch { return ''; }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -1071,7 +1107,9 @@ export default {
         return json({ ok: false, erro: erroLegivel(e) }, 502);
       }
     }
-    const email = request.headers.get('cf-access-authenticated-user-email') || '';
+    const provaAccess = Boolean(env.ACCESS_DOMINIO && env.ACCESS_AUD);
+    const email = provaAccess ? await emailDoAccess(request, env)
+      : request.headers.get('cf-access-authenticated-user-email') || '';
     if (!env.EMAIL_PERMITIDO || email.toLowerCase() !== String(env.EMAIL_PERMITIDO).toLowerCase()) {
       return json({ ok: false, erro: 'acesso restrito' }, 403);
     }
@@ -1102,6 +1140,7 @@ export default {
         const ultimo = await env.DB.prepare('SELECT at, novas FROM sync_log ORDER BY id DESC LIMIT 1').first();
         return json({
           ok: true,
+          protecaoAccess: provaAccess,
           pluggyConfigurado: Boolean(env.PLUGGY_CLIENT_ID && env.PLUGGY_CLIENT_SECRET),
           conexoes: itens?.n || 0,
           movimentacoesSincronizadas: movs?.n || 0,
