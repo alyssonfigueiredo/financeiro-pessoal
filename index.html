@@ -752,6 +752,62 @@ async function conectarMeuPluggy() {
   }
 }
 
+
+const VERSAO_APP = '1.4.0';
+async function verificarVersaoNova() {
+  const el = $('#versao-nova');
+  if (!el) return;
+  try {
+    const r = await fetch('https://api.github.com/repos/alyssonfigueiredo/financeiro-pessoal/releases/latest');
+    if (!r.ok) return;
+    const rel = await r.json();
+    const nova = String(rel.tag_name || '').replace(/^v/, '');
+    const maior = nova.split('.').map(Number);
+    const atual = VERSAO_APP.split('.').map(Number);
+    const temNova = maior.some((n, i) => n > (atual[i] || 0) &&
+      maior.slice(0, i).every((m, j) => m === (atual[j] || 0)));
+    if (temNova) el.innerHTML = 'Tem versão nova do Financeiro: <strong>' + nova +
+      '</strong>. <a href="' + rel.html_url + '" target="_blank" rel="noopener">Ver o que mudou e baixar</a>. ' +
+      'Para atualizar sua cópia, peça ao seu Muse ou rode o instalador de novo com o ZIP novo. Seus dados ficam.';
+  } catch (e) { /* sem internet ou GitHub fora: silêncio */ }
+}
+function telaAjustes() {
+  const meses = mesesDisponiveis();
+  return `<div class="card"><h2>Seus dados</h2>
+    <div class="linha"><span class="rot">Movimentações</span><span>${movs().length}</span></div>
+    <div class="linha"><span class="rot">Período</span><span>${meses.length ? rotuloMes(meses[0]) + ' a ' + rotuloMes(meses[meses.length-1]) : 'sem dados'}</span></div>
+    <div class="linha"><span class="rot">Contas e cartões</span><span>${contas().length}</span></div>
+    <div class="linha"><span class="rot">Categorias</span><span>${categorias().length}</span></div>
+    <p class="small">Os dados ficam guardados neste aparelho, no armazenamento do app.
+    Faça backup de tempos em tempos, porque apagar o app ou limpar os dados
+    do Safari apaga o que está aqui.</p>
+    <label class="btn sec" for="arquivo">Importar ou atualizar histórico</label>
+    <input type="file" id="arquivo" accept="application/json,.json" hidden>
+    <button class="btn sec" id="backup">Exportar backup (JSON)</button>
+    <p class="small" id="msg-import"></p>
+  </div>
+  <div class="card"><h2>Instalar no iPhone</h2>
+    <p class="small">Abra o endereço do app no Safari, toque em Compartilhar e depois em
+    <strong>Adicionar à Tela de Início</strong>. Ele passa a abrir como app, em tela cheia,
+    e continua funcionando sem internet com os dados já importados.</p>
+  </div>
+  <div class="card"><h2>Sincronização com os bancos</h2>
+    <p class="small" id="sync-status">Conferindo a sincronização...</p>
+    <button class="btn" id="sync-agora">Atualizar pelos bancos agora</button>
+    <button class="btn sec" id="sync-conectar">Conectar Meu Pluggy</button>
+    <p class="small">A conexão é pelo conector <strong>MeuPluggy</strong>, que traz as contas
+    que você já autorizou no Meu Pluggy, sem custo de plano comercial.
+    Repita a conexão para cada conta vinculada.
+    O app também atualiza sozinho ao abrir, se a última sincronização tiver mais de 12 horas.</p>
+    <label>Ou informe o ID de uma conexão já criada no Dashboard do Pluggy</label>
+    <input id="sync-item" placeholder="itemId">
+    <button class="btn sec" id="sync-item-salvar">Vincular esta conexão</button>
+    <p class="small" id="sync-msg"></p>
+    <p class="small">Versão do app: ${VERSAO_APP}.</p>
+    <p class="small" id="versao-nova"></p>
+  </div>`;
+}
+
 /* ---------- renderização ---------- */
 function render() {
   document.querySelectorAll('#nav button').forEach(b =>
@@ -808,6 +864,7 @@ function render() {
     ligarImportacao();
     $('#backup')?.addEventListener('click', exportarBackup);
     mostrarStatusSync();
+    verificarVersaoNova();
     $('#sync-agora')?.addEventListener('click', () => sincronizarAgora());
     $('#sync-conectar')?.addEventListener('click', conectarMeuPluggy);
     $('#sync-item-salvar')?.addEventListener('click', async () => {
