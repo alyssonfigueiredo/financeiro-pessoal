@@ -36,6 +36,9 @@ async function garantirTabelas(db) {
       kind TEXT, created_at TEXT)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS comp_estado (
       id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT, updated_at TEXT)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS nuvem (
+      id TEXT PRIMARY KEY, json TEXT, alt INTEGER, seq INTEGER)`),
+    db.prepare('CREATE INDEX IF NOT EXISTS nuvem_seq ON nuvem (seq)'),
     db.prepare(`CREATE TABLE IF NOT EXISTS backups (
       id INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT, movimentacoes INTEGER,
       created_at TEXT)`)
@@ -1187,6 +1190,28 @@ export default {
         }
         await env.DB.prepare('INSERT OR REPLACE INTO estado (id, json, updated_at) VALUES (1, ?, ?)')
           .bind(JSON.stringify(corpo), new Date().toISOString()).run();
+        return json({ ok: true });
+      }
+      if (url.pathname === '/api/nuvem' && request.method === 'GET') {
+        const desde = Math.max(0, +url.searchParams.get('desde') || 0);
+        const { results } = await env.DB.prepare(
+          'SELECT id, json, alt, seq FROM nuvem WHERE seq > ? ORDER BY seq LIMIT 500').bind(desde).all();
+        const linhas = results || [];
+        return json({ ok: true, seq: linhas.length ? linhas[linhas.length - 1].seq : desde,
+          mais: linhas.length === 500,
+          itens: linhas.map(l => ({ id: l.id, alt: l.alt, valor: JSON.parse(l.json) })) });
+      }
+      if (url.pathname === '/api/nuvem' && request.method === 'POST') {
+        const corpo = await request.json().catch(() => null);
+        if (!Array.isArray(corpo?.itens) || corpo.itens.length > 500)
+          return json({ ok: false, erro: 'sincronização inválida' }, 400);
+        const comandos = corpo.itens.filter(i => i && typeof i.id === 'string').map(i =>
+          env.DB.prepare(`INSERT INTO nuvem (id, json, alt, seq)
+            VALUES (?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM nuvem))
+            ON CONFLICT(id) DO UPDATE SET json = excluded.json, alt = excluded.alt, seq = excluded.seq
+            WHERE excluded.alt > nuvem.alt`)
+            .bind(i.id, JSON.stringify(i.valor ?? null), +i.alt || 0));
+        if (comandos.length) await env.DB.batch(comandos);
         return json({ ok: true });
       }
       if (url.pathname === '/api/backups' && request.method === 'POST') {

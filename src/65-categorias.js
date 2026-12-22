@@ -163,7 +163,10 @@ async function listarBackups() {
         botao.disabled = true; botao.textContent = 'Aguarde...';
         try {
           const r2 = await apiSync('/api/backups/' + botao.dataset.backup);
-          dados = r2.dados;
+          // Mantém as marcas para a restauração valer nos outros aparelhos.
+          dados = { ...r2.dados, nuvem: dados.nuvem,
+            planejamento: r2.dados.planejamento || dados.planejamento,
+            automacoes: r2.dados.automacoes || dados.automacoes };
           await salvar();
           alert('Backup restaurado com ' + movs().length + ' movimentações.');
           mesAtual = null; view = 'inicio'; render();

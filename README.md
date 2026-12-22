@@ -206,6 +206,13 @@ mês", "o que caiu em Outros e deveria ter categoria?", "cria uma regra:
 compra nesse cartão é do meu irmão, marca como neutro", "me avisa de manhã
 se alguma categoria estourar o orçamento".
 
+## Vários aparelhos
+
+O que você lança, corrige, apaga ou planeja passa para os outros aparelhos
+logados com o seu e-mail, pelo seu próprio banco D1. Sincroniza ao abrir, ao
+voltar para o app e logo depois de cada alteração. Se o mesmo item for mudado
+nos dois ao mesmo tempo, vale a alteração sincronizada por último.
+
 ## Automações e categorias (v1.8)
 
 - **Categorias suas**: em Ajustes, Categorias, crie categoria com nome, cor

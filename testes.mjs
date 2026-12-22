@@ -1084,5 +1084,30 @@ confere('"05/12" em conta corrente não é parcela',
 confere('regra com acento casa', app(`dados.config.catRules = { 'padaria são joão': 'alimentacao' };
   autocat('PADARIA SÃO JOÃO')`) === 'alimentacao');
 
+// Dois aparelhos contra o servidor de verdade, com SQLite.
+const { DatabaseSync } = await import('node:sqlite');
+const sqlite = new DatabaseSync(':memory:');
+const d1 = { prepare: sql => { const s = { args: [], bind(...a) { s.args = a; return s; },
+    async run() { return { meta: { changes: Number(sqlite.prepare(sql).run(...s.args).changes) } }; },
+    async all() { return { results: sqlite.prepare(sql).all(...s.args) }; },
+    async first() { return sqlite.prepare(sql).get(...s.args) || null; } }; return s; },
+  batch: async ss => { const out = []; for (const s of ss) out.push(await s.run()); return out; } };
+const envNuvem = { DB: d1, EMAIL_PERMITIDO: 'dono@exemplo.com' };
+const aparelho = () => carregarApp({ navigator: { onLine: true }, setTimeout: () => 0,
+  fetch: (rota, o = {}) => worker.fetch(req(rota, { ...o,
+    headers: { ...o.headers, 'cf-access-authenticated-user-email': 'dono@exemplo.com' } }), envNuvem) });
+const cel = aparelho(), pc = aparelho();
+cel(`dados = dadosPadrao(); dados.movimentacoes.push(
+  { id: 'a', date: '2026-12-01', desc: 'X', amount: -10, account: 'manual', category: 'outros', kind: 'expense' },
+  { id: 'b', date: '2026-12-02', desc: 'Y', amount: -20, account: 'manual', category: 'outros', kind: 'expense' })`);
+pc('dados = dadosPadrao()');
+await cel('sincronizarNuvem()'); await pc('sincronizarNuvem()');
+confere('segundo aparelho recebe as movimentações', pc('movs().length') === 2);
+pc(`Object.assign(movs()[0], { category: 'mercado', _manual: true }); planejamento().metas.push({ id: 'm1', nome: 'Reserva' })`);
+cel(`dados.apagadas = ['b']; dados.movimentacoes = movs().filter(m => m.id !== 'b')`);
+await pc('sincronizarNuvem()'); await cel('sincronizarNuvem()'); await pc('sincronizarNuvem()');
+confere('correção, meta e exclusão valem nos dois',
+  [cel, pc].every(a => a('movs().length') === 1 && a('movs()[0].category') === 'mercado' && a('planejamento().metas.length') === 1));
+
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);

@@ -48,7 +48,7 @@ async function importarArquivo(file) {
   await salvar();
   return novo.movimentacoes.length + ' movimentações importadas.';
 }
-async function salvar() { await store.set('dados', dados); }
+async function salvar() { await store.set('dados', dados); agendarNuvem(); }
 function exportarBackup() {
   const blob = new Blob([JSON.stringify({
     exportado_em: new Date().toISOString(),

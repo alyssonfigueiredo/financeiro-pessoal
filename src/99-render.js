@@ -109,12 +109,21 @@ document.querySelectorAll('#nav button').forEach(b =>
 (async function iniciar() {
   await store.open();
   dados = await store.get('dados');
+  // Aparelho novo: se o dono já usa o app em outro, traz tudo direto.
+  if (!dados && navigator.onLine) {
+    const r = await apiSync('/api/nuvem?desde=0').catch(() => null);
+    if (r?.itens?.length) { dados = dadosPadrao(); await sincronizarNuvem(); }
+  }
   render();
   setTimeout(() => iniciarTour(false), 600);
+  // Primeiro o que veio dos outros aparelhos, depois o que mexe nos dados.
+  await nuvemERedesenhar();
   baixarRegrasMuse().then(mudou => { if (mudou) render(); enviarEstado(); });
   atualizacaoAutomaticaAoAbrir();
   atualizarCompartilhado(true);
   reclassificarAutomaticas().then(n => { if (n) render(); });
+  document.addEventListener?.('visibilitychange', () => { if (!document.hidden) nuvemERedesenhar(); });
+  window.addEventListener?.('online', nuvemERedesenhar);
   // Atualização automática ao abrir, no máximo a cada 12 horas.
   if (navigator.onLine) {
     const ultima = dados?.ultimaSync ? new Date(dados.ultimaSync).getTime() : 0;
