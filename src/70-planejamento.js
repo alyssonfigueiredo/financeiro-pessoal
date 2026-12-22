@@ -362,13 +362,6 @@ function htmlPlanejamentoInicio() {
   if (!dados) return '';
   const p = planejamento();
   let html = '';
-  const fora = detectarForaPadrao();
-  if (fora.length)
-    html += '<div class="card"><h2>Gasto fora do padrão</h2>' + fora.map(a =>
-      '<div class="linha" style="align-items:flex-start"><div style="flex:1"><strong>' + esc(a.titulo) +
-      '</strong><div class="small">' + esc(a.detalhe) + '</div></div>' +
-      '<button class="btn sec auto-ignorar" data-aviso="' + esc(a.id) + '" style="width:auto;padding:6px 10px">Ignorar</button></div>'
-    ).join('') + '</div>';
   if (p.metas.length)
     html += '<div class="card"><h2>Metas</h2>' + p.metas.map(meta => {
       const pr = progressoMeta(meta);

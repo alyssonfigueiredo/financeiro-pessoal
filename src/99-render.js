@@ -25,6 +25,7 @@ function render() {
   ligarBarraMes();
   ligarAutomacoes();
   $('#novo-lanc')?.addEventListener('click', novoLancamento);
+  $('#mais-inicio')?.addEventListener('toggle', ev => { maisAberto = ev.target.open; });
   if (view === 'inicio') {
     const abrirDetalhe = (kind, category) => {
       filtros = { busca:'', kind: kind || '', category: category || '', account:'' };

@@ -70,6 +70,17 @@ function linhaMovRecente(m) {
     <div class="valor ${cls}">${fmt(v)}${m.parc ? `<span class="parc">parcela ${esc(m.parc)}</span>` : ''}</div>
   </div>`;
 }
+let maisAberto = false;
+function htmlAvisosInicio() {
+  if (!dados || !movs().length) return '';
+  const avisos = [...detectarAvisos(), ...detectarForaPadrao()];
+  if (!avisos.length) return '';
+  return '<div class="card"><h2>Avisos</h2>' + avisos.map(a =>
+    '<div class="linha" style="align-items:flex-start"><div style="flex:1"><strong>' + esc(a.titulo) +
+    '</strong><div class="small">' + esc(a.detalhe) + '</div></div>' +
+    '<button class="btn sec auto-ignorar" data-aviso="' + esc(a.id) + '" style="width:auto;padding:6px 10px">Ignorar</button></div>'
+  ).join('') + '</div>';
+}
 function telaInicio() {
   const r = resumoMes(mesAtual);
   const porCat = {};
@@ -140,13 +151,17 @@ function telaInicio() {
     </div>
     <p class="small" style="margin:0 0 14px">${r.qtd} movimentações no mês. Pagamento de fatura e transferência entre suas contas não entram como despesa.</p>
   </section>
-  ${htmlCompartilhadoInicio()}${htmlComposicaoMes()}${htmlAutomacoesInicio()}${htmlPlanejamentoInicio()}
-  ${contasHtml ? `<div class="secao-titulo">Contas</div><div class="contas-carrossel">${contasHtml}</div>` : ''}
+  ${htmlAvisosInicio()}${htmlCompartilhadoInicio()}
   <section class="folha"><h2>Movimentações recentes</h2>${recentesHtml}</section>
   <div class="card"><h2>Gastos por categoria</h2>${catsHtml}</div>
-  <div class="card"><h2>Últimos 6 meses</h2><div class="evo">${evoHtml}</div>
-  <p class="small"><span class="pos">■</span> receitas &nbsp; <span class="amb">■</span> despesas</p></div>
-  <button class="btn" id="novo-lanc">＋ Novo lançamento</button>`;
+  ${contasHtml ? `<div class="secao-titulo">Contas</div><div class="contas-carrossel">${contasHtml}</div>` : ''}
+  <details class="mais" id="mais-inicio" ${maisAberto ? 'open' : ''}>
+    <summary class="btn sec">Mais: previsão, semana, metas e evolução</summary>
+    ${htmlAutomacoesInicio()}${htmlPlanejamentoInicio()}${htmlComposicaoMes()}
+    <div class="card"><h2>Últimos 6 meses</h2><div class="evo">${evoHtml}</div>
+    <p class="small"><span class="pos">■</span> receitas &nbsp; <span class="amb">■</span> despesas</p></div>
+  </details>
+  <button class="fab" id="novo-lanc" aria-label="Novo lançamento">＋</button>`;
 }
 
 function movsFiltradas() {
@@ -192,7 +207,7 @@ function telaMovs() {
     <div id="lista-movs">${lista.slice(0, limiteMovs).map(linhaMov).join('') || '<p class="small">Nada por aqui com esses filtros.</p>'}</div>
     ${lista.length > limiteMovs ? '<button class="btn sec" id="mais-movs">Mostrar mais</button>' : ''}
   </div>
-  <button class="btn" id="novo-lanc">＋ Novo lançamento</button>`;
+  <button class="fab" id="novo-lanc" aria-label="Novo lançamento">＋</button>`;
 }
 
 function telaCartoes() {

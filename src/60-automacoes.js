@@ -285,18 +285,10 @@ async function desfazerRetroativo() {
 
 function htmlAutomacoesInicio() {
   if (!dados || !movs().length) return '';
-  const avisos = detectarAvisos();
   const p = previsaoMes();
   const s = resumoSemanal();
   const pessoas = pessoasPix();
   let html = '';
-  if (avisos.length) {
-    html += '<div class="card"><h2>Avisos</h2>' + avisos.map(a =>
-      '<div class="linha" style="align-items:flex-start"><div style="flex:1"><strong>' + esc(a.titulo) +
-      '</strong><div class="small">' + esc(a.detalhe) + '</div></div>' +
-      '<button class="btn sec auto-ignorar" data-aviso="' + esc(a.id) + '" style="width:auto;padding:6px 10px">Ignorar</button></div>'
-    ).join('') + '</div>';
-  }
   html += '<div class="card"><h2>Previsão até o fim do mês</h2>' +
     '<div class="linha"><span class="rot">Saldo previsto</span><strong class="' + (p.previsto >= 0 ? 'pos' : 'neg') + '">' + fmt(p.previsto) + '</strong></div>' +
     '<p class="small">Faixa provável entre ' + fmt(p.faixaBaixa) + ' e ' + fmt(p.faixaAlta) +
