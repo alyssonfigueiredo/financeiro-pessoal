@@ -104,7 +104,7 @@ function cabecalho() {
     planejar: ['Planejar', 'Metas, contas e divisão'],
     dividir: ['Dividir', 'Quem deve para quem'],
     ajustes: ['Ajustes', 'Bancos, categorias e backup']
-  }[view] || ['Financeiro', ''];
+  }[view] || [document.querySelector('#nav button[data-view="' + view + '"]')?.lastChild?.textContent || 'Financeiro', ''];
   const h = $('#titulo'); if (h) h.textContent = titulo;
   $('#cabecalho-sub').textContent = sub;
 }
