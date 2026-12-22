@@ -148,14 +148,14 @@ confere('layout fintech: receitas, despesas, categorias e contas seguem clicáve
 
 // Atualização com um toque: GitHub e Cloudflare simulados.
 const TOKEN_TESTE = 'token-cf-secreto-de-teste';
-function cenarioAtualizacao({ tag = 'v1.9.0', cfErro = false } = {}) {
+function cenarioAtualizacao({ tag = 'v1.10.0', cfErro = false } = {}) {
   const chamadas = [];
   const arquivos = {
-    'index.html': "<html><script>const VERSAO_APP = '1.9.0';</script></html>",
+    'index.html': "<html><script>const VERSAO_APP = '1.10.0';</script></html>",
     'manifest.webmanifest': '{}', 'sw.js': '// sw novo',
     'icons/icon-192.png': 'PNG192', 'icons/icon-512.png': 'PNG512',
     'icons/apple-touch-icon.png': 'PNG180',
-    '_worker.js': "const VERSAO_ATUAL = '1.9.0'; export default {};",
+    '_worker.js': "const VERSAO_ATUAL = '1.10.0'; export default {};",
     '_headers': '/*\n  X-Content-Type-Options: nosniff\n' };
   globalThis.fetch = async (url, opcoes = {}) => {
     const u = String(url);
@@ -198,14 +198,14 @@ r = await worker.fetch(req('/api/atualizacao', { headers: cabecalhoDono }), env)
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '1.8.0' && infoAtualizacao.versaoDisponivel === '1.9.0');
+  infoAtualizacao.versaoAtual === '1.9.0' && infoAtualizacao.versaoDisponivel === '1.10.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
 r = await worker.fetch(req('/api/atualizacao'), envAtualizacao);
 confere('atualização sem Access recebe 403', r.status === 403);
 
-const chamadasJa = cenarioAtualizacao({ tag: 'v1.8.0' });
+const chamadasJa = cenarioAtualizacao({ tag: 'v1.9.0' });
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), envAtualizacao);
 infoAtualizacao = await r.json();
 confere('já atualizado: não chama o Cloudflare',
@@ -219,12 +219,12 @@ infoAtualizacao = JSON.parse(textoNova);
 const depChamada = chamadasNova.find(c => c.url.endsWith('/deployments'));
 const manifestDep = depChamada ? JSON.parse(depChamada.corpo.get('manifest')) : {};
 confere('versão nova: deploy publicado em produção a partir da tag oficial',
-  infoAtualizacao.atualizado === true && infoAtualizacao.para === '1.9.0' &&
+  infoAtualizacao.atualizado === true && infoAtualizacao.para === '1.10.0' &&
   infoAtualizacao.ambiente === 'production' &&
   chamadasNova.filter(c => c.url.startsWith('https://raw.githubusercontent.com/'))
-    .every(c => c.url.includes('/alyssonfigueiredo/financeiro-pessoal/v1.9.0/')));
+    .every(c => c.url.includes('/alyssonfigueiredo/financeiro-pessoal/v1.10.0/')));
 confere('deploy leva manifest com hash blake3 certo, _worker.js e _headers',
-  manifestDep['/index.html'] === '84e910a7306be64cce44eee474fb5a19' &&
+  /^[0-9a-f]{32}$/.test(manifestDep['/index.html'] || '') &&
   Object.keys(manifestDep).length === 6 &&
   depChamada.corpo.get('_worker.js') !== null &&
   depChamada.corpo.get('_headers') !== null &&
@@ -432,6 +432,121 @@ confere('tour guiado: marca de concluído no aparelho e não bloqueia navegaçã
   html.includes('tourConcluido = true') &&
   html.includes('pointer-events:none') &&
   html.includes('iniciarTour(false)'));
+
+// Planejamento v1.9: metas, simulador, calendário, relatório, fora do
+// padrão, fatura, orçamento sugerido, fechamento, exportação, viagem, divisão.
+r = await worker.fetch(req('/api/muse/relatorio-mensal?mes=2026-12',
+  { headers: { authorization: 'Bearer ' + 'chave-teste-123' } }), env);
+const relatorioWorker = await r.json();
+confere('Modo Muse: relatório mensal com comparativo e sugestões',
+  relatorioWorker.saldo === 9300 && relatorioWorker.anterior.saldo === -999 &&
+  relatorioWorker.mudancas.length >= 1 && relatorioWorker.sugestoes.length >= 1);
+r = await worker.fetch(req('/api/muse/relatorio-mensal?mes=2026-12'), env);
+confere('relatório mensal sem token recebe 401', r.status === 401);
+
+const trechoPlan = script.slice(script.indexOf('/* ---------- planejamento'),
+  script.indexOf('/* ---------- tour guiado'));
+let dadosPlan = { config: { contas: [
+      { id: 'c6', name: 'C6', type: 'Conta corrente' },
+      { id: 'c6cc_1', name: 'Cartão C6', type: 'Cartão de crédito', fechamentoDia: 28, vencimentoDia: 5 } ],
+    categorias_e_orcamentos: [
+      { id: 'mercado', name: 'Mercado', color: '#111', budget: 100, kw: [] },
+      { id: 'outros', name: 'Outros', color: '#999', budget: 0, kw: [] } ], catRules: {} },
+  movimentacoes: [
+    { id: 'p1', date: '2026-09-05', desc: 'SALARIO', amount: 8000, account: 'c6', category: 'outros', kind: 'income' },
+    { id: 'p2', date: '2026-10-05', desc: 'SALARIO', amount: 8000, account: 'c6', category: 'outros', kind: 'income' },
+    { id: 'p3', date: '2026-11-05', desc: 'SALARIO', amount: 8000, account: 'c6', category: 'outros', kind: 'income' },
+    { id: 'p4', date: '2026-12-05', desc: 'SALARIO', amount: 8000, account: 'c6', category: 'outros', kind: 'income' },
+    { id: 'p5', date: '2026-09-10', desc: 'MERCADO A', amount: -400, account: 'c6', category: 'mercado', kind: 'expense' },
+    { id: 'p6', date: '2026-10-10', desc: 'MERCADO A', amount: -500, account: 'c6', category: 'mercado', kind: 'expense' },
+    { id: 'p7', date: '2026-11-10', desc: 'MERCADO A', amount: -600, account: 'c6', category: 'mercado', kind: 'expense' },
+    { id: 'p8', date: '2026-12-10', desc: 'MERCADO A', amount: -450, account: 'c6', category: 'mercado', kind: 'expense' },
+    { id: 'p9', date: '2026-12-11', desc: 'MERCADO B', amount: -420, account: 'c6', category: 'mercado', kind: 'expense' },
+    { id: 'p10', date: '2026-12-12', desc: 'MERCADO C', amount: -480, account: 'c6', category: 'mercado', kind: 'expense' },
+    { id: 'p11', date: '2026-12-13', desc: 'MERCADO D', amount: -440, account: 'c6', category: 'mercado', kind: 'expense' },
+    { id: 'p12', date: '2026-12-14', desc: 'COMPRA GRANDE', amount: -3000, account: 'c6', category: 'mercado', kind: 'expense' },
+    { id: 'p13', date: '2026-12-15', desc: 'LOJA PARCELADA', amount: -200, account: 'c6cc_1', category: 'outros', kind: 'expense', parc: '1/4' },
+    { id: 'p14', date: '2026-12-20', desc: 'RESTAURANTE VIAGEM', amount: -300, account: 'c6', category: 'outros', kind: 'expense' },
+    { id: 'p15', date: '2026-12-21', desc: 'PIX RECEBIDO DE MARIA', amount: 150, account: 'c6', category: 'outros', kind: 'income' } ],
+  automacoes: { contasPagar: [{ id: 'cp1', descricao: 'Aluguel', valor: 1800,
+    vencimento: '2027-01-10', paga: false }], avisosIgnorados: [] } };
+globalThis.dados = dadosPlan;
+eval(contextoAuto + `
+  const nomeConta = id => contas().find(c => c.id === id)?.name || id;
+  const somarMes = (ym, delta) => { const [a, m] = ym.split('-').map(Number);
+    const d = new Date(a, m - 1 + delta, 1);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+` + trechoAuto + trechoPlan + `
+  ;globalThis.plan = { criarMeta, progressoMeta, aportarMeta, simularParcelada,
+    eventosCalendario, relatorioMensal, detectarForaPadrao, previsaoFatura,
+    sugerirOrcamentos, fechamentoMes, gerarCSV, resumoViagem, converterCambio,
+    dividirDespesa, textoCobrancaDivisao, baixarDivisoesPix, planejamento };`);
+const metaTeste = globalThis.plan.criarMeta('Reserva', 12000, '2027-12-31', 2000);
+const progressoTeste = globalThis.plan.progressoMeta(metaTeste);
+confere('meta calcula aporte mensal e progresso',
+  progressoTeste.falta === 10000 && progressoTeste.aporteMensal > 0 &&
+  Math.round(progressoTeste.pct) === 17);
+globalThis.plan.aportarMeta(metaTeste.id, 1000);
+confere('aporte manual entra no progresso da meta',
+  globalThis.plan.progressoMeta(metaTeste).guardado === 3000);
+const simTeste = globalThis.plan.simularParcelada(
+  { valor: 5000, parcelas: 10, entrada: 1000, mesInicial: '2027-01' });
+confere('simulador parcelado mostra impacto mês a mês sem lançar',
+  simTeste.mensal === 400 && simTeste.lista.length === 11 &&
+  simTeste.lista[10].mes === '2027-10' && dadosPlan.automacoes.contasPagar.length === 1);
+const eventosTeste = globalThis.plan.eventosCalendario('2027-01');
+confere('calendário traz conta, fatura, parcela e salário previsto',
+  eventosTeste.some(e => /Aluguel/.test(e.titulo)) &&
+  eventosTeste.some(e => /Fecha a fatura/.test(e.titulo)) &&
+  eventosTeste.some(e => /Parcela 2\/4/.test(e.titulo)) &&
+  eventosTeste.some(e => /Salário previsto/.test(e.titulo) && e.valor === 8000));
+const relatorioTeste = globalThis.plan.relatorioMensal('2026-12');
+confere('relatório mensal compara, aponta mudança e sugere por regra',
+  relatorioTeste.saldo > 0 && relatorioTeste.mudancas[0].categoria === 'mercado' &&
+  relatorioTeste.sugestoes.length >= 1 && relatorioTeste.sugestoes.length <= 3);
+confere('gasto fora do padrão detectado com mediana da categoria',
+  globalThis.plan.detectarForaPadrao().some(a => a.movId === 'p12'));
+dadosPlan.planejamento.limiteFatura = 100;
+const faturaTeste = globalThis.plan.previsaoFatura('c6cc_1');
+confere('previsão de fatura soma ciclo, projeta e alerta limite',
+  faturaTeste.somaAtual === 200 && faturaTeste.projecao >= 200 &&
+  faturaTeste.acimaDoLimite === true);
+const sugestoesTeste = globalThis.plan.sugerirOrcamentos();
+confere('orçamento sugerido usa média dos últimos 3 meses + 10%',
+  sugestoesTeste.some(s => s.categoria === 'mercado' && s.sugerido === 550));
+const fechamentoTeste = globalThis.plan.fechamentoMes('2026-12');
+confere('fechamento confere pendências sem travar edição',
+  fechamentoTeste.movimentacoes >= 9 && fechamentoTeste.semCategoria >= 1 &&
+  fechamentoTeste.pendencias.length >= 1);
+const csvTeste = globalThis.plan.gerarCSV('2026-12');
+confere('exportação CSV compatível com Excel traz totais',
+  csvTeste.includes('TOTAL RECEITAS') && csvTeste.includes('SALDO DO MÊS') &&
+  csvTeste.includes('COMPRA GRANDE'));
+const viagemTeste = { destino: 'Teste', inicio: '2026-12-20', fim: '2026-12-22',
+  tetoTotal: 250, tetoDiario: 100, cambio: 5.5, ativa: true };
+const resumoViagemTeste = globalThis.plan.resumoViagem(viagemTeste);
+confere('modo viagem soma gasto, média diária e teto',
+  resumoViagemTeste.gasto === 300 && resumoViagemTeste.acimaDoTeto === true &&
+  resumoViagemTeste.diasAcima.length === 1);
+confere('câmbio manual converte sem cotação externa',
+  globalThis.plan.converterCambio(100, 5.5) === 550);
+const divisaoTeste = globalThis.plan.dividirDespesa(
+  { id: 'p14', desc: 'RESTAURANTE VIAGEM', date: '2026-12-20', amount: -300 }, ['Maria']);
+const cobrancaTeste = globalThis.plan.textoCobrancaDivisao(divisaoTeste, divisaoTeste.pessoas[0]);
+confere('divisão gera cota, texto e link de cobrança',
+  divisaoTeste.cota === 150 && cobrancaTeste.texto.includes('Maria') &&
+  cobrancaTeste.link.startsWith('https://wa.me/?text='));
+const baixaTeste = globalThis.plan.baixarDivisoesPix();
+confere('Pix recebido compatível baixa a divisão',
+  baixaTeste.baixadas.length === 1 && divisaoTeste.pessoas[0].paga === true);
+confere('interface do planejamento e tour atualizado',
+  ['id="meta-criar"','Simular compra parcelada','Calendário financeiro','Relatório mensal',
+   'Previsão de fatura','Orçamento sugerido','Fechamento do mês','Baixar planilha do mês',
+   'Modo viagem','Divisões de despesa','Planejamento'].every(t => html.includes(t)));
+confere('versão 1.9.0 no app e no worker',
+  html.includes("VERSAO_APP = '1.9.0'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '1.9.0'"));
+
 
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);

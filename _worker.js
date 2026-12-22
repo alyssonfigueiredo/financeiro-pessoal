@@ -148,7 +148,7 @@ async function sincronizar(env, dias, origem = 'app') {
    não mexe em variáveis, secrets, bindings nem no banco D1: só troca os
    arquivos do app. Nada atualiza sem o toque: conferir é leitura, publicar
    é só pelo botão nos Ajustes, atrás do Access e do e-mail permitido. */
-const VERSAO_ATUAL = '1.8.0';
+const VERSAO_ATUAL = '1.9.0';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],
@@ -455,6 +455,48 @@ async function rotaMuse(request, env, url) {
         movimentacoes: semana.length, maioresGastos, alertas,
         previsaoFimDoMes: { saldoAtualMes: saldoMes, ritmoDiario: ritmo,
           saldoPrevisto: saldoMes - ritmo * Math.max(0, ultimoDia - dia) },
+        estadoAtualizadoEm: linha?.updated_at || null });
+    }
+
+    if (url.pathname === '/api/muse/relatorio-mensal' && request.method === 'GET') {
+      const mes = url.searchParams.get('mes') || new Date().toISOString().slice(0, 7);
+      const anteriorMes = (() => { const [a, m] = mes.split('-').map(Number);
+        const d = new Date(a, m - 2, 1);
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); })();
+      const resumoDe = ym => {
+        const doMes = movs.filter(m => String(m.date).startsWith(ym));
+        const receitas = doMes.filter(m => m.kind === 'income').reduce((x, m) => x + (+m.amount || 0), 0);
+        const despesas = -doMes.filter(m => m.kind === 'expense').reduce((x, m) => x + (+m.amount || 0), 0);
+        const porCategoria = {};
+        for (const m of doMes) if (m.kind === 'expense')
+          porCategoria[m.category] = (porCategoria[m.category] || 0) - (+m.amount || 0);
+        return { receitas, despesas, saldo: receitas - despesas, qtd: doMes.length, doMes, porCategoria };
+      };
+      const atual = resumoDe(mes), anterior = resumoDe(anteriorMes);
+      const mudancas = [...new Set([...Object.keys(atual.porCategoria), ...Object.keys(anterior.porCategoria)])]
+        .map(id => ({ categoria: id, atual: atual.porCategoria[id] || 0,
+          anterior: anterior.porCategoria[id] || 0,
+          diferenca: (atual.porCategoria[id] || 0) - (anterior.porCategoria[id] || 0) }))
+        .sort((a, b) => Math.abs(b.diferenca) - Math.abs(a.diferenca)).slice(0, 5);
+      const maioresGastos = atual.doMes.filter(m => m.kind === 'expense')
+        .sort((a, b) => (+a.amount || 0) - (+b.amount || 0)).slice(0, 5)
+        .map(m => ({ date: m.date, desc: m.desc, amount: m.amount, category: m.category }));
+      const sugestoes = [];
+      const subiu = mudancas.find(c => c.anterior > 0 && c.diferenca > 100 && c.diferenca > c.anterior * 0.3);
+      if (subiu) sugestoes.push('Categoria ' + subiu.categoria + ' subiu ' +
+        subiu.diferenca.toFixed(2) + ' vs mês anterior; vale olhar o detalhe.');
+      if (atual.despesas > atual.receitas && atual.receitas > 0)
+        sugestoes.push('Despesas passaram das receitas em ' +
+          (atual.despesas - atual.receitas).toFixed(2) + '; cortar esse valor fecha o mês no zero.');
+      if (atual.saldo > 0 && sugestoes.length < 3)
+        sugestoes.push('Saldo positivo de ' + atual.saldo.toFixed(2) +
+          '; guardar 20% numa meta mantém o mês seguinte folgado.');
+      if (!sugestoes.length) sugestoes.push('Sem mudança grande detectada neste mês.');
+      return json({ ok: true, mes, receitas: atual.receitas, despesas: atual.despesas,
+        saldo: atual.saldo, movimentacoes: atual.qtd,
+        anterior: { mes: anteriorMes, receitas: anterior.receitas,
+          despesas: anterior.despesas, saldo: anterior.saldo },
+        mudancas, maioresGastos, sugestoes: sugestoes.slice(0, 3),
         estadoAtualizadoEm: linha?.updated_at || null });
     }
     if (url.pathname === '/api/muse/regras' && request.method === 'GET') {

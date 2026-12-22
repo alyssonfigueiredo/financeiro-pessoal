@@ -247,3 +247,40 @@ se alguma categoria estourar o orçamento".
 - **Tour guiado**: no primeiro acesso, um tour curto destaca os elementos
   reais da tela, com avançar, voltar e pular. Depois de concluído ou pulado
   ele não aparece de novo; dá para rever em Ajustes, Ver tour de novo.
+
+## Planejamento (v1.9)
+
+Em **Ajustes, Planejamento**, e com cartões na tela inicial:
+
+- **Metas**: nome, valor alvo, prazo e já guardado; o app calcula o aporte
+  mensal, mostra progresso e previsão de conclusão. Aporte manual nos
+  Ajustes ou marcando uma movimentação como aporte de meta.
+- **Simulador de compra parcelada**: valor, parcelas, entrada e mês inicial;
+  mostra impacto mês a mês comparado à previsão de saldo, sem lançar nada.
+  Se confirmar, vira contas a pagar previstas.
+- **Calendário financeiro**: vencimentos de contas, fechamento e vencimento
+  de cartão informados, parcelas futuras, recorrentes previstas e salário
+  previsto por cadastro manual ou padrão detectado no extrato.
+- **Relatório mensal**: comparativo com o mês anterior, maiores mudanças por
+  categoria, maiores gastos e três sugestões por regras claras a partir dos
+  dados. No Modo Muse, `GET /api/muse/relatorio-mensal?mes=AAAA-MM`.
+- **Gasto fora do padrão**: despesa muito acima da mediana da categoria
+  aparece na tela inicial, com ignorar e correção pela movimentação.
+- **Previsão de fatura**: com o dia de fechamento informado, soma o ciclo
+  atual, parcelas que entram e projeta o fechamento; alerta se passar do
+  limite que você definir nos Ajustes.
+- **Orçamento sugerido**: média dos últimos três meses por categoria + 10%,
+  com a base do cálculo visível; aplicar tudo ou por categoria, sempre com
+  confirmação.
+- **Fechamento do mês**: conferência de pendências (Outros, duplicatas,
+  contas vencidas) e marca de mês fechado apenas como registro, sem travar
+  edição posterior.
+- **Exportação**: planilha do mês em CSV compatível com Excel e relatório
+  imprimível pelo navegador, para salvar em PDF.
+- **Modo viagem**: destino, datas e teto total/diário; gasto por dia,
+  restante e dias acima do teto na tela inicial. Câmbio é manual, informado
+  por você; o app não busca cotação externa.
+- **Divisão de despesa**: toque numa despesa, Dividir despesa, informe as
+  pessoas; o texto e o link de cobrança ficam prontos nos Ajustes. Pix
+  recebido compatível baixa a divisão; se houver mais de um candidato do
+  mesmo valor, nada baixa sozinho e o app avisa a ambiguidade.
