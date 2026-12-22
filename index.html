@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Financeiro Pessoal</title>
 <meta name="description" content="Painel financeiro pessoal: movimentações, categorias e cartões.">
-<meta name="theme-color" content="#0d1f1a">
+<meta name="theme-color" content="#0a1a26">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -106,6 +106,51 @@ dialog .sub{color:var(--muted);font-size:13px;margin-bottom:14px;line-height:1.5
   border:2px solid rgba(13,31,26,.3);border-top-color:#0d1f1a;border-radius:50%;
   animation:girar .7s linear infinite}
 @keyframes girar{to{transform:rotate(360deg)}}
+
+/* Layout fintech noite petróleo (v1.6) */
+:root{--bg:#0a1a26;--bg2:#0f2536;--card:#12293a;--card2:#17384e;--text:#e6f2f7;--muted:#9db8c6;--teal:#5ecfb0;--cyan:#38b6d3;--amber:#f5c86e;--red:#ff8a70;--line:rgba(56,182,211,.18);--radius:20px}
+html,body{background:var(--bg);overflow-x:hidden}
+body{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+header{background:rgba(10,26,38,.92)}
+.card{box-shadow:0 10px 28px rgba(0,0,0,.18)}
+.card h2{color:var(--cyan)}
+.btn{background:var(--cyan);color:#06202e;border-radius:99px}
+.btn.sec{background:var(--card2);color:var(--text)}
+nav{left:14px;right:14px;bottom:calc(12px + env(safe-area-inset-bottom));border:1px solid var(--line);border-radius:99px;background:rgba(18,41,58,.97);padding:6px;box-shadow:0 14px 36px rgba(0,0,0,.42)}
+nav button{border-radius:99px;padding:7px 2px 6px}
+nav button.ativo{background:var(--cyan);color:#06202e;font-weight:700}
+nav button .ic{font-size:17px}
+#toast{bottom:calc(104px + env(safe-area-inset-bottom));background:var(--cyan);color:#06202e}
+#toast .girando{border-color:rgba(6,32,46,.3);border-top-color:#06202e}
+.hero{margin:-4px -2px 0;padding:20px 18px 8px;border-radius:26px;background:linear-gradient(160deg,#123a52,#0a1a26 72%);border:1px solid var(--line);overflow:hidden}
+.hero .rotulo{color:var(--muted);font-size:13px}
+.hero .saldo-grande{font-size:clamp(36px,11vw,48px);line-height:1.05;font-weight:800;letter-spacing:-.03em;margin:5px 0}
+.delta{display:inline-block;border-radius:99px;padding:4px 10px;font-size:12px;font-weight:700;background:rgba(94,207,176,.16);color:var(--teal)}
+.delta.baixo{background:rgba(255,138,112,.16);color:var(--red)}
+.curva{width:100%;height:92px;display:block;margin-top:10px}
+.hero-kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0 16px}
+.hero-kpi{background:rgba(18,41,58,.88);border:1px solid var(--line);border-radius:18px;padding:13px}
+.hero-kpi .rot{font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted)}
+.hero-kpi .val{font-size:18px;font-weight:800;margin-top:4px;word-break:break-word}
+.contas-carrossel{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 12px;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch}
+.conta-card{flex:0 0 min(72vw,230px);scroll-snap-align:start;border-radius:22px;padding:16px;min-height:118px;background:linear-gradient(140deg,#155e75,#0e3a4d);border:1px solid rgba(255,255,255,.12);box-shadow:0 12px 28px rgba(0,0,0,.25)}
+.conta-card:nth-child(2n){background:linear-gradient(140deg,#315a8c,#172f52)}
+.conta-card:nth-child(3n){background:linear-gradient(140deg,#14665c,#0d3d3a)}
+.conta-card:nth-child(4n){background:linear-gradient(140deg,#6d4a7d,#332044)}
+.conta-card small{color:rgba(230,242,247,.78);font-size:12px}
+.conta-card .nome-conta{font-weight:700;font-size:16px;margin-top:2px}
+.conta-card .valor-conta{font-size:23px;font-weight:800;margin-top:24px}
+.folha{background:#0f2536;border:1px solid var(--line);border-radius:28px;padding:18px 16px 8px;margin:2px 0 12px;box-shadow:0 14px 34px rgba(0,0,0,.22)}
+.folha:before{content:'';display:block;width:42px;height:5px;border-radius:99px;background:#2a4a61;margin:-4px auto 14px}
+.folha h2{margin:0 0 4px;font-size:16px;color:var(--text)}
+.mov-icone{width:38px;height:38px;flex:none;border-radius:13px;background:#17384e;color:var(--cyan);display:flex;align-items:center;justify-content:center}
+.mov-icone svg{width:19px;height:19px}
+.mov-recente{align-items:center}
+.mov-recente .desc{font-weight:600}
+.mov-recente .valor{color:var(--red)}
+.mov-recente .valor.pos{color:var(--teal)}
+.mov-recente .valor.neutro{color:var(--muted)}
+.secao-titulo{font-size:15px;font-weight:700;margin:18px 2px 8px;color:var(--text)}
 </style>
 </head>
 <body>
@@ -276,6 +321,54 @@ function telaVazia() {
     <p class="small" id="msg-import"></p>
   </div></div>`;
 }
+
+function graficoCurvaMes(ym) {
+  const [ano, mes] = ym.split('-').map(Number);
+  const ultimoDia = new Date(ano, mes, 0).getDate();
+  const porDia = Array(ultimoDia + 1).fill(0);
+  for (const m of movs()) {
+    if (!String(m.date).startsWith(ym)) continue;
+    const dia = +String(m.date).slice(8,10);
+    if (dia >= 1 && dia <= ultimoDia) {
+      if (m.kind === 'income') porDia[dia] += (+m.amount||0);
+      if (m.kind === 'expense') porDia[dia] += (+m.amount||0);
+    }
+  }
+  let acumulado = 0;
+  const pontosDia = [0];
+  for (let dia = 1; dia <= ultimoDia; dia++) { acumulado += porDia[dia]; pontosDia.push(acumulado); }
+  const min = Math.min(0, ...pontosDia), max = Math.max(0, ...pontosDia);
+  const faixa = (max - min) || 1;
+  const coords = pontosDia.map((v,i) => [
+    (i / ultimoDia * 320).toFixed(1),
+    (82 - ((v - min) / faixa * 68)).toFixed(1)
+  ]);
+  const linha = coords.map(p => p.join(',')).join(' ');
+  const area = `0,92 ${linha} 320,92`;
+  return `<svg class="curva" viewBox="0 0 320 92" preserveAspectRatio="none" role="img" aria-label="Curva do saldo acumulado dia a dia em ${esc(rotuloMes(ym))}">
+    <polygon points="${area}" fill="rgba(56,182,211,.18)"></polygon>
+    <polyline points="${linha}" fill="none" stroke="#38b6d3" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"></polyline>
+  </svg>`;
+}
+function iconeMov(m) {
+  const caminho = m.kind === 'income'
+    ? '<path d="M5 15L15 5M8 5h7v7"/>'
+    : m.kind === 'neutral'
+      ? '<path d="M4 10h12M12 5l5 5-5 5"/>'
+      : '<path d="M15 5L5 15M12 15H5V8"/>';
+  return `<span class="mov-icone" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${caminho}</svg></span>`;
+}
+function linhaMovRecente(m) {
+  const v = +m.amount || 0;
+  const cls = m.kind === 'income' ? 'pos' : (m.kind === 'neutral' ? 'neutro' : '');
+  const data = String(m.date).slice(8,10) + '/' + String(m.date).slice(5,7);
+  return `<div class="mov mov-recente" data-id="${esc(m.id)}">
+    ${iconeMov(m)}
+    <div style="flex:1;min-width:0"><div class="desc">${esc(m.desc || '(sem descrição)')}</div>
+    <div class="info">${data} · ${esc(nomeConta(m.account))}<span class="tag">${esc(nomeCat(m.category))}</span>${m.kind==='neutral'?'<span class="tag">neutro</span>':''}</div></div>
+    <div class="valor ${cls}">${fmt(v)}${m.parc ? `<span class="parc">parcela ${esc(m.parc)}</span>` : ''}</div>
+  </div>`;
+}
 function telaInicio() {
   const r = resumoMes(mesAtual);
   const porCat = {};
@@ -311,13 +404,43 @@ function telaInicio() {
       <div class="rot">${MESES[+d.ym.slice(5)-1].slice(0,3)}</div>
     </div>`).join('');
 
+  const anterior = resumoMes(somarMes(mesAtual, -1));
+  const variacao = anterior.qtd && anterior.saldo !== 0
+    ? Math.round((r.saldo - anterior.saldo) / Math.abs(anterior.saldo) * 100) : null;
+  const deltaHtml = variacao === null ? '' :
+    `<span class="delta ${variacao < 0 ? 'baixo' : ''}">${variacao >= 0 ? '▲' : '▼'} ${Math.abs(variacao)}% vs mês anterior</span>`;
+  const contasHtml = contas().map(c => {
+    const daConta = r.doMes.filter(m => m.account === c.id);
+    const saldoInformado = c.balance ?? c.saldo;
+    if (saldoInformado === undefined && !daConta.length) return '';
+    const movimento = daConta.reduce((soma,m) =>
+      soma + (m.kind === 'income' || m.kind === 'expense' ? (+m.amount||0) : 0), 0);
+    const valor = saldoInformado === undefined ? movimento : +saldoInformado || 0;
+    const rotulo = saldoInformado === undefined ? 'movimento no mês' : 'saldo informado';
+    return `<div class="conta-card clicavel" data-conta="${esc(c.id)}" role="button" aria-label="Ver movimentações de ${esc(c.name)}">
+      <small>${esc(c.type || 'Conta')}</small><div class="nome-conta">${esc(c.name)}</div>
+      <div class="valor-conta ${valor < 0 ? 'neg' : ''}">${fmt(valor)}</div><small>${rotulo} ›</small></div>`;
+  }).join('');
+  const recentes = [...r.doMes]
+    .sort((a,b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)))
+    .slice(0, 6);
+  const recentesHtml = recentes.length ? recentes.map(linhaMovRecente).join('')
+    : '<p class="small">Nenhuma movimentação neste mês.</p>';
+
   return barraMes() + `
-  <div class="card"><div class="kpis">
-    <div class="kpi clicavel" data-kind="income" role="button" aria-label="Ver receitas do mês"><div class="rot">Receitas ›</div><div class="val pos">${fmt(r.receitas)}</div></div>
-    <div class="kpi clicavel" data-kind="expense" role="button" aria-label="Ver despesas do mês"><div class="rot">Despesas ›</div><div class="val amb">${fmt(r.despesas)}</div></div>
-    <div class="kpi clicavel" data-kind="" role="button" aria-label="Ver movimentações do mês"><div class="rot">Saldo ›</div><div class="val ${r.saldo>=0?'pos':'neg'}">${fmt(r.saldo)}</div></div>
-  </div>
-  <p class="small" style="margin:12px 0 0">${r.qtd} movimentações no mês. Pagamento de fatura e transferência entre suas contas não entram como despesa.</p></div>
+  <section class="hero">
+    <div class="rotulo">Saldo de ${esc(rotuloMes(mesAtual))}</div>
+    <div class="saldo-grande ${r.saldo>=0?'pos':'neg'}">${fmt(r.saldo)}</div>
+    ${deltaHtml}
+    ${graficoCurvaMes(mesAtual)}
+    <div class="hero-kpis">
+      <div class="kpi hero-kpi clicavel" data-kind="income" role="button" aria-label="Ver receitas do mês"><div class="rot">Receitas ›</div><div class="val pos">${fmt(r.receitas)}</div></div>
+      <div class="kpi hero-kpi clicavel" data-kind="expense" role="button" aria-label="Ver despesas do mês"><div class="rot">Despesas ›</div><div class="val neg">${fmt(r.despesas)}</div></div>
+    </div>
+    <p class="small" style="margin:0 0 14px">${r.qtd} movimentações no mês. Pagamento de fatura e transferência entre suas contas não entram como despesa.</p>
+  </section>
+  ${contasHtml ? `<div class="secao-titulo">Contas</div><div class="contas-carrossel">${contasHtml}</div>` : ''}
+  <section class="folha"><h2>Movimentações recentes</h2>${recentesHtml}</section>
   <div class="card"><h2>Gastos por categoria</h2>${catsHtml}</div>
   <div class="card"><h2>Últimos 6 meses</h2><div class="evo">${evoHtml}</div>
   <p class="small"><span class="pos">■</span> receitas &nbsp; <span class="amb">■</span> despesas</p></div>
@@ -750,7 +873,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '1.5.0';
+const VERSAO_APP = '1.6.0';
 async function verificarVersaoNova() {
   const el = $('#versao-nova');
   if (!el) return;
@@ -841,6 +964,13 @@ function render() {
       el.addEventListener('click', () => abrirDetalhe(el.dataset.kind, '')));
     document.querySelectorAll('.catrow.clicavel').forEach(el =>
       el.addEventListener('click', () => abrirDetalhe('expense', el.dataset.cat)));
+    document.querySelectorAll('.conta-card.clicavel').forEach(el =>
+      el.addEventListener('click', () => {
+        filtros = { busca:'', kind:'', category:'', account: el.dataset.conta };
+        limiteMovs = 80; view = 'movs'; render(); window.scrollTo({ top: 0 });
+      }));
+    document.querySelectorAll('.mov-recente').forEach(el =>
+      el.addEventListener('click', () => editarMov(el.dataset.id)));
   }
   if (view === 'movs') {
     const aplicar = () => {

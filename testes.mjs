@@ -138,5 +138,13 @@ confere('bypass só na aplicação separada, destino só api/muse',
   appsAccess[1].policies.every(p => p.decision === 'bypass') &&
   appsAccess[1].destinations.length === 1 &&
   appsAccess[1].destinations[0].uri === 'app.pages.dev/api/muse');
+
+confere('layout fintech: hero, curva SVG, carrossel, folha e navegação em pílula',
+  ['class="hero"','graficoCurvaMes(mesAtual)','contas-carrossel','class="folha"','border-radius:99px;background:rgba(18,41,58,.97)']
+    .every(trecho => html.includes(trecho)));
+confere('layout fintech: receitas, despesas, categorias e contas seguem clicáveis',
+  ['hero-kpi clicavel','catrow clicavel','conta-card clicavel','mov-recente']
+    .every(trecho => html.includes(trecho)));
+
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);
