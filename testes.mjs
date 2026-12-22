@@ -85,6 +85,17 @@ confere('compra nova no cartão é despesa',
 const padrao = dadosPadrao();
 confere('dados padrão têm categorias e conta manual',
   padrao.config.categorias_e_orcamentos.length >= 15 && padrao.config.contas[0].id === 'manual');
+const antes = dados;
+dados = padrao;
+const catDe = desc => classificar({ desc, amount: -50, account: 'c6' }).category;
+confere('trecho curto dentro de outra palavra não classifica',
+  ['CALCADOS SILVA', 'IMPOSTO MUNICIPAL', 'ESTIMA MODAS', 'PROFUNDO MERGULHO']
+    .every(d => catDe(d) === 'outros'));
+confere('palavra inteira, plural, número colado e autoposto continuam valendo',
+  catDe('AUTOPOSTO SUL') === 'transporte' && catDe('POSTO123') === 'transporte' &&
+  catDe('UBER *TRIP') === 'transporte' && catDe('LCA BANCO') === 'investimentos' &&
+  catDe('APLIC CDB DI') === 'investimentos' && catDe('FUNDOS DI') === 'investimentos');
+dados = antes;
 confere('sem nomes pessoais no pacote',
   !/janser|xana|6407|leandro/i.test(html + fs.readFileSync('./_worker.js', 'utf8')) &&
   !/alysson/i.test((html + fs.readFileSync('./_worker.js', 'utf8')).replaceAll('alyssonfigueiredo/financeiro-pessoal', '')));
@@ -200,7 +211,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.9' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.10' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -781,9 +792,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.9 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.9'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.9'"));
+confere('versão 2.0.10 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.10'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.10'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
