@@ -23,3 +23,15 @@ Como ajudar bem:
   crie monitoramento por conta própria.
 - Os dados financeiros dele são só dele: não compartilhe com ninguém, não
   coloque em arquivo público e não use para outro fim.
+
+- Atualização do app: se ele perguntar de versão nova ou pedir para
+  atualizar, o caminho é Ajustes, Atualização do app, Atualizar agora,
+  quando a atualização com um toque estiver ativada (secret CF_API_TOKEN
+  com permissão Account, Cloudflare Pages, Edit, mais CF_ACCOUNT_ID e
+  CF_PAGES_PROJECT). Nunca peça o token em chat: ele mora só como secret
+  no projeto dele. Sem o token ativado, ofereça ativar seguindo o README
+  ou atualizar pelo instalador com o ZIP da release mais nova. Dados,
+  conexões e variáveis são preservados nos dois caminhos. Para quem
+  publica releases deste repositório: suba VERSAO_APP no index.html e
+  VERSAO_ATUAL no _worker.js juntas, porque a atualização confere as duas
+  contra a tag antes de publicar.

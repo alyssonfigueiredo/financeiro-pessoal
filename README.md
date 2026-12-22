@@ -29,11 +29,12 @@ Com o Node.js instalado, dentro da pasta descompactada:
 python3 instalar.py
 ```
 
-Ele pede seu e-mail, as chaves do Pluggy e um token temporário do
-Cloudflare, cria o projeto e o banco, configura as variáveis secretas,
-publica o app e fecha o acesso com o Cloudflare Access, só para o seu
-e-mail. Sobra só conectar os bancos dentro do app, que o Open Finance
-exige ser você. Quem preferir fazer tudo na mão segue o passo a passo abaixo.
+Ele pede seu e-mail, as chaves do Pluggy, um token temporário do
+Cloudflare e, se você quiser, o token da atualização com um toque (abaixo),
+cria o projeto e o banco, configura as variáveis secretas, publica o app e
+fecha o acesso com o Cloudflare Access, só para o seu e-mail. Sobra só
+conectar os bancos dentro do app, que o Open Finance exige ser você. Quem
+preferir fazer tudo na mão segue o passo a passo abaixo.
 
 Um painel financeiro pessoal que roda no seu iPhone (ou Android), com as
 movimentações dos seus bancos entrando sozinhas. Cada pessoa instala a
@@ -92,6 +93,9 @@ No projeto Pages, **Settings, Environment variables** (produção):
 
 - `EMAIL_PERMITIDO`: o seu e-mail, o mesmo do Access
 - `PLUGGY_CLIENT_ID` e `PLUGGY_CLIENT_SECRET`: como **Secret**, do passo 5
+- Para a atualização com um toque (opcional): `CF_API_TOKEN` como **Secret**
+  e as variáveis `CF_ACCOUNT_ID` e `CF_PAGES_PROJECT`, como explicado na
+  seção Atualização com um toque
 
 ### 5. Crie sua aplicação no Pluggy
 
@@ -110,6 +114,35 @@ Abra o endereço do app no Safari, entre com o código do e-mail, toque em
 conta. Depois toque em **Atualizar pelos bancos agora**.
 
 Pronto: o app atualiza sozinho ao abrir, no máximo a cada 12 horas.
+
+## Atualização com um toque
+
+Quando sair versão nova, o app avisa em **Ajustes, Atualização do app** e,
+com um toque em **Atualizar agora**, a sua cópia baixa os arquivos da
+release oficial e publica o deploy ela mesma. Nada atualiza sozinho sem o
+seu toque, e dados, conexões com os bancos, variáveis e senhas ficam como
+estão: só os arquivos do app trocam. Depois de atualizar, feche e reabra
+o app.
+
+Para ligar, uma única vez (o instalador automático já oferece):
+
+1. No Cloudflare, **My Profile, API Tokens, Create Token**, crie um token
+   com uma única permissão: **Account, Cloudflare Pages, Edit**, restrito
+   à sua conta. É a permissão mínima para publicar deploy no seu projeto
+   Pages; esse token não lê seus dados financeiros nem mexe no banco.
+2. No seu projeto Pages, **Settings, Variables and secrets** (produção),
+   guarde o token como **Secret** com o nome `CF_API_TOKEN` e crie as
+   variáveis `CF_ACCOUNT_ID` (o ID da sua conta do Cloudflare) e
+   `CF_PAGES_PROJECT` (o nome do projeto, ex.: `financeiro-pessoal`).
+3. Publique uma vez para as variáveis valerem (rodar o instalador de novo
+   serve, ou um deploy pelo painel). Daí em diante, atualizar é um toque
+   nos Ajustes.
+
+O token fica só como secret no seu projeto: ele nunca aparece no app, no
+código nem nas respostas do servidor. Se um dia quiser desligar, apague a
+variável `CF_API_TOKEN` e revogue o token no Cloudflare; o app volta a
+avisar da versão nova sem o botão, e você atualiza pelo instalador ou
+pedindo ao seu Muse.
 
 ## Segurança e privacidade
 

@@ -125,6 +125,30 @@ def configurar_access(token, email, dominio, usar_muse):
             api_cf(token, "POST", base + "/apps", corpo)
     return org.get("auth_domain", "")
 
+
+def montar_env_atualizacao(configs, conta_id, projeto):
+    """Mescla CF_ACCOUNT_ID e CF_PAGES_PROJECT nas variáveis do projeto,
+    preservando variáveis, bindings e o resto da configuração existente.
+    O token em si não entra aqui: ele vai como secret CF_API_TOKEN."""
+    configs = json.loads(json.dumps(configs or {}))
+    for ambiente in ("production", "preview"):
+        cfg = configs.setdefault(ambiente, {})
+        variaveis = cfg.setdefault("env_vars", {})
+        variaveis["CF_ACCOUNT_ID"] = {"type": "plain_text", "value": conta_id}
+        variaveis["CF_PAGES_PROJECT"] = {"type": "plain_text", "value": projeto}
+    return configs
+
+
+def configurar_variaveis_atualizacao(token, conta_id, projeto):
+    """Grava CF_ACCOUNT_ID e CF_PAGES_PROJECT no projeto Pages, sem apagar
+    variáveis, secrets ou bindings que já existam."""
+    caminho = f"/accounts/{conta_id}/pages/projects/{projeto}"
+    atual = api_cf(token, "GET", caminho)
+    configs = montar_env_atualizacao(atual.get("deployment_configs"),
+                                     conta_id, projeto)
+    api_cf(token, "PATCH", caminho, {"deployment_configs": configs})
+
+
 def main():
     print("Financeiro Pessoal: instalador da sua cópia\n")
     if not shutil.which("npx") and not SECO:
@@ -139,6 +163,24 @@ def main():
     print("Access: Organizations, Identity Providers, and Groups > Edit.")
     print("Depois de instalar, você pode apagar esse token.")
     token_cf = getpass.getpass("Token do Cloudflare (Enter para pular e fazer na mão): ").strip()
+    print("\nAtualização com um toque (opcional, recomendado): com um token")
+    print("guardado como secret na sua cópia, o app avisa quando sair versão")
+    print("nova e atualiza com um toque nos Ajustes, sem baixar ZIP nem rodar")
+    print("o instalador de novo. Crie esse token em dash.cloudflare.com,")
+    print("My Profile, API Tokens, Create Token, com uma única permissão:")
+    print("Account > Cloudflare Pages > Edit, só na sua conta. Diferente do")
+    print("token temporário acima, este fica guardado como secret")
+    print("CF_API_TOKEN no seu projeto; ele não aparece no app nem no código.")
+    token_atualizacao = getpass.getpass(
+        "Token de atualização (Enter para pular; dá para ativar depois): ").strip()
+    conta_id = ""
+    if token_atualizacao and not SECO:
+        contas = api_cf(token_atualizacao, "GET", "/accounts")
+        if not contas:
+            raise SystemExit("O token de atualização não enxerga nenhuma conta. "
+                             "Confira a permissão Account > Cloudflare Pages > Edit.")
+        conta_id = contas[0]["id"]
+        print("Conta do token de atualização: " + contas[0].get("name", conta_id))
     muse_token = secrets.token_urlsafe(32) if usar_muse else ""
 
     print("\n1. Entrando na sua conta do Cloudflare (abre o navegador)...")
@@ -176,9 +218,19 @@ def main():
     for nome, valor in [("EMAIL_PERMITIDO", email),
                         ("PLUGGY_CLIENT_ID", pluggy_id),
                         ("PLUGGY_CLIENT_SECRET", pluggy_secret)] + \
-                       ([("MUSE_TOKEN", muse_token)] if usar_muse else []):
+                       ([("MUSE_TOKEN", muse_token)] if usar_muse else []) + \
+                       ([("CF_API_TOKEN", token_atualizacao)] if token_atualizacao else []):
         wrangler("pages", "secret", "put", nome, "--project-name", PROJETO,
                  entrada=valor + "\n")
+
+    if token_atualizacao:
+        print("\n4b. Ligando a atualização com um toque...")
+        if SECO:
+            print("  [seco] gravaria CF_ACCOUNT_ID e CF_PAGES_PROJECT no projeto")
+        else:
+            configurar_variaveis_atualizacao(token_atualizacao, conta_id, PROJETO)
+        print("Atualização com um toque ativa: o app avisa nos Ajustes quando")
+        print("sair versão nova e atualiza com um toque, preservando seus dados.")
 
     print("\n5. Publicando de novo, já com as variáveis...")
     wrangler("pages", "deploy", ".", "--project-name", PROJETO)
@@ -217,6 +269,12 @@ B. Abra https://{dominio} no Safari do iPhone, entre com o código do
    e-mail, Compartilhar > Adicionar à Tela de Início. Abra pelo ícone,
    toque em Começar agora e conecte seus bancos em Ajustes.
 """)
+    if not token_atualizacao:
+        print("Atualização com um toque ficou desligada. Para ligar depois:")
+        print("crie um token com Account > Cloudflare Pages > Edit, guarde como")
+        print("secret CF_API_TOKEN no projeto e crie as variáveis CF_ACCOUNT_ID")
+        print("e CF_PAGES_PROJECT em produção; publique uma vez para valer.")
+        print("Os Ajustes do app também explicam o passo a passo.")
     if usar_muse:
         print("Sua chave do Modo Muse (guarde no cofre do seu Muse, não compartilhe):")
         print(muse_token)

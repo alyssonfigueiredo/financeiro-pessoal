@@ -146,5 +146,116 @@ confere('layout fintech: receitas, despesas, categorias e contas seguem clicáve
   ['hero-kpi clicavel','catrow clicavel','conta-card clicavel','mov-recente']
     .every(trecho => html.includes(trecho)));
 
+// Atualização com um toque: GitHub e Cloudflare simulados.
+const TOKEN_TESTE = 'token-cf-secreto-de-teste';
+function cenarioAtualizacao({ tag = 'v1.8.0', cfErro = false } = {}) {
+  const chamadas = [];
+  const arquivos = {
+    'index.html': "<html><script>const VERSAO_APP = '1.8.0';</script></html>",
+    'manifest.webmanifest': '{}', 'sw.js': '// sw novo',
+    'icons/icon-192.png': 'PNG192', 'icons/icon-512.png': 'PNG512',
+    'icons/apple-touch-icon.png': 'PNG180',
+    '_worker.js': "const VERSAO_ATUAL = '1.8.0'; export default {};",
+    '_headers': '/*\n  X-Content-Type-Options: nosniff\n' };
+  globalThis.fetch = async (url, opcoes = {}) => {
+    const u = String(url);
+    chamadas.push({ url: u, metodo: opcoes.method || 'GET',
+      auth: opcoes.headers?.Authorization || '', corpo: opcoes.body });
+    const jsonRes = (obj, status = 200) => new Response(JSON.stringify(obj),
+      { status, headers: { 'content-type': 'application/json' } });
+    if (u.includes('api.github.com/repos/alyssonfigueiredo/financeiro-pessoal/releases/latest'))
+      return jsonRes({ tag_name: tag, html_url: 'https://github.com/x/releases/tag/' + tag });
+    if (u.startsWith('https://raw.githubusercontent.com/alyssonfigueiredo/financeiro-pessoal/' + tag + '/')) {
+      const caminho = u.split('/' + tag + '/')[1];
+      if (!(caminho in arquivos)) return new Response('nao achei', { status: 404 });
+      return new Response(arquivos[caminho]);
+    }
+    if (u.includes('api.cloudflare.com')) {
+      if (cfErro) return jsonRes({ success: false,
+        errors: [{ message: 'Authentication error com ' + TOKEN_TESTE }] }, 403);
+      if (u.endsWith('/upload-token')) return jsonRes({ success: true, result: { jwt: 'jwt-upload' } });
+      if (u.endsWith('/pages/assets/check-missing')) {
+        const hashes = JSON.parse(opcoes.body).hashes;
+        return jsonRes({ success: true, result: hashes.slice(0, 2) });
+      }
+      if (u.endsWith('/pages/assets/upload') || u.endsWith('/pages/assets/upsert-hashes'))
+        return jsonRes({ success: true, result: {} });
+      if (u.endsWith('/deployments'))
+        return jsonRes({ success: true, result: { id: 'dep-1', environment: 'production', url: 'https://x.pages.dev' } });
+      if (u.includes('/pages/projects/'))
+        return jsonRes({ success: true, result: { name: 'meu-financeiro', production_branch: 'main' } });
+    }
+    return new Response('rota inesperada: ' + u, { status: 500 });
+  };
+  return chamadas;
+}
+const envAtualizacao = { ...env, CF_API_TOKEN: TOKEN_TESTE,
+  CF_ACCOUNT_ID: 'conta123', CF_PAGES_PROJECT: 'meu-financeiro' };
+const cabecalhoDono = { 'cf-access-authenticated-user-email': 'dono@exemplo.com' };
+
+cenarioAtualizacao();
+r = await worker.fetch(req('/api/atualizacao', { headers: cabecalhoDono }), env);
+let infoAtualizacao = await r.json();
+confere('sem token: confere versão, configurado=false, sem publicar',
+  infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
+  infoAtualizacao.versaoAtual === '1.7.0' && infoAtualizacao.versaoDisponivel === '1.8.0');
+r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
+confere('sem token: atualizar recusa com instrução e sem expor segredo',
+  r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
+r = await worker.fetch(req('/api/atualizacao'), envAtualizacao);
+confere('atualização sem Access recebe 403', r.status === 403);
+
+const chamadasJa = cenarioAtualizacao({ tag: 'v1.7.0' });
+r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), envAtualizacao);
+infoAtualizacao = await r.json();
+confere('já atualizado: não chama o Cloudflare',
+  infoAtualizacao.jaAtualizado === true &&
+  !chamadasJa.some(c => c.url.includes('api.cloudflare.com')));
+
+const chamadasNova = cenarioAtualizacao();
+r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), envAtualizacao);
+const textoNova = await r.text();
+infoAtualizacao = JSON.parse(textoNova);
+const depChamada = chamadasNova.find(c => c.url.endsWith('/deployments'));
+const manifestDep = depChamada ? JSON.parse(depChamada.corpo.get('manifest')) : {};
+confere('versão nova: deploy publicado em produção a partir da tag oficial',
+  infoAtualizacao.atualizado === true && infoAtualizacao.para === '1.8.0' &&
+  infoAtualizacao.ambiente === 'production' &&
+  chamadasNova.filter(c => c.url.startsWith('https://raw.githubusercontent.com/'))
+    .every(c => c.url.includes('/alyssonfigueiredo/financeiro-pessoal/v1.8.0/')));
+confere('deploy leva manifest com hash blake3 certo, _worker.js e _headers',
+  manifestDep['/index.html'] === '8a51fd4834ddf55652a1a8ef1987556b' &&
+  Object.keys(manifestDep).length === 6 &&
+  depChamada.corpo.get('_worker.js') !== null &&
+  depChamada.corpo.get('_headers') !== null &&
+  depChamada.corpo.get('branch') === 'main');
+confere('só os arquivos que faltavam sobem, com JWT de upload',
+  infoAtualizacao.arquivosEnviados === 2 &&
+  chamadasNova.find(c => c.url.endsWith('/pages/assets/upload')).auth === 'Bearer jwt-upload' &&
+  depChamada.auth === 'Bearer ' + TOKEN_TESTE);
+confere('token não aparece na resposta da atualização', !textoNova.includes(TOKEN_TESTE));
+
+cenarioAtualizacao({ cfErro: true });
+r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), envAtualizacao);
+const textoErro = await r.text();
+confere('erro do Cloudflare vira mensagem legível sem o token',
+  r.status === 502 && textoErro.includes('Cloudflare recusou') && !textoErro.includes(TOKEN_TESTE));
+
+const envInstalador = JSON.parse(execFileSync('python3', ['-c',
+  "import instalar, json; print(json.dumps(instalar.montar_env_atualizacao(" +
+  "{'production': {'env_vars': {'EMAIL_PERMITIDO': {'type': 'plain_text', 'value': 'dono@exemplo.com'}}, " +
+  "'d1_databases': {'DB': {'id': 'banco1'}}}, 'preview': {}}, 'conta123', 'meu-financeiro')))"],
+  { encoding: 'utf8' }));
+confere('instalador mescla variáveis de atualização preservando o resto',
+  envInstalador.production.env_vars.CF_ACCOUNT_ID.value === 'conta123' &&
+  envInstalador.production.env_vars.CF_PAGES_PROJECT.value === 'meu-financeiro' &&
+  envInstalador.production.env_vars.EMAIL_PERMITIDO.value === 'dono@exemplo.com' &&
+  envInstalador.production.d1_databases.DB.id === 'banco1' &&
+  envInstalador.preview.env_vars.CF_ACCOUNT_ID.value === 'conta123');
+confere('interface de atualização com estados visíveis nos Ajustes',
+  ['id="atualizar-app"','Atualizar agora','Conferindo se tem versão nova',
+   'Não feche o app','Feche e reabra o app','CF_API_TOKEN']
+    .every(trecho => html.includes(trecho)));
+
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);
