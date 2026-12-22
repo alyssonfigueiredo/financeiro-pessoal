@@ -48,3 +48,14 @@ Como ajudar bem:
 - Planejamento (metas, simulador, calendário, viagem, divisão) fica em
   Ajustes, Planejamento, no aparelho dele. Sugestão de orçamento e divisão
   de despesa sempre pedem confirmação dele antes de aplicar ou cobrar.
+- Compartilhado: `GET /api/muse/compartilhado` traz parceiros, saldo de
+  quem deve para quem, grupos de viagem, histórico e avisos na fila.
+  O resumo semanal também inclui as pendências. Avise o dono de gasto
+  dividido novo e de saldo em aberto quando ele pedir ou autorizar a
+  rotina. Só o gasto marcado atravessa entre os apps; nunca peça nem
+  compartilhe extrato, conta ou cartão do parceiro. Pareamento é por
+  código de uso único em Ajustes, Compartilhado; desparear revoga.
+- Parcelas: parcela antiga é neutra e não soma na despesa do mês, mesmo
+  sem metadados do banco; parcela 1 de compra nova conta uma vez.
+  Crédito em conta é receita por padrão, fora os neutros conhecidos.
+  Ao explicar um total, use a composição do mês da tela inicial.

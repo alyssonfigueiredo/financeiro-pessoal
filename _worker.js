@@ -11,6 +11,12 @@ function json(obj, status = 200) {
     headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }
   });
 }
+function erroLegivel(e) {
+  const msg = String(e?.message || e || '');
+  if (/D1_ERROR|UNIQUE constraint|SQLITE|constraint failed/i.test(msg))
+    return 'o servidor encontrou uma movimentação repetida ao sincronizar. Tente de novo; nada foi duplicado.';
+  return msg;
+}
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
 
 async function garantirTabelas(db) {
@@ -18,7 +24,7 @@ async function garantirTabelas(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS movimentacoes (
       id TEXT PRIMARY KEY, dedupe TEXT UNIQUE, date TEXT, desc TEXT, amount REAL,
       account TEXT, account_name TEXT, category TEXT, kind TEXT, parc TEXT,
-      origem TEXT, created_at TEXT)`),
+      origem TEXT, created_at TEXT, payment_type TEXT, purchase_date TEXT, bill_id TEXT)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS itens (
       item_id TEXT PRIMARY KEY, nome TEXT, created_at TEXT)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS sync_log (
@@ -28,10 +34,15 @@ async function garantirTabelas(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS regras_muse (
       id INTEGER PRIMARY KEY AUTOINCREMENT, padrao TEXT, category TEXT,
       kind TEXT, created_at TEXT)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS comp_estado (
+      id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT, updated_at TEXT)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS backups (
       id INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT, movimentacoes INTEGER,
       created_at TEXT)`)
   ]);
+  for (const coluna of ['payment_type TEXT', 'purchase_date TEXT', 'bill_id TEXT']) {
+    try { await db.prepare('ALTER TABLE movimentacoes ADD COLUMN ' + coluna).run(); } catch {}
+  }
 }
 
 async function pluggyAuth(env) {
@@ -112,21 +123,32 @@ async function sincronizar(env, dias, origem = 'app') {
           const meta = t.creditCardMetadata || {};
           const parc = meta.installmentNumber && meta.totalInstallments && meta.totalInstallments > 1
             ? meta.installmentNumber + '/' + meta.totalInstallments : null;
+          const paymentType = meta.paymentType || t.paymentType || null;
+          const purchaseDate = meta.purchaseDate || t.purchaseDate || null;
+          const billId = meta.billId || t.billId || null;
           const dedupe = [data, norm(desc), valor.toFixed(2), contaId].join('|');
           comandos.push(db.prepare(
             `INSERT OR IGNORE INTO movimentacoes
-             (id, dedupe, date, desc, amount, account, account_name, category, kind, parc, origem, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pluggy', ?)`
+             (id, dedupe, date, desc, amount, account, account_name, category, kind, parc, origem, created_at, payment_type, purchase_date, bill_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pluggy', ?, ?, ?, ?)`
           ).bind(
             'pluggy-' + t.id, dedupe, data, desc, valor, contaId,
             conta.name || instituicao || contaId,
-            t.category || null, t.type || null, parc, new Date().toISOString()
+            t.category || null, t.type || null, parc, new Date().toISOString(),
+            paymentType, purchaseDate, billId
           ));
+          comandos.push(db.prepare(
+            `UPDATE movimentacoes SET parc = COALESCE(?, parc),
+             payment_type = COALESCE(?, payment_type),
+             purchase_date = COALESCE(?, purchase_date),
+             bill_id = COALESCE(?, bill_id)
+             WHERE id = ? OR dedupe = ?`
+          ).bind(parc, paymentType, purchaseDate, billId, 'pluggy-' + t.id, dedupe));
         }
         // Grava em lotes: um insert por vez deixava a sincronização lenta.
         for (let i = 0; i < comandos.length; i += 100) {
           const resultados = await db.batch(comandos.slice(i, i + 100));
-          for (const r of resultados) if (r.meta && r.meta.changes) novas++;
+          resultados.forEach((r, idx) => { if (idx % 2 === 0 && r.meta && r.meta.changes) novas++; });
         }
         cursor = lote.next || null;
         if (!cursor || !txs.length) break;
@@ -148,7 +170,7 @@ async function sincronizar(env, dias, origem = 'app') {
    não mexe em variáveis, secrets, bindings nem no banco D1: só troca os
    arquivos do app. Nada atualiza sem o toque: conferir é leitura, publicar
    é só pelo botão nos Ajustes, atrás do Access e do e-mail permitido. */
-const VERSAO_ATUAL = '1.9.0';
+const VERSAO_ATUAL = '2.0.0';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],
@@ -455,6 +477,7 @@ async function rotaMuse(request, env, url) {
         movimentacoes: semana.length, maioresGastos, alertas,
         previsaoFimDoMes: { saldoAtualMes: saldoMes, ritmoDiario: ritmo,
           saldoPrevisto: saldoMes - ritmo * Math.max(0, ultimoDia - dia) },
+        compartilhado: compResumo(await compEstado(env.DB)).pendencias,
         estadoAtualizadoEm: linha?.updated_at || null });
     }
 
@@ -499,6 +522,11 @@ async function rotaMuse(request, env, url) {
         mudancas, maioresGastos, sugestoes: sugestoes.slice(0, 3),
         estadoAtualizadoEm: linha?.updated_at || null });
     }
+    if (url.pathname === '/api/muse/compartilhado' && request.method === 'GET') {
+      const comp = compResumo(await compEstado(env.DB));
+      return json({ ok: true, parceiros: comp.parceiros, grupos: comp.grupos,
+        pendencias: comp.pendencias, eventos: comp.eventos.slice(0, 20), fila: comp.fila });
+    }
     if (url.pathname === '/api/muse/regras' && request.method === 'GET') {
       const { results } = await env.DB.prepare(
         'SELECT id, padrao, category, kind, created_at FROM regras_muse ORDER BY id').all();
@@ -518,8 +546,338 @@ async function rotaMuse(request, env, url) {
     }
     return json({ ok: false, erro: 'rota do Muse não encontrada' }, 404);
   } catch (e) {
-    return json({ ok: false, erro: String(e.message || e) }, 502);
+    return json({ ok: false, erro: erroLegivel(e) }, 502);
   }
+}
+
+/* ---------- compartilhado tipo Splitwise (v2.0) ----------
+   Pareamento por código de uso único. Só atravessa o gasto marcado:
+   descrição, valor, data e partes. Nada de extrato, conta ou cartão.
+   O aviso vai de servidor a servidor, assinado com o segredo do
+   pareamento, que fica só no banco D1 de cada um, nunca no código
+   publicado nem em resposta para o navegador. O caminho do webhook usa
+   /api/muse/compartilhado/ para aproveitar o bypass já existente do
+   Access; quem protege é a assinatura. Fila com reenvio sem duplicar. */
+async function compEstado(db) {
+  await garantirTabelas(db);
+  const linha = await db.prepare('SELECT json FROM comp_estado WHERE id = 1').first();
+  const e = linha ? JSON.parse(linha.json) : {};
+  e.parceiros = e.parceiros || []; e.convites = e.convites || [];
+  e.grupos = e.grupos || []; e.eventos = e.eventos || []; e.fila = e.fila || [];
+  return e;
+}
+async function compSalvar(db, e) {
+  await db.prepare('INSERT OR REPLACE INTO comp_estado (id, json, updated_at) VALUES (1, ?, ?)')
+    .bind(JSON.stringify(e), new Date().toISOString()).run();
+}
+const compId = p => p + '-' + Date.now().toString(36) + '-' +
+  [...crypto.getRandomValues(new Uint8Array(6))].map(b => b.toString(16).padStart(2, '0')).join('');
+const compSegredo = () =>
+  [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join('');
+const compB64 = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)))
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const compDesB64 = s => new TextDecoder().decode(
+  Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
+async function compAssinar(segredo, texto) {
+  const chave = await crypto.subtle.importKey('raw', new TextEncoder().encode(segredo),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', chave, new TextEncoder().encode(texto));
+  return [...new Uint8Array(sig)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+function compSaldoParceiro(e, parceiroId, grupoId) {
+  let saldo = 0;
+  for (const ev of e.eventos) {
+    if (ev.parceiroId !== parceiroId || ev.tipo !== 'gasto' || ev.status !== 'pendente') continue;
+    if (grupoId && ev.grupoId !== grupoId) continue;
+    saldo += ev.pagador === 'eu' ? (ev.restanteOutro ?? ev.parteOutro) : -(ev.restanteMinha ?? ev.parteMinha);
+  }
+  return Math.round(saldo * 100) / 100;
+}
+function compResumo(e) {
+  const parceiros = e.parceiros.map(p => ({ id: p.id, nome: p.nome, ativo: p.ativo,
+    saldo: compSaldoParceiro(e, p.id),
+    pendentes: e.eventos.filter(ev => ev.parceiroId === p.id && ev.tipo === 'gasto' && ev.status === 'pendente').length }));
+  const grupos = e.grupos.map(g => {
+    const evs = e.eventos.filter(ev => ev.grupoId === g.id && ev.tipo === 'gasto');
+    const porDia = {};
+    for (const ev of evs) porDia[ev.data] = (porDia[ev.data] || 0) + ev.total;
+    return { ...g, totalGasto: evs.reduce((s, ev) => s + ev.total, 0),
+      porDia, dias: Object.keys(porDia).length,
+      mediaDia: Object.keys(porDia).length ? evs.reduce((s, ev) => s + ev.total, 0) / Object.keys(porDia).length : 0,
+      saldo: g.parceiroIds.reduce((s, id) => s + compSaldoParceiro(e, id, g.id), 0),
+      eventos: evs.length };
+  });
+  return { ok: true, parceiros, grupos,
+    eventos: [...e.eventos].sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm))).slice(0, 80)
+      .map(ev => ({ id: ev.id, parceiroId: ev.parceiroId, grupoId: ev.grupoId || null,
+        grupoNome: ev.grupoNome || null, tipo: ev.tipo, descricao: ev.descricao, data: ev.data,
+        total: ev.total, parteMinha: ev.parteMinha, parteOutro: ev.parteOutro,
+        pagador: ev.pagador, status: ev.status, envio: ev.envio || null, criadoEm: ev.criadoEm })),
+    fila: e.fila.filter(f => f.status !== 'enviado').map(f =>
+      ({ id: f.id, parceiroId: f.parceiroId, status: f.status, tentativas: f.tentativas, erro: f.erro || null })),
+    pendencias: parceiros.filter(p => p.saldo !== 0) };
+}
+async function compEnviar(env, e, item) {
+  const parceiro = e.parceiros.find(p => p.id === item.parceiroId && p.ativo);
+  if (!parceiro) { item.status = 'falhou'; item.erro = 'parceiro despareado'; return false; }
+  const corpo = JSON.stringify(item.payload);
+  try {
+    const res = await fetch(parceiro.url.replace(/\/$/, '') + '/api/muse/compartilhado/webhook', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json',
+        'x-comp-assinatura': await compAssinar(parceiro.segredo, corpo) },
+      body: corpo });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.ok === false) throw new Error(data.erro || ('HTTP ' + res.status));
+    item.status = 'enviado'; item.erro = null; item.enviadoEm = new Date().toISOString();
+    const ev = e.eventos.find(x => x.id === item.payload.eventoId);
+    if (ev) ev.envio = 'enviado';
+    return true;
+  } catch (err) {
+    item.status = 'pendente'; item.tentativas = (item.tentativas || 0) + 1;
+    item.erro = String(err.message || err).slice(0, 160);
+    item.proximaTentativa = new Date(Date.now() + Math.min(3600000, 60000 * item.tentativas)).toISOString();
+    const ev = e.eventos.find(x => x.id === item.payload.eventoId);
+    if (ev) ev.envio = item.tentativas >= 5 ? 'falhou' : 'pendente';
+    return false;
+  }
+}
+async function compProcessarFila(env, e, forcar) {
+  for (const item of e.fila) {
+    if (item.status === 'enviado') continue;
+    if (!forcar && item.proximaTentativa && item.proximaTentativa > new Date().toISOString()) continue;
+    await compEnviar(env, e, item);
+  }
+  e.fila = e.fila.filter(f => f.status !== 'enviado' ||
+    (f.enviadoEm && Date.now() - new Date(f.enviadoEm).getTime() < 86400000));
+}
+function compEnfileirar(e, parceiroId, payload) {
+  if (e.fila.some(f => f.id === payload.eventoId + ':' + parceiroId)) return;
+  e.fila.push({ id: payload.eventoId + ':' + parceiroId, parceiroId, payload,
+    status: 'pendente', tentativas: 0, criadoEm: new Date().toISOString() });
+}
+function compAlocarAcerto(e, parceiroId, valor, pagadorAcerto) {
+  // pagadorAcerto 'outro': ele me pagou, baixa o que ele me devia.
+  // 'eu': eu paguei, baixa o que eu devia.
+  let restante = Math.round(valor * 100) / 100;
+  const alvos = e.eventos.filter(ev => ev.parceiroId === parceiroId && ev.tipo === 'gasto'
+    && ev.status === 'pendente' && ev.pagador === (pagadorAcerto === 'outro' ? 'eu' : 'outro'))
+    .sort((a, b) => String(a.data).localeCompare(String(b.data)));
+  for (const ev of alvos) {
+    if (restante <= 0) break;
+    const campo = pagadorAcerto === 'outro' ? 'restanteOutro' : 'restanteMinha';
+    const devido = ev[campo] ?? (pagadorAcerto === 'outro' ? ev.parteOutro : ev.parteMinha);
+    const baixa = Math.min(devido, restante);
+    ev[campo] = Math.round((devido - baixa) * 100) / 100;
+    restante = Math.round((restante - baixa) * 100) / 100;
+    if (ev[campo] <= 0) ev.status = 'pago';
+  }
+  return restante;
+}
+async function rotaCompartilhadoPeer(request, env, url) {
+  if (!env.DB) return json({ ok: false, erro: 'banco D1 não vinculado' }, 500);
+  const texto = await request.text();
+  const corpo = JSON.parse(texto || '{}');
+  const assinatura = request.headers.get('x-comp-assinatura') || '';
+  const e = await compEstado(env.DB);
+  // Pareamento: valida contra o convite de uso único ainda válido.
+  if (corpo.tipo === 'pareamento-aceito') {
+    const convite = e.convites.find(c => c.codigo === corpo.codigo && !c.usado
+      && c.expiraEm > new Date().toISOString());
+    if (!convite) return json({ ok: false, erro: 'código de pareamento inválido, usado ou vencido. Gere um novo.' }, 401);
+    if (assinatura !== await compAssinar(convite.segredo, texto))
+      return json({ ok: false, erro: 'assinatura inválida' }, 401);
+    if (!/^https:\/\//.test(corpo.url || '')) return json({ ok: false, erro: 'endereço do parceiro inválido' }, 400);
+    convite.usado = true;
+    if (!e.parceiros.some(p => p.id === convite.parId)) {
+      e.parceiros.push({ id: convite.parId, nome: String(corpo.nome || 'Parceiro').slice(0, 60),
+        url: String(corpo.url).replace(/\/$/, ''), segredo: convite.segredo, ativo: true,
+        criadoEm: new Date().toISOString() });
+    }
+    await compSalvar(env.DB, e);
+    return json({ ok: true, pareado: true });
+  }
+  const parceiro = e.parceiros.find(p => p.id === corpo.parId && p.ativo);
+  if (!parceiro) return json({ ok: false, erro: 'pareamento não encontrado ou desfeito' }, 401);
+  if (assinatura !== await compAssinar(parceiro.segredo, texto))
+    return json({ ok: false, erro: 'assinatura inválida' }, 401);
+  if (corpo.tipo === 'gasto-dividido') {
+    if (e.eventos.some(ev => ev.id === corpo.eventoId))
+      return json({ ok: true, repetido: true });
+    let grupoId = null;
+    if (corpo.grupoNome) {
+      let g = e.grupos.find(x => x.nome === corpo.grupoNome);
+      if (!g) { g = { id: compId('grupo'), nome: String(corpo.grupoNome).slice(0, 60),
+        teto: +corpo.grupoTeto || 0, parceiroIds: [parceiro.id] }; e.grupos.push(g); }
+      if (!g.parceiroIds.includes(parceiro.id)) g.parceiroIds.push(parceiro.id);
+      grupoId = g.id;
+    }
+    e.eventos.push({ id: String(corpo.eventoId), parceiroId: parceiro.id, grupoId,
+      grupoNome: corpo.grupoNome || null, tipo: 'gasto',
+      descricao: String(corpo.descricao || 'Gasto dividido').slice(0, 120),
+      data: String(corpo.data || '').slice(0, 10), total: +corpo.total || 0,
+      parteMinha: +corpo.parteDestinatario || 0, parteOutro: +corpo.parteRemetente || 0,
+      restanteMinha: +corpo.parteDestinatario || 0, restanteOutro: +corpo.parteRemetente || 0,
+      pagador: 'outro', status: 'pendente', envio: 'recebido', criadoEm: new Date().toISOString() });
+    await compSalvar(env.DB, e);
+    return json({ ok: true, registrado: true });
+  }
+  if (corpo.tipo === 'acerto') {
+    if (e.eventos.some(ev => ev.id === corpo.eventoId))
+      return json({ ok: true, repetido: true });
+    const valor = +corpo.valor || 0;
+    compAlocarAcerto(e, parceiro.id, valor, 'eu');
+    e.eventos.push({ id: String(corpo.eventoId), parceiroId: parceiro.id, tipo: 'acerto',
+      descricao: 'Acerto pago para ' + parceiro.nome, data: String(corpo.data || '').slice(0, 10),
+      total: valor, parteMinha: valor, parteOutro: 0, pagador: 'eu',
+      status: 'pago', envio: 'recebido', criadoEm: new Date().toISOString() });
+    await compSalvar(env.DB, e);
+    return json({ ok: true, registrado: true });
+  }
+  return json({ ok: false, erro: 'tipo de aviso não reconhecido' }, 400);
+}
+async function rotaCompartilhadoDono(request, env, url) {
+  const e = await compEstado(env.DB);
+  const corpo = request.method === 'POST' ? await request.json().catch(() => ({})) : {};
+  if (url.pathname === '/api/compartilhado/estado' && request.method === 'GET') {
+    await compProcessarFila(env, e, false);
+    await compSalvar(env.DB, e);
+    return json(compResumo(e));
+  }
+  if (url.pathname === '/api/compartilhado/convite' && request.method === 'POST') {
+    const nome = String(corpo.nome || '').trim().slice(0, 60);
+    if (!nome) return json({ ok: false, erro: 'diga seu nome para a outra pessoa saber quem está pareando' }, 400);
+    const convite = { codigo: compId('conv'), parId: compId('par'), segredo: compSegredo(),
+      nome, usado: false, expiraEm: new Date(Date.now() + 24 * 3600000).toISOString() };
+    e.convites = e.convites.filter(c => !c.usado && c.expiraEm > new Date().toISOString());
+    e.convites.push(convite);
+    await compSalvar(env.DB, e);
+    const codigo = compB64(JSON.stringify({ v: 1, url: url.origin, nome,
+      codigo: convite.codigo, parId: convite.parId, segredo: convite.segredo }));
+    return json({ ok: true, codigo, link: url.origin + '/?parear=' + codigo,
+      expiraEm: convite.expiraEm,
+      instrucao: 'Mande este código para a outra pessoa colar em Ajustes, Compartilhado. Vale por 24 horas e uma vez só.' });
+  }
+  if (url.pathname === '/api/compartilhado/aceitar' && request.method === 'POST') {
+    const nome = String(corpo.nome || '').trim().slice(0, 60);
+    if (!nome) return json({ ok: false, erro: 'diga seu nome para a outra pessoa saber quem pareou' }, 400);
+    let dadosCodigo;
+    try { dadosCodigo = JSON.parse(compDesB64(String(corpo.codigo || '').trim())); }
+    catch { return json({ ok: false, erro: 'código não reconhecido. Cole o código inteiro que a outra pessoa mandou.' }, 400); }
+    if (!dadosCodigo.url || !dadosCodigo.codigo || !dadosCodigo.segredo || !/^https:\/\//.test(dadosCodigo.url))
+      return json({ ok: false, erro: 'código incompleto. Peça um código novo.' }, 400);
+    if (e.parceiros.some(p => p.id === dadosCodigo.parId && p.ativo))
+      return json({ ok: true, jaPareado: true, nome: dadosCodigo.nome });
+    const payload = JSON.stringify({ tipo: 'pareamento-aceito', codigo: dadosCodigo.codigo,
+      nome, url: url.origin });
+    let res, data;
+    try {
+      res = await fetch(String(dadosCodigo.url).replace(/\/$/, '') + '/api/muse/compartilhado/webhook', {
+        method: 'POST', headers: { 'Content-Type': 'application/json',
+          'x-comp-assinatura': await compAssinar(dadosCodigo.segredo, payload) }, body: payload });
+      data = await res.json().catch(() => ({}));
+    } catch (err) {
+      return json({ ok: false, erro: 'não consegui falar com o app da outra pessoa (' +
+        String(err.message || err) + '). Confira se ela já atualizou o app e tente de novo.' }, 502);
+    }
+    if (!res.ok || data.ok === false)
+      return json({ ok: false, erro: data.erro || ('o app da outra pessoa recusou o pareamento (HTTP ' + res.status + ')') }, 502);
+    e.parceiros.push({ id: dadosCodigo.parId, nome: String(dadosCodigo.nome || 'Parceiro').slice(0, 60),
+      url: String(dadosCodigo.url).replace(/\/$/, ''), segredo: dadosCodigo.segredo,
+      ativo: true, criadoEm: new Date().toISOString() });
+    await compSalvar(env.DB, e);
+    return json({ ok: true, pareado: true, nome: dadosCodigo.nome });
+  }
+  if (url.pathname === '/api/compartilhado/grupo' && request.method === 'POST') {
+    const nome = String(corpo.nome || '').trim().slice(0, 60);
+    const ids = (corpo.parceiroIds || []).filter(id => e.parceiros.some(p => p.id === id && p.ativo));
+    if (!nome || !ids.length)
+      return json({ ok: false, erro: 'dê um nome ao grupo e escolha pelo menos uma pessoa pareada' }, 400);
+    const grupo = { id: compId('grupo'), nome, teto: Math.max(0, +corpo.teto || 0),
+      parceiroIds: ids, criadoEm: new Date().toISOString() };
+    e.grupos.push(grupo);
+    await compSalvar(env.DB, e);
+    return json({ ok: true, grupo: { id: grupo.id, nome, teto: grupo.teto, parceiroIds: ids } });
+  }
+  if (url.pathname === '/api/compartilhado/dividir' && request.method === 'POST') {
+    const total = Math.round(Math.abs(+corpo.total || 0) * 100) / 100;
+    if (!(total > 0)) return json({ ok: false, erro: 'valor do gasto inválido' }, 400);
+    let alvos = [], grupo = null;
+    if (corpo.grupoId) {
+      grupo = e.grupos.find(g => g.id === corpo.grupoId);
+      if (!grupo) return json({ ok: false, erro: 'grupo não encontrado' }, 404);
+      alvos = grupo.parceiroIds.map(id => e.parceiros.find(p => p.id === id && p.ativo)).filter(Boolean);
+    } else {
+      const p = e.parceiros.find(x => x.id === corpo.parceiroId && x.ativo);
+      if (p) alvos = [p];
+    }
+    if (!alvos.length) return json({ ok: false, erro: 'pareie com a pessoa antes, em Ajustes, Compartilhado' }, 400);
+    const pessoas = alvos.length + 1;
+    const parteIgual = Math.round(total / pessoas * 100) / 100;
+    const parteMinha = corpo.parteMinha != null && !grupo
+      ? Math.round(+corpo.parteMinha * 100) / 100 : parteIgual;
+    const criados = [];
+    for (const parceiro of alvos) {
+      const parteOutro = grupo ? parteIgual
+        : Math.round((total - parteMinha) * 100) / 100;
+      if (!(parteOutro > 0)) return json({ ok: false, erro: 'a parte da outra pessoa precisa ser maior que zero' }, 400);
+      const ev = { id: compId('gasto'), parceiroId: parceiro.id,
+        grupoId: grupo?.id || null, grupoNome: grupo?.nome || null, tipo: 'gasto',
+        descricao: String(corpo.descricao || 'Gasto dividido').slice(0, 120),
+        data: String(corpo.data || new Date().toISOString().slice(0, 10)).slice(0, 10),
+        total, parteMinha, parteOutro, restanteMinha: parteMinha, restanteOutro: parteOutro,
+        pagador: 'eu', status: 'pendente', envio: 'pendente', criadoEm: new Date().toISOString() };
+      e.eventos.push(ev); criados.push(ev.id);
+      compEnfileirar(e, parceiro.id, { tipo: 'gasto-dividido', parId: parceiro.id,
+        eventoId: ev.id, descricao: ev.descricao, data: ev.data, total,
+        parteRemetente: parteMinha, parteDestinatario: parteOutro,
+        grupoNome: grupo?.nome || null, grupoTeto: grupo?.teto || 0 });
+    }
+    await compProcessarFila(env, e, true);
+    await compSalvar(env.DB, e);
+    return json({ ok: true, eventos: criados, resumo: compResumo(e) });
+  }
+  if ((url.pathname === '/api/compartilhado/acerto' || url.pathname === '/api/compartilhado/acerto-pix')
+      && request.method === 'POST') {
+    const parceiro = e.parceiros.find(p => p.id === corpo.parceiroId && p.ativo);
+    const valor = Math.round(Math.abs(+corpo.valor || 0) * 100) / 100;
+    if (!parceiro || !(valor > 0)) return json({ ok: false, erro: 'parceiro ou valor inválido' }, 400);
+    const pagadorAcerto = url.pathname.endsWith('acerto-pix') ? 'outro' : 'eu';
+    if (corpo.origemMovId && e.eventos.some(ev => ev.origemMovId === corpo.origemMovId))
+      return json({ ok: true, repetido: true, resumo: compResumo(e) });
+    compAlocarAcerto(e, parceiro.id, valor, pagadorAcerto);
+    const ev = { id: compId('acerto'), parceiroId: parceiro.id, tipo: 'acerto',
+      descricao: pagadorAcerto === 'outro' ? 'Acerto recebido de ' + parceiro.nome : 'Acerto pago para ' + parceiro.nome,
+      data: String(corpo.data || new Date().toISOString().slice(0, 10)).slice(0, 10),
+      total: valor, parteMinha: pagadorAcerto === 'eu' ? valor : 0,
+      parteOutro: pagadorAcerto === 'outro' ? valor : 0, pagador: pagadorAcerto,
+      status: 'pago', envio: pagadorAcerto === 'outro' ? 'pendente' : 'local',
+      origemMovId: corpo.origemMovId || null, criadoEm: new Date().toISOString() };
+    e.eventos.push(ev);
+    if (pagadorAcerto === 'outro') {
+      compEnfileirar(e, parceiro.id, { tipo: 'acerto', parId: parceiro.id,
+        eventoId: ev.id, valor, data: ev.data });
+      await compProcessarFila(env, e, true);
+    }
+    await compSalvar(env.DB, e);
+    return json({ ok: true, resumo: compResumo(e) });
+  }
+  if (url.pathname === '/api/compartilhado/reenviar' && request.method === 'POST') {
+    for (const f of e.fila) f.proximaTentativa = null;
+    await compProcessarFila(env, e, true);
+    await compSalvar(env.DB, e);
+    return json({ ok: true, resumo: compResumo(e) });
+  }
+  if (url.pathname === '/api/compartilhado/desparear' && request.method === 'POST') {
+    const parceiro = e.parceiros.find(p => p.id === corpo.parceiroId);
+    if (!parceiro) return json({ ok: false, erro: 'parceiro não encontrado' }, 404);
+    parceiro.ativo = false; parceiro.segredo = '';
+    e.fila = e.fila.filter(f => f.parceiroId !== parceiro.id);
+    await compSalvar(env.DB, e);
+    return json({ ok: true, resumo: compResumo(e),
+      aviso: 'Pareamento desfeito. O histórico continua aqui, mas nenhum aviso novo atravessa.' });
+  }
+  return json({ ok: false, erro: 'rota compartilhada não encontrada' }, 404);
 }
 
 export default {
@@ -527,6 +885,10 @@ export default {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) {
       return env.ASSETS.fetch(request);
+    }
+    if (url.pathname === '/api/muse/compartilhado/webhook' && request.method === 'POST') {
+      try { return await rotaCompartilhadoPeer(request, env, url); }
+      catch (e) { return json({ ok: false, erro: erroLegivel(e) }, 502); }
     }
     if (url.pathname.startsWith('/api/muse/')) {
       return rotaMuse(request, env, url);
@@ -556,7 +918,7 @@ export default {
         const r = await sincronizar(env, 60, 'webhook ' + evento);
         return json({ ok: true, sincronizado: true, novas: r.novas });
       } catch (e) {
-        return json({ ok: false, erro: String(e.message || e) }, 502);
+        return json({ ok: false, erro: erroLegivel(e) }, 502);
       }
     }
     const email = request.headers.get('cf-access-authenticated-user-email') || '';
@@ -576,11 +938,14 @@ export default {
         return json(await atualizarApp(env, versao.startsWith('v') ? versao : 'v' + versao));
       }
     } catch (e) {
-      return json({ ok: false, erro: String(e.message || e) }, 502);
+      return json({ ok: false, erro: erroLegivel(e) }, 502);
     }
     if (!env.DB) return json({ ok: false, erro: 'banco D1 não vinculado ao projeto' }, 500);
     try {
       await garantirTabelas(env.DB);
+      if (url.pathname.startsWith('/api/compartilhado/')) {
+        return rotaCompartilhadoDono(request, env, url);
+      }
       if (url.pathname === '/api/status' && request.method === 'GET') {
         const itens = await env.DB.prepare('SELECT COUNT(*) AS n FROM itens').first();
         const movs = await env.DB.prepare('SELECT COUNT(*) AS n FROM movimentacoes').first();
@@ -622,7 +987,7 @@ export default {
       if (url.pathname === '/api/movimentacoes' && request.method === 'GET') {
         const desde = url.searchParams.get('desde') || '2000-01-01';
         const { results } = await env.DB.prepare(
-          'SELECT id, date, desc, amount, account, account_name, category, kind, parc FROM movimentacoes WHERE date >= ? ORDER BY date'
+          'SELECT id, date, desc, amount, account, account_name, category, kind, parc, payment_type, purchase_date, bill_id FROM movimentacoes WHERE date >= ? ORDER BY date'
         ).bind(desde).all();
         return json({ ok: true, movimentacoes: results || [] });
       }
@@ -667,7 +1032,7 @@ export default {
       }
       return json({ ok: false, erro: 'rota não encontrada' }, 404);
     } catch (e) {
-      return json({ ok: false, erro: String(e.message || e) }, 502);
+      return json({ ok: false, erro: erroLegivel(e) }, 502);
     }
   }
 };

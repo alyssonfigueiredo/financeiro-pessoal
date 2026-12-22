@@ -148,14 +148,14 @@ confere('layout fintech: receitas, despesas, categorias e contas seguem clicáve
 
 // Atualização com um toque: GitHub e Cloudflare simulados.
 const TOKEN_TESTE = 'token-cf-secreto-de-teste';
-function cenarioAtualizacao({ tag = 'v1.10.0', cfErro = false } = {}) {
+function cenarioAtualizacao({ tag = 'v2.1.0', cfErro = false } = {}) {
   const chamadas = [];
   const arquivos = {
-    'index.html': "<html><script>const VERSAO_APP = '1.10.0';</script></html>",
+    'index.html': "<html><script>const VERSAO_APP = '2.1.0';</script></html>",
     'manifest.webmanifest': '{}', 'sw.js': '// sw novo',
     'icons/icon-192.png': 'PNG192', 'icons/icon-512.png': 'PNG512',
     'icons/apple-touch-icon.png': 'PNG180',
-    '_worker.js': "const VERSAO_ATUAL = '1.10.0'; export default {};",
+    '_worker.js': "const VERSAO_ATUAL = '2.1.0'; export default {};",
     '_headers': '/*\n  X-Content-Type-Options: nosniff\n' };
   globalThis.fetch = async (url, opcoes = {}) => {
     const u = String(url);
@@ -198,14 +198,14 @@ r = await worker.fetch(req('/api/atualizacao', { headers: cabecalhoDono }), env)
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '1.9.0' && infoAtualizacao.versaoDisponivel === '1.10.0');
+  infoAtualizacao.versaoAtual === '2.0.0' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
 r = await worker.fetch(req('/api/atualizacao'), envAtualizacao);
 confere('atualização sem Access recebe 403', r.status === 403);
 
-const chamadasJa = cenarioAtualizacao({ tag: 'v1.9.0' });
+const chamadasJa = cenarioAtualizacao({ tag: 'v2.0.0' });
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), envAtualizacao);
 infoAtualizacao = await r.json();
 confere('já atualizado: não chama o Cloudflare',
@@ -219,10 +219,10 @@ infoAtualizacao = JSON.parse(textoNova);
 const depChamada = chamadasNova.find(c => c.url.endsWith('/deployments'));
 const manifestDep = depChamada ? JSON.parse(depChamada.corpo.get('manifest')) : {};
 confere('versão nova: deploy publicado em produção a partir da tag oficial',
-  infoAtualizacao.atualizado === true && infoAtualizacao.para === '1.10.0' &&
+  infoAtualizacao.atualizado === true && infoAtualizacao.para === '2.1.0' &&
   infoAtualizacao.ambiente === 'production' &&
   chamadasNova.filter(c => c.url.startsWith('https://raw.githubusercontent.com/'))
-    .every(c => c.url.includes('/alyssonfigueiredo/financeiro-pessoal/v1.10.0/')));
+    .every(c => c.url.includes('/alyssonfigueiredo/financeiro-pessoal/v2.1.0/')));
 confere('deploy leva manifest com hash blake3 certo, _worker.js e _headers',
   /^[0-9a-f]{32}$/.test(manifestDep['/index.html'] || '') &&
   Object.keys(manifestDep).length === 6 &&
@@ -543,10 +543,260 @@ confere('interface do planejamento e tour atualizado',
   ['id="meta-criar"','Simular compra parcelada','Calendário financeiro','Relatório mensal',
    'Previsão de fatura','Orçamento sugerido','Fechamento do mês','Baixar planilha do mês',
    'Modo viagem','Divisões de despesa','Planejamento'].every(t => html.includes(t)));
-confere('versão 1.9.0 no app e no worker',
-  html.includes("VERSAO_APP = '1.9.0'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '1.9.0'"));
 
+
+// Correção urgente: caso Itaú simulado, 113 movimentações.
+dados = dadosPadrao();
+const movsItau = [];
+for (let i = 0; i < 90; i++) movsItau.push({ desc: 'LOJA ANTIGA ' + i + ' PARC 0' + (2 + i % 8) + '/10',
+  amount: -600, account: 'cartao_1234', account_name: 'GOLD', date: '2026-12-10' });
+for (let i = 0; i < 10; i++) movsItau.push({ desc: 'COMPRA NOVA ' + i,
+  amount: -100, account: 'cartao_1234', account_name: 'GOLD', date: '2026-12-10' });
+for (let i = 0; i < 5; i++) movsItau.push({ desc: 'ELETRO PARCELA 1 DE 12',
+  amount: -200, account: 'cartao_1234', account_name: 'GOLD', date: '2026-12-10' });
+for (let i = 0; i < 5; i++) movsItau.push({ desc: 'MOVEIS 03/10',
+  amount: -300, account: 'cartao_1234', account_name: 'GOLD', date: '2026-12-10' });
+movsItau.push({ desc: 'PIX RECEBIDO DE CLIENTE', amount: 5000, account: 'conta_9999', date: '2026-12-05' });
+movsItau.push({ desc: 'CREDITO EM CONTA', amount: 2500, account: 'conta_9999', date: '2026-12-06' });
+movsItau.push({ desc: 'PAGAMENTO FATURA GOLD', amount: -7666.50, account: 'conta_9999', date: '2026-12-08' });
+const classItau = movsItau.map(m => ({ ...m, ...classificar(m) }));
+const despesasItau = -classItau.filter(m => m.kind === 'expense').reduce((s, m) => s + m.amount, 0);
+const receitasItau = classItau.filter(m => m.kind === 'income').reduce((s, m) => s + m.amount, 0);
+confere('Itaú simulado: 113 movimentações sem somar parcelas antigas',
+  movsItau.length === 113 && despesasItau === 2000);
+confere('Itaú simulado: crédito sem palavra salário vira receita',
+  receitasItau === 7500);
+confere('parcela antiga por paymentType e purchaseDate é neutra',
+  classificar({ desc: 'LOJA X', amount: -400, account: 'cartao_1234', date: '2026-12-10',
+    paymentType: 'INSTALLMENT', purchaseDate: '2026-08-15' }).kind === 'neutral');
+confere('parcela 1 nova conta uma vez como despesa',
+  classificar({ desc: 'LOJA X PARC 01/10', amount: -400, account: 'cartao_1234',
+    date: '2026-12-10', paymentType: 'INSTALLMENT', purchaseDate: '2026-12-09' }).kind === 'expense');
+confere('data na descrição não vira parcela',
+  classificar({ desc: 'COMPRA 10/12 LOJA', amount: -400, account: 'cartao_1234',
+    date: '2026-12-10' }).kind === 'expense');
+confere('worker guarda paymentType, purchaseDate e billId do Pluggy',
+  ['payment_type','purchase_date','bill_id','meta.paymentType','meta.purchaseDate','meta.billId',
+   'INSERT OR IGNORE INTO movimentacoes'].every(t => fs.readFileSync('./_worker.js', 'utf8').includes(t)));
+confere('conferência didática da composição do mês na tela',
+  ['Como o mês é composto','Parcelas de compras antigas (neutras)',
+   'Fatura e transferências próprias (neutras)','reclassificadas']
+    .every(t => html.includes(t)));
+const extratoItau = [
+  { desc: 'TRANSFERENCIA ENTRE CONTAS', amount: -3000, account: 'conta_1', date: '2026-12-03' },
+  { desc: 'TED MESMA TITULARIDADE', amount: 3000, account: 'conta_2', date: '2026-12-03' },
+  { desc: 'DEBITO AUTOMATICO FATURA GOLD', amount: -7666.50, account: 'conta_1', date: '2026-12-08' },
+  { desc: 'APLICACAO CDB', amount: -10000, account: 'conta_1', date: '2026-12-09' },
+  { desc: 'RESGATE FUNDO', amount: 4000, account: 'conta_1', date: '2026-12-10' },
+  { desc: 'LOJA ANTIGA PARC 05/10', amount: -500, account: 'cartao_1234', date: '2026-12-10' },
+  { desc: 'ESTORNO COMPRA', amount: 250, account: 'cartao_1234', date: '2026-12-11' },
+  { desc: 'SUPERMERCADO', amount: -800, account: 'cartao_1234', date: '2026-12-11' },
+  { desc: 'PIX RECEBIDO DE CLIENTE', amount: 6000, account: 'conta_1', date: '2026-12-05' } ];
+const classExtrato = extratoItau.map(m => ({ ...m, ...classificar(m) }));
+confere('extrato Itaú: nem tudo vira gasto, neutros separados',
+  classExtrato.filter(m => m.kind === 'expense').length === 1 &&
+  classExtrato.filter(m => m.kind === 'neutral').length === 7 &&
+  classExtrato.filter(m => m.kind === 'income').length === 1 &&
+  -classExtrato.filter(m => m.kind === 'expense').reduce((s, m) => s + m.amount, 0) === 800);
+confere('heurística de transferência própria entre contas e lista de neutros',
+  html.includes('parTransferenciaPropria') && html.includes('id="neutros-lista"') &&
+  html.includes('Conferir os ') && html.includes('mov-neutro'));
+
+// Compartilhado v2.0: dois lados pareando e dividindo, com mocks.
+function bancoComp() {
+  const t = { comp: null, estado: null };
+  const prepare = sql => ({ args: [], bind(...a) { this.args = a; return this; },
+    async run() {
+      if (sql.includes('INSERT OR REPLACE INTO comp_estado')) t.comp = { json: this.args[0] };
+      else if (sql.includes('INSERT OR REPLACE INTO estado')) t.estado = { json: this.args[0], updated_at: this.args[1] };
+      return { meta: { changes: 1 } };
+    },
+    async first() {
+      if (sql.includes('FROM comp_estado')) return t.comp;
+      if (sql.includes('FROM estado')) return t.estado;
+      if (sql.includes('COUNT(*)')) return { n: 0 };
+      return null;
+    },
+    async all() { return { results: [] }; } });
+  return { prepare, batch: async ss => Promise.all(ss.map(s => s.run())) };
+}
+const envAna = { DB: bancoComp(), EMAIL_PERMITIDO: 'ana@exemplo.com', MUSE_TOKEN: 'chave-teste-123',
+  ASSETS: { fetch: async () => new Response('app') } };
+const envBruno = { DB: bancoComp(), EMAIL_PERMITIDO: 'bruno@exemplo.com', MUSE_TOKEN: 'chave-teste-123',
+  ASSETS: { fetch: async () => new Response('app') } };
+let brunoOffline = false;
+const avisosCapturados = [];
+globalThis.fetch = async (url, opcoes = {}) => {
+  const u = String(url);
+  avisosCapturados.push({ url: u, corpo: opcoes.body, assinatura: opcoes.headers?.['x-comp-assinatura'] });
+  if (brunoOffline && u.includes('bruno.exemplo.com')) throw new Error('rede fora');
+  const destino = u.includes('bruno.exemplo.com') ? envBruno : envAna;
+  return worker.fetch(new Request(u, opcoes), destino);
+};
+const donoAna = { 'cf-access-authenticated-user-email': 'ana@exemplo.com', 'content-type': 'application/json' };
+const donoBruno = { 'cf-access-authenticated-user-email': 'bruno@exemplo.com', 'content-type': 'application/json' };
+const reqAna = (p, o = {}) => new Request('https://ana.exemplo.com' + p, o);
+const reqBruno = (p, o = {}) => new Request('https://bruno.exemplo.com' + p, o);
+r = await worker.fetch(reqAna('/api/compartilhado/convite', { method: 'POST', headers: donoAna,
+  body: JSON.stringify({ nome: 'Ana' }) }), envAna);
+const conviteComp = await r.json();
+confere('convite de pareamento gerado com instrução didática',
+  r.status === 200 && conviteComp.codigo.length > 40 && /24 horas/.test(conviteComp.instrucao));
+r = await worker.fetch(reqBruno('/api/compartilhado/aceitar', { method: 'POST', headers: donoBruno,
+  body: JSON.stringify({ codigo: conviteComp.codigo, nome: 'Bruno' }) }), envBruno);
+confere('pareamento aceito dos dois lados', r.status === 200 && (await r.json()).nome === 'Ana');
+r = await worker.fetch(reqBruno('/api/compartilhado/aceitar', { method: 'POST', headers: donoBruno,
+  body: JSON.stringify({ codigo: conviteComp.codigo, nome: 'Bruno' }) }), envBruno);
+confere('código repetido não pareia de novo', (await r.json()).jaPareado === true);
+let estadoAna = await (await worker.fetch(reqAna('/api/compartilhado/estado', { headers: donoAna }), envAna)).json();
+const idBruno = estadoAna.parceiros[0].id;
+confere('segredo do pareamento não aparece na resposta', !JSON.stringify(estadoAna).includes('segredo'));
+r = await worker.fetch(reqAna('/api/compartilhado/dividir', { method: 'POST', headers: donoAna,
+  body: JSON.stringify({ parceiroId: idBruno, descricao: 'Jantar', data: '2026-12-20',
+    total: 300, parteMinha: 150 }) }), envAna);
+estadoAna = (await r.json()).resumo;
+let estadoBruno = await (await worker.fetch(reqBruno('/api/compartilhado/estado', { headers: donoBruno }), envBruno)).json();
+confere('gasto dividido avisa o outro lado e saldo líquido bate',
+  estadoAna.parceiros[0].saldo === 150 && estadoBruno.parceiros[0].saldo === -150 &&
+  estadoBruno.eventos[0].descricao === 'Jantar' && estadoAna.fila.length === 0);
+const avisoGasto = avisosCapturados.filter(a => a.url.includes('bruno') && a.corpo.includes('gasto-dividido')).pop();
+r = await worker.fetch(new Request(avisoGasto.url, { method: 'POST',
+  headers: { 'content-type': 'application/json', 'x-comp-assinatura': avisoGasto.assinatura },
+  body: avisoGasto.corpo }), envBruno);
+confere('aviso repetido é ignorado sem duplicar', (await r.json()).repetido === true);
+r = await worker.fetch(new Request(avisoGasto.url, { method: 'POST',
+  headers: { 'content-type': 'application/json', 'x-comp-assinatura': 'assinatura-errada' },
+  body: avisoGasto.corpo }), envBruno);
+confere('assinatura inválida é recusada', r.status === 401);
+brunoOffline = true;
+r = await worker.fetch(reqAna('/api/compartilhado/dividir', { method: 'POST', headers: donoAna,
+  body: JSON.stringify({ parceiroId: idBruno, descricao: 'Ingresso', data: '2026-12-21',
+    total: 100, parteMinha: 50 }) }), envAna);
+estadoAna = (await r.json()).resumo;
+confere('outro lado fora: aviso fica na fila com estado visível',
+  estadoAna.fila.length === 1 && estadoAna.parceiros[0].saldo === 200);
+brunoOffline = false;
+r = await worker.fetch(reqAna('/api/compartilhado/reenviar', { method: 'POST', headers: donoAna, body: '{}' }), envAna);
+estadoAna = (await r.json()).resumo;
+estadoBruno = await (await worker.fetch(reqBruno('/api/compartilhado/estado', { headers: donoBruno }), envBruno)).json();
+confere('reenvio entrega uma vez e limpa a fila',
+  estadoAna.fila.length === 0 && estadoBruno.parceiros[0].saldo === -200 &&
+  estadoBruno.eventos.filter(e => e.descricao === 'Ingresso').length === 1);
+r = await worker.fetch(reqAna('/api/compartilhado/grupo', { method: 'POST', headers: donoAna,
+  body: JSON.stringify({ nome: 'Viagem da galera', teto: 1000, parceiroIds: [idBruno] }) }), envAna);
+const grupoComp = (await r.json()).grupo;
+r = await worker.fetch(reqAna('/api/compartilhado/dividir', { method: 'POST', headers: donoAna,
+  body: JSON.stringify({ grupoId: grupoComp.id, descricao: 'Mercado da viagem',
+    data: '2026-12-22', total: 200 }) }), envAna);
+estadoAna = (await r.json()).resumo;
+confere('grupo de viagem: total, teto, média por dia e saldo',
+  estadoAna.grupos[0].totalGasto === 200 && estadoAna.grupos[0].teto === 1000 &&
+  estadoAna.grupos[0].mediaDia === 200 && estadoAna.grupos[0].saldo === 100 &&
+  estadoAna.parceiros[0].saldo === 300);
+r = await worker.fetch(reqAna('/api/compartilhado/acerto-pix', { method: 'POST', headers: donoAna,
+  body: JSON.stringify({ parceiroId: idBruno, valor: 300, data: '2026-12-22',
+    origemMovId: 'pix-bruno-1' }) }), envAna);
+estadoAna = (await r.json()).resumo;
+estadoBruno = await (await worker.fetch(reqBruno('/api/compartilhado/estado', { headers: donoBruno }), envBruno)).json();
+confere('acerto por Pix baixa dos dois lados', estadoAna.parceiros[0].saldo === 0 &&
+  estadoBruno.parceiros[0].saldo === 0);
+r = await worker.fetch(reqAna('/api/compartilhado/acerto-pix', { method: 'POST', headers: donoAna,
+  body: JSON.stringify({ parceiroId: idBruno, valor: 300, data: '2026-12-22',
+    origemMovId: 'pix-bruno-1' }) }), envAna);
+confere('mesmo Pix não baixa duas vezes', (await r.json()).repetido === true);
+r = await worker.fetch(reqAna('/api/muse/compartilhado',
+  { headers: { authorization: 'Bearer ' + 'chave-teste-123' } }), envAna);
+const museComp = await r.json();
+confere('Modo Muse lê pendências compartilhadas', museComp.ok === true &&
+  museComp.parceiros[0].nome === 'Bruno' && Array.isArray(museComp.pendencias));
+r = await worker.fetch(reqBruno('/api/compartilhado/desparear', { method: 'POST', headers: donoBruno,
+  body: JSON.stringify({ parceiroId: estadoBruno.parceiros[0].id }) }), envBruno);
+confere('desparear mantém histórico e revoga avisos', r.status === 200);
+r = await worker.fetch(reqAna('/api/compartilhado/dividir', { method: 'POST', headers: donoAna,
+  body: JSON.stringify({ parceiroId: idBruno, descricao: 'Depois do desparear',
+    data: '2026-12-22', total: 80, parteMinha: 40 }) }), envAna);
+estadoAna = (await r.json()).resumo;
+confere('após desparear, aviso não atravessa e fica na fila com erro',
+  estadoAna.fila.length === 1 && /desfeito|não encontrado/.test(estadoAna.fila[0].erro || ''));
+confere('interface compartilhada didática e tour atualizado',
+  ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com parceiro',
+   'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
+   'candidatos.length !== 1'].every(t => html.includes(t)));
+confere('versão 2.0.0 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.0'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.0'"));
+
+
+// Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
+const linhasMov = [];
+function bancoSync() {
+  const prepare = sql => ({ args: [], bind(...a) { this.args = a; return this; },
+    async run() {
+      if (sql.includes('INSERT OR IGNORE INTO movimentacoes')) {
+        const [id, dedupe] = this.args;
+        if (linhasMov.some(l => l.id === id || l.dedupe === dedupe))
+          return { meta: { changes: 0 } };
+        linhasMov.push({ id, dedupe, parc: this.args[9],
+          payment_type: this.args[11], purchase_date: this.args[12], bill_id: this.args[13] });
+        return { meta: { changes: 1 } };
+      }
+      if (sql.includes('UPDATE movimentacoes SET parc')) {
+        const [parc, pt, pd, bill, id, dedupe] = this.args;
+        let n = 0;
+        for (const l of linhasMov) if (l.id === id || l.dedupe === dedupe) {
+          l.parc = parc ?? l.parc; l.payment_type = pt ?? l.payment_type;
+          l.purchase_date = pd ?? l.purchase_date; l.bill_id = bill ?? l.bill_id; n++;
+        }
+        return { meta: { changes: n } };
+      }
+      if (sql.includes('INSERT OR REPLACE INTO comp_estado')) return { meta: { changes: 1 } };
+      return { meta: { changes: 1 } };
+    },
+    async first() {
+      if (sql.includes('COUNT(*)')) return { n: linhasMov.length };
+      return null;
+    },
+    async all() {
+      if (sql.includes('FROM itens')) return { results: [{ item_id: 'item-sync', nome: 'Banco Exemplo' }] };
+      if (sql.includes('FROM movimentacoes')) return { results: linhasMov };
+      return { results: [] };
+    } });
+  return { prepare, batch: async ss => { const out = []; for (const s of ss) out.push(await s.run()); return out; } };
+}
+const envSync = { DB: bancoSync(), EMAIL_PERMITIDO: 'dono@exemplo.com',
+  PLUGGY_CLIENT_ID: 'id', PLUGGY_CLIENT_SECRET: 'segredo',
+  ASSETS: { fetch: async () => new Response('app') } };
+globalThis.fetch = async (url) => {
+  const u = String(url);
+  const jsonRes = obj => new Response(JSON.stringify(obj), { headers: { 'content-type': 'application/json' } });
+  if (u.endsWith('/auth')) return jsonRes({ apiKey: 'chave' });
+  if (u.includes('/items/')) return jsonRes({ connector: { name: 'Banco Exemplo' } });
+  if (u.includes('/accounts?')) return jsonRes({ results: [{ id: 'acc1', name: 'GOLD', type: 'CREDIT', number: '1234' }] });
+  if (u.includes('/transactions')) return jsonRes({ results: [
+    { id: 'tx1', date: new Date().toISOString(), type: 'DEBIT', amount: 500,
+      description: 'LOJA ANTIGA PARC 05/10', category: 'Shopping',
+      creditCardMetadata: { paymentType: 'INSTALLMENT', purchaseDate: '2026-08-01', billId: 'bill1' } },
+    { id: 'tx2', date: new Date().toISOString(), type: 'DEBIT', amount: 500,
+      description: 'LOJA ANTIGA PARC 05/10', category: 'Shopping',
+      creditCardMetadata: { paymentType: 'INSTALLMENT', purchaseDate: '2026-08-01', billId: 'bill1' } },
+    { id: 'tx3', date: new Date().toISOString(), type: 'DEBIT', amount: 100,
+      description: 'SUPERMERCADO', category: 'Groceries' } ], next: null });
+  return jsonRes({});
+};
+const donoSync = { 'cf-access-authenticated-user-email': 'dono@exemplo.com', 'content-type': 'application/json' };
+r = await worker.fetch(req('/api/sync', { method: 'POST', headers: donoSync, body: '{"dias":60}' }), envSync);
+const sync1 = await r.json();
+confere('sincronizar lote com dedupe repetido não quebra e conta novas certo',
+  r.status === 200 && sync1.novas === 2 && linhasMov.length === 2 &&
+  linhasMov[0].payment_type === 'INSTALLMENT' && linhasMov[0].bill_id === 'bill1');
+r = await worker.fetch(req('/api/sync', { method: 'POST', headers: donoSync, body: '{"dias":60}' }), envSync);
+const sync2 = await r.json();
+confere('sincronizar o mesmo lote de novo: zero novas, sem duplicar, sem erro cru',
+  r.status === 200 && sync2.novas === 0 && linhasMov.length === 2 &&
+  !/D1_ERROR|UNIQUE|SQLITE/.test(JSON.stringify(sync2)));
+confere('erro de banco nunca aparece cru na tela',
+  html.includes('movimentação repetida ao sincronizar') &&
+  fs.readFileSync('./_worker.js', 'utf8').includes('erroLegivel'));
 
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);

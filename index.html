@@ -439,7 +439,7 @@ function telaInicio() {
     </div>
     <p class="small" style="margin:0 0 14px">${r.qtd} movimentações no mês. Pagamento de fatura e transferência entre suas contas não entram como despesa.</p>
   </section>
-  ${htmlAutomacoesInicio()}${htmlPlanejamentoInicio()}
+  ${htmlCompartilhadoInicio()}${htmlComposicaoMes()}${htmlAutomacoesInicio()}${htmlPlanejamentoInicio()}
   ${contasHtml ? `<div class="secao-titulo">Contas</div><div class="contas-carrossel">${contasHtml}</div>` : ''}
   <section class="folha"><h2>Movimentações recentes</h2>${recentesHtml}</section>
   <div class="card"><h2>Gastos por categoria</h2>${catsHtml}</div>
@@ -550,12 +550,14 @@ function editarMov(id) {
     <button class="btn" id="e-salvar">Salvar correção</button>
     <button class="btn sec" id="e-meta">Marcar como aporte de meta</button>
     <button class="btn sec" id="e-dividir">Dividir despesa</button>
+    <button class="btn sec" id="e-dividir-parceiro">Dividir com parceiro (avisa o app dele)</button>
     <button class="btn danger" id="e-apagar">Apagar movimentação</button>
     <button class="btn sec" id="e-fechar">Fechar</button>`);
   $('#e-fechar', dlg).onclick = fecharDlg;
   $('#e-salvar', dlg).onclick = async () => {
     m.category = $('#e-cat', dlg).value;
     m.kind = $('#e-kind', dlg).value;
+    m._manual = true; m._autoKind = false;
     // Aprende a regra para descrições iguais, como no painel original.
     dados.config.catRules = dados.config.catRules || {};
     dados.config.catRules[String(m.desc||'').toLowerCase().trim()] = m.category;
@@ -589,6 +591,7 @@ function editarMov(id) {
       alert('Despesa dividida: cota de ' + fmt(divisao.cota) + ' por pessoa. Texto de cobrança pronto em Ajustes, Planejamento.');
     } catch (e) { alert(e.message); }
   };
+  $('#e-dividir-parceiro', dlg).onclick = () => dividirComParceiro(m);
   $('#e-apagar', dlg).onclick = async () => {
     if (!confirm('Apagar esta movimentação?')) return;
     dados.movimentacoes = movs().filter(x => String(x.id) !== String(id));
@@ -664,6 +667,123 @@ function autocat(desc) {
   }
   return 'outros';
 }
+
+function extrairParcela(m) {
+  if (m.parc && /^\d+\/\d+$/.test(String(m.parc))) return String(m.parc);
+  const d = normDesc(m.desc || '');
+  let achado = d.match(/\b(?:parc(?:ela)?\.?|prestacao)\s*0*(\d{1,2})\s*(?:\/|de)\s*0*(\d{1,2})\b/);
+  if (!achado) achado = d.match(/(?:^|\s)0*(\d{1,2})\/0*(\d{1,2})\s*$/);
+  if (!achado) return null;
+  const atual = +achado[1], total = +achado[2];
+  if (!(atual >= 1 && total >= 2 && atual <= total && total <= 60)) return null;
+  return atual + '/' + total;
+}
+function ehContaCartao(m) {
+  const conta = (dados?.config?.contas || []).find(c => c.id === m.account);
+  return /cc|cartao/.test(m.account || '') || /cart/i.test(conta?.type || '') ||
+    /cartao|gold|platinum|black|infinite/i.test(m.account_name || '');
+}
+function parcelaAntiga(m) {
+  const parc = extrairParcela(m);
+  if (parc && !/^1\//.test(parc)) return true;
+  const tipo = normDesc(m.paymentType || m.payment_type || '');
+  if (!/installment|parcel/.test(tipo)) return false;
+  if (parc) return false; // 1/x é compra nova, conta uma vez
+  const compra = String(m.purchaseDate || m.purchase_date || '').slice(0, 10);
+  if (compra && m.date) {
+    // Compra feita bem antes da data da fatura é parcela de compra antiga.
+    return (new Date(m.date) - new Date(compra)) > 25 * 86400000;
+  }
+  // Sem número nem data da compra, tratar como antiga evita somar a
+  // fatura inteira de parcelamentos como despesa do mês.
+  return true;
+}
+function motivoNeutro(m) {
+  if (m.kind !== 'neutral') return null;
+  if (parcelaAntiga(m)) return 'parcela-antiga';
+  const d = normDesc(m.desc || '') + ' ' + normDesc(m._pluggyCat || '');
+  if (/fatura|credit card payment|pgto fat/.test(d)) return 'fatura';
+  return 'transferencia';
+}
+async function reclassificarAutomaticas() {
+  if (!dados || !movs().length) return 0;
+  const regrasManuais = dados.config?.catRules || {};
+  // Transferência entre contas próprias sem categoria do banco: débito e
+  // crédito do mesmo valor, em até 2 dias, em contas diferentes, com
+  // descrição de transferência/Pix/TED de um dos lados, são neutros.
+  const parTransferenciaPropria = new Set();
+  const automaticas = movs().filter(m => m._autoKind && !m._manual);
+  for (const debito of automaticas.filter(m => (+m.amount || 0) < 0)) {
+    const credito = automaticas.find(m => (+m.amount || 0) > 0
+      && m.account !== debito.account
+      && Math.abs((+m.amount || 0) + (+debito.amount || 0)) < 0.01
+      && Math.abs(new Date(m.date) - new Date(debito.date)) <= 2 * 86400000
+      && /transfer|pix|ted|doc/.test(normDesc(debito.desc || '') + ' ' + normDesc(m.desc || '')));
+    if (credito) { parTransferenciaPropria.add(String(debito.id)); parTransferenciaPropria.add(String(credito.id)); }
+  }
+  let mudaram = 0;
+  for (const m of movs()) {
+    if (!m._autoKind || m._manual) continue;
+    if (regrasManuais[normDesc(m.desc || '')]) continue;
+    const parc = extrairParcela(m);
+    if (parc && !m.parc) m.parc = parc;
+    let { category, kind } = classificar(m);
+    if (parTransferenciaPropria.has(String(m.id))) { category = 'outros'; kind = 'neutral'; }
+    if (category !== m.category || kind !== m.kind) {
+      m.category = category; m.kind = kind; mudaram++;
+    }
+  }
+  if (mudaram) {
+    dados.avisoReclassificacao = { qtd: mudaram, quando: new Date().toISOString() };
+    await salvar();
+    mostrarToast(mudaram + ' movimentações foram reclassificadas: parcelas antigas ' +
+      'saíram das despesas e créditos em conta entraram como receita.');
+    setTimeout(esconderToast, 9000);
+  }
+  dados.versaoClassificacao = 3;
+  return mudaram;
+}
+function htmlComposicaoMes() {
+  if (!dados || !movs().length) return '';
+  const doMes = movs().filter(m => String(m.date).startsWith(mesAtual));
+  const soma = f => doMes.filter(f).reduce((s, m) => s + Math.abs(+m.amount || 0), 0);
+  const compras = soma(m => m.kind === 'expense' && ehContaCartao(m));
+  const outrasDespesas = soma(m => m.kind === 'expense' && !ehContaCartao(m));
+  const parcelasAntigas = soma(m => motivoNeutro(m) === 'parcela-antiga');
+  const faturaTransfer = soma(m => m.kind === 'neutral' && motivoNeutro(m) !== 'parcela-antiga');
+  const receitas = soma(m => m.kind === 'income');
+  const aviso = dados.avisoReclassificacao;
+  const qtd = f => doMes.filter(f).length;
+  const neutros = doMes.filter(m => m.kind === 'neutral')
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  return '<div class="card"><h2>Como o mês é composto</h2>' +
+    '<div class="linha"><span class="rot">Despesas (' + qtd(m => m.kind === 'expense') + ' movimentações)</span><strong>' + fmt(compras + outrasDespesas) + '</strong></div>' +
+    '<div class="linha"><span class="rot">Receitas (' + qtd(m => m.kind === 'income') + ' movimentações)</span><strong class="pos">' + fmt(receitas) + '</strong></div>' +
+    '<div class="linha"><span class="rot">Neutros, não entram no saldo (' + neutros.length + ' movimentações)</span><strong>' + fmt(parcelasAntigas + faturaTransfer) + '</strong></div>' +
+    '<div class="linha"><span class="rot">Compras e gastos do mês no cartão</span><span>' + fmt(compras) + '</span></div>' +
+    '<div class="linha"><span class="rot">Outras despesas do mês</span><span>' + fmt(outrasDespesas) + '</span></div>' +
+    '<div class="linha"><span class="rot">Receitas em conta</span><span class="pos">' + fmt(receitas) + '</span></div>' +
+    '<div class="linha"><span class="rot">Parcelas de compras antigas (neutras)</span><span>' + fmt(parcelasAntigas) + '</span></div>' +
+    '<div class="linha"><span class="rot">Fatura e transferências próprias (neutras)</span><span>' + fmt(faturaTransfer) + '</span></div>' +
+    '<p class="small">Parcela antiga não entra de novo na despesa: a compra já contou quando foi feita. ' +
+    'Compra parcelada nova, a parcela 1, conta uma vez no mês da compra. ' +
+    'Crédito em conta corrente conta como receita, exceto transferência entre suas contas, ' +
+    'aplicação ou resgate, empréstimo e pagamento de fatura.' +
+    (aviso ? ' Na última correção automática, ' + aviso.qtd + ' movimentações foram ajustadas.' : '') +
+    '</p>' +
+    (neutros.length ? '<button class="btn sec" id="neutros-ver">Conferir os ' + neutros.length +
+      ' neutros do mês</button><div id="neutros-lista" hidden>' +
+      neutros.slice(0, 60).map(m => '<div class="mov mov-neutro" data-id="' + esc(m.id) + '">' +
+        '<div><div class="desc">' + esc(m.desc || '(sem descrição)') + '</div>' +
+        '<div class="info">' + dataBR(m.date) + ' · ' + esc(nomeConta(m.account)) +
+        ' · ' + (motivoNeutro(m) === 'parcela-antiga' ? 'parcela antiga' :
+          motivoNeutro(m) === 'fatura' ? 'fatura' : 'transferência/aplicação') +
+        '</div></div><div class="valor">' + fmt(+m.amount || 0) + '</div></div>').join('') +
+      '<p class="small">Toque num neutro para corrigir se ele deveria ser despesa ou receita. ' +
+      'Correção sua não é desfeita pela reclassificação automática.</p></div>' : '') +
+    '</div>';
+}
+
 function classificar(m) {
   // Regras gerais, válidas para qualquer pessoa:
   // pagamento de fatura, transferência entre contas próprias e aplicação ou
@@ -678,18 +798,21 @@ function classificar(m) {
       return { category: r.category, kind: r.kind || (m.amount < 0 ? 'expense' : 'neutral') };
     }
   }
-  if (/credit card payment|pagamento.*fatura|pgto fat|inclusao de pagamento|pagamento recebido|fatura.*cartao/.test(pluggyCat + ' ' + d)) {
+  if (/pagamento.*fatura|pgto.*fat|pagto.*cartao|pagamento.*cartao|fatura paga|debito automatico.*fatura|pag.*fatura|inclusao de pagamento|pagamento recebido|fatura.*cartao|credit card payment/.test(pluggyCat + ' ' + d)) {
     return { category: 'cartao', kind: 'neutral' };
   }
-  if (/automatic investment|mutual funds|resgate|integralizacao|rende facil|aplicacao automatica/.test(pluggyCat + ' ' + d)) {
+  if (/aplicacao|resgate|investimento|cdb|tesouro|fundo de investimento|poupanca|integralizacao|rende facil|automatic investment|mutual funds/.test(pluggyCat + ' ' + d)) {
     return { category: 'investimentos', kind: 'neutral' };
   }
-  if (/same person transfer/.test(pluggyCat)) {
+  if (/same person transfer|transferencia entre contas|mesma titularidade|conta corrente.*poupanca|poupanca.*conta corrente|transf.*conta propria|pix.*mesma titularidade/.test(pluggyCat + ' ' + d)) {
     return { category: 'outros', kind: 'neutral' };
   }
-  const ehCartao = /cc|cartao/.test(m.account || '');
+  if (/estorno|devolucao|reembolso/.test(d) && m.amount > 0) {
+    return { category: 'cartao', kind: 'neutral' };
+  }
+  const ehCartao = ehContaCartao(m);
   if (ehCartao && m.amount > 0) return { category: 'cartao', kind: 'neutral' };
-  if (ehCartao && m.parc && !/^1\//.test(String(m.parc))) {
+  if (ehCartao && m.amount < 0 && parcelaAntiga(m)) {
     return { category: 'cartao', kind: 'neutral' };
   }
   let category = autocat(desc);
@@ -697,8 +820,13 @@ function classificar(m) {
     return { category, kind: 'neutral' };
   }
   if (m.amount < 0) return { category, kind: 'expense' };
-  const receita = /salario|ajuda.{0,6}custo|remuner|ferias|auxilio|gratific|abono|indeniz|plr|proventos/.test(d);
-  return { category, kind: receita ? 'income' : 'neutral' };
+  // Crédito em conta corrente é receita por padrão; os neutros conhecidos
+  // (transferência própria, fatura, aplicação/resgate, empréstimo) já
+  // saíram acima. Sem isso, receita sem a palavra salário zerava o mês.
+  if (/emprestimo|financiamento|adiantamento/.test(d) && category === 'outros') {
+    return { category: 'emprestimo', kind: 'neutral' };
+  }
+  return { category: category === 'outros' ? 'receita' : category, kind: 'income' };
 }
 function dadosPadrao() {
   const cat = (id, name, color, budget, kw) => ({ id, name, color, budget, kw });
@@ -727,13 +855,18 @@ function dadosPadrao() {
     },
     movimentacoes: [],
     terceiros: {},
-    versaoClassificacao: 2
+    versaoClassificacao: 3
   };
 }
 async function apiSync(rota, opcoes = {}) {
   const res = await fetch(rota, { headers: { 'Content-Type': 'application/json' }, ...opcoes });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || data.ok === false) throw new Error(data.erro || ('HTTP ' + res.status));
+  if (!res.ok || data.ok === false) {
+    const bruto = String(data.erro || ('HTTP ' + res.status));
+    throw new Error(/D1_ERROR|UNIQUE constraint|SQLITE|constraint failed/i.test(bruto)
+      ? 'o servidor encontrou uma movimentação repetida ao sincronizar. Tente de novo; nada foi duplicado.'
+      : bruto);
+  }
   return data;
 }
 async function enviarEstado() {
@@ -781,7 +914,10 @@ async function mesclarSincronizadas(lista) {
     const { category, kind } = classificar(m);
     dados.movimentacoes.push({
       id: m.id, date: m.date, desc: m.desc, amount: m.amount, account: m.account,
-      category, kind, parc: m.parc || null, _autoKind: true, _pluggyCat: m.category || null
+      category, kind, parc: extrairParcela(m), _autoKind: true, _pluggyCat: m.category || null,
+      paymentType: m.paymentType || m.payment_type || null,
+      purchaseDate: m.purchaseDate || m.purchase_date || null,
+      billId: m.billId || m.bill_id || null, account_name: m.account_name || null
     });
     existentes.add(chave(m)); ids.add(String(m.id)); novas++;
   }
@@ -840,6 +976,7 @@ async function sincronizarAgora(silencioso = false) {
     mescladas += await baixarEMesclar();
     await apiSync('/api/sync', { method: 'POST', body: JSON.stringify({ dias: 60 }) });
     mescladas += await baixarEMesclar();
+    await reclassificarAutomaticas();
     dados.ultimaSync = new Date().toISOString();
     await salvar();
     await baixarRegrasMuse();
@@ -919,7 +1056,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '1.9.0';
+const VERSAO_APP = '2.0.0';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
@@ -1408,7 +1545,7 @@ function htmlAutomacoesAjustes() {
   const p = prefsAuto();
   const contas = p.contasPagar.filter(c => !c.paga)
     .sort((a, b) => String(a.vencimento).localeCompare(String(b.vencimento)));
-  return htmlCategoriasAjustes() + '<div class="card"><h2>Automações</h2>' +
+  return htmlCompartilhadoAjustes() + htmlCategoriasAjustes() + '<div class="card"><h2>Automações</h2>' +
     (typeof verificarAtualizacao === 'function'
       ? '<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="auto-atualizacao" style="width:auto" ' +
         (p.atualizacaoAutomatica ? 'checked' : '') + '> Atualizar o app sozinho ao abrir, quando houver versão nova</label>' +
@@ -1485,6 +1622,16 @@ async function guardarBackupServidor(forcar) {
 }
 
 function ligarAutomacoes() {
+  $('#neutros-ver')?.addEventListener('click', (ev) => {
+    const lista = $('#neutros-lista');
+    if (!lista) return;
+    lista.hidden = !lista.hidden;
+    ev.currentTarget.textContent = lista.hidden
+      ? 'Conferir os neutros do mês' : 'Esconder os neutros do mês';
+  });
+  document.querySelectorAll('.mov-neutro').forEach(el =>
+    el.addEventListener('click', () => editarMov(el.dataset.id)));
+  ligarCompartilhado();
   ligarCategorias();
   ligarPlanejamento();
   $('#ver-tour')?.addEventListener('click', () => iniciarTour(true));
@@ -2285,6 +2432,278 @@ function ligarPlanejamento() {
   });
 }
 
+
+/* ---------- compartilhado tipo Splitwise (v2.0) ----------
+   Dividir gasto com outra pessoa que também usa o Financeiro.
+   Pareamento por código, aviso automático entre os apps e saldo
+   líquido de quem deve para quem. Só o gasto marcado atravessa. */
+function htmlCompartilhadoInicio() {
+  const c = dados?.compartilhadoResumo;
+  if (!c || !c.parceiros?.length) return '';
+  const pend = c.parceiros.filter(p => p.ativo && p.saldo !== 0);
+  const fila = (c.fila || []).length;
+  if (!pend.length && !fila) return '';
+  return '<div class="card"><h2>Compartilhado</h2>' +
+    pend.map(p => '<div class="linha"><div style="flex:1"><strong>' + esc(p.nome) + '</strong>' +
+      '<div class="small">' + (p.saldo > 0
+        ? 'deve para você ' + fmt(p.saldo)
+        : 'você deve ' + fmt(-p.saldo) + ' para ' + esc(p.nome)) +
+      (p.pendentes ? ' · ' + p.pendentes + ' gasto(s) em aberto' : '') + '</div></div></div>').join('') +
+    (fila ? '<p class="small amb">' + fila + ' aviso(s) aguardando envio para o outro app. ' +
+      'Ele reenvia sozinho; em Ajustes, Compartilhado, dá para tentar agora.</p>' : '') +
+    '<p class="small">Detalhes, histórico e acerto em Ajustes, Compartilhado.</p></div>';
+}
+function htmlCompartilhadoAjustes() {
+  return '<div class="card" id="comp-card"><h2>Compartilhado</h2>' +
+    '<p class="small">Divida gastos com outra pessoa que também usa o Financeiro, ' +
+    'tipo Splitwise: você marca o gasto como dividido, o app dela recebe o aviso sozinho ' +
+    'e os dois veem quem deve para quem. Só atravessa o gasto que você marcar: ' +
+    'descrição, valor, data e as partes. Nada de extrato, conta ou cartão.</p>' +
+    '<div id="comp-conteudo"><p class="small">Carregando compartilhado...</p></div></div>';
+}
+async function atualizarCompartilhado(reRender) {
+  try {
+    const r = await apiSync('/api/compartilhado/estado');
+    dados.compartilhadoResumo = r;
+    await salvar();
+    await conferirPixCompartilhado(r);
+    if (reRender) render();
+    return r;
+  } catch (e) { return null; }
+}
+async function conferirPixCompartilhado(resumo) {
+  // Baixa automática: Pix recebido com nome do parceiro e valor igual ao
+  // saldo ou a uma parte em aberto, sem ambiguidade. Ambíguo não baixa.
+  const baixados = new Set(dados.compartilhadoPixBaixados || []);
+  for (const p of (resumo.parceiros || []).filter(x => x.ativo && x.saldo > 0)) {
+    const nomeNorm = normDesc(p.nome);
+    const candidatos = movs().filter(m => (+m.amount || 0) > 0 && !baixados.has(String(m.id))
+      && /pix/i.test(m.desc || '')
+      && nomeNorm.split(' ').filter(t => t.length > 2).every(t => normDesc(m.desc).includes(t))
+      && Math.abs((+m.amount || 0) - p.saldo) < 0.01);
+    if (candidatos.length !== 1) continue;
+    const m = candidatos[0];
+    try {
+      const r = await apiSync('/api/compartilhado/acerto-pix', { method: 'POST',
+        body: JSON.stringify({ parceiroId: p.id, valor: +m.amount, data: m.date,
+          origemMovId: String(m.id) }) });
+      dados.compartilhadoPixBaixados = [...baixados, String(m.id)];
+      dados.compartilhadoResumo = r.resumo;
+      await salvar();
+      mostrarToast('Pix de ' + p.nome + ' baixou o compartilhado: ' + fmt(+m.amount) + '.');
+      setTimeout(esconderToast, 7000);
+    } catch {}
+  }
+}
+function textoAcertoCompartilhado(p) {
+  return p.saldo > 0
+    ? 'Oi, ' + p.nome + '! Fechando nossas contas divididas no Financeiro, ficou ' +
+      fmt(p.saldo) + ' para você me mandar no Pix quando puder. Obrigado!'
+    : 'Oi, ' + p.nome + '! Fechando nossas contas divididas no Financeiro, eu te devo ' +
+      fmt(-p.saldo) + '. Te mando no Pix.';
+}
+async function ligarCompartilhado() {
+  const caixa = $('#comp-conteudo');
+  if (!caixa) return;
+  const r = await atualizarCompartilhado(false);
+  if (!r) { caixa.innerHTML = '<p class="small">Não consegui carregar o compartilhado agora. ' +
+    'Confira a internet e reabra os Ajustes.</p>'; return; }
+  const ativos = r.parceiros.filter(p => p.ativo);
+  caixa.innerHTML =
+    '<h3>1. Parear com alguém</h3>' +
+    '<p class="small">Um gera o código e manda para o outro colar. Vale 24 horas, uma vez só. ' +
+    'Depois disso os avisos vão sozinhos, sem código de novo.</p>' +
+    '<label>Seu nome, como a outra pessoa vai ver</label>' +
+    '<input id="comp-meu-nome" placeholder="Ex.: seu nome" value="' + esc(dados.compartilhadoNome || '') + '">' +
+    '<button class="btn sec" id="comp-gerar">Gerar código para mandar</button>' +
+    '<div id="comp-codigo"></div>' +
+    '<label>Ou cole aqui o código que a outra pessoa mandou</label>' +
+    '<textarea id="comp-codigo-colado" rows="3" placeholder="Cole o código inteiro"></textarea>' +
+    '<button class="btn" id="comp-aceitar">Parear com esse código</button>' +
+    '<p class="small" id="comp-msg"></p>' +
+    '<h3>2. Pessoas pareadas</h3>' +
+    (ativos.length ? ativos.map(p =>
+      '<div class="linha" style="align-items:flex-start"><div style="flex:1"><strong>' + esc(p.nome) + '</strong>' +
+      '<div class="small">' + (p.saldo > 0 ? 'deve para você ' + fmt(p.saldo)
+        : p.saldo < 0 ? 'você deve ' + fmt(-p.saldo)
+        : 'contas zeradas, ninguém deve nada') +
+      (p.pendentes ? ' · ' + p.pendentes + ' gasto(s) em aberto' : '') + '</div></div>' +
+      (p.saldo !== 0 ? '<button class="btn sec comp-acerto-texto" data-par="' + esc(p.id) + '" style="width:auto;padding:6px 10px">Texto do acerto</button>' : '') +
+      (p.saldo < 0 ? '<button class="btn sec comp-acerto-paguei" data-par="' + esc(p.id) + '" style="width:auto;padding:6px 10px">Já paguei</button>' : '') +
+      '<button class="btn sec comp-desparear" data-par="' + esc(p.id) + '" style="width:auto;padding:6px 10px">Desparear</button></div>'
+    ).join('')
+      : '<p class="small">Ninguém pareado ainda. Gere um código acima e mande para a pessoa, ' +
+        'ou cole o código que ela te mandou. Depois, toque num gasto em Movimentações e use ' +
+        'Dividir com parceiro.</p>') +
+    (r.fila?.length ? '<p class="small amb">' + r.fila.length + ' aviso(s) aguardando envio' +
+      (r.fila[0].erro ? ' (' + esc(r.fila[0].erro) + ')' : '') +
+      '. O app reenvia sozinho.</p><button class="btn sec" id="comp-reenviar">Tentar enviar agora</button>' : '') +
+    '<h3>3. Grupo de viagem</h3>' +
+    '<p class="small">Junte as pessoas pareadas num grupo com teto. Gasto dividido no grupo ' +
+    'entra igual para todos e o app mostra total, gasto por dia e saldo do grupo.</p>' +
+    '<label>Nome do grupo</label><input id="comp-grupo-nome" placeholder="Ex.: Viagem com a galera">' +
+    '<label>Teto total (R$, 0 = sem teto)</label><input id="comp-grupo-teto" type="number" inputmode="decimal" step="0.01" min="0" value="0">' +
+    ativos.map(p => '<label style="display:flex;gap:10px;align-items:center">' +
+      '<input type="checkbox" class="comp-grupo-membro" value="' + esc(p.id) + '" style="width:auto"> ' +
+      esc(p.nome) + '</label>').join('') +
+    '<button class="btn sec" id="comp-grupo-criar">Criar grupo</button>' +
+    (r.grupos.length ? r.grupos.map(g =>
+      '<div class="linha" style="align-items:flex-start"><div style="flex:1"><strong>' + esc(g.nome) + '</strong>' +
+      '<div class="small">Gasto do grupo ' + fmt(g.totalGasto) +
+      (g.teto ? ' de teto ' + fmt(g.teto) + (g.totalGasto > g.teto ? ' (estourou)' : '') : '') +
+      (g.dias ? ' · ' + fmt(g.mediaDia) + ' por dia em ' + g.dias + ' dia(s)' : '') +
+      ' · saldo ' + (g.saldo > 0 ? 'a receber ' + fmt(g.saldo)
+        : g.saldo < 0 ? 'a pagar ' + fmt(-g.saldo) : 'zerado') + '</div></div></div>'
+    ).join('') : '<p class="small">Nenhum grupo ainda.</p>') +
+    '<h3>Histórico compartilhado</h3>' +
+    (r.eventos.length ? r.eventos.slice(0, 20).map(ev => {
+      const nome = r.parceiros.find(p => p.id === ev.parceiroId)?.nome || 'Parceiro';
+      return '<div class="linha" style="align-items:flex-start"><div style="flex:1"><strong>' +
+        esc(ev.descricao) + '</strong><div class="small">' + dataBR(ev.data) + ' · ' + esc(nome) +
+        (ev.grupoNome ? ' · grupo ' + esc(ev.grupoNome) : '') + ' · total ' + fmt(ev.total) +
+        ' · sua parte ' + fmt(ev.parteMinha) + ' · parte dele(a) ' + fmt(ev.parteOutro) +
+        ' · ' + (ev.tipo === 'acerto' ? 'acerto' : ev.pagador === 'eu' ? 'você pagou' : 'ele(a) pagou') +
+        ' · ' + (ev.status === 'pago' ? 'baixado' : 'em aberto') +
+        (ev.envio && ev.envio !== 'recebido' ? ' · aviso ' + esc(ev.envio) : '') +
+        '</div></div></div>';
+    }).join('') : '<p class="small">Nenhum gasto dividido ainda. Toque num gasto em Movimentações ' +
+      'e use Dividir com parceiro: a outra pessoa recebe o aviso sozinha.</p>');
+  const msg = t => { const el = $('#comp-msg'); if (el) el.textContent = t; };
+  const meuNome = () => $('#comp-meu-nome').value.trim();
+  $('#comp-gerar')?.addEventListener('click', async (ev) => {
+    if (!meuNome()) { msg('Escreva seu nome primeiro, para a outra pessoa saber quem está pareando.'); return; }
+    ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde, gerando...';
+    try {
+      dados.compartilhadoNome = meuNome(); await salvar();
+      const r2 = await apiSync('/api/compartilhado/convite', { method: 'POST',
+        body: JSON.stringify({ nome: meuNome() }) });
+      $('#comp-codigo').innerHTML =
+        '<p class="small">Mande este código para a outra pessoa colar em Ajustes, Compartilhado. ' +
+        'Vale 24 horas e uma vez só.</p>' +
+        '<textarea id="comp-codigo-texto" rows="3" readonly>' + esc(r2.codigo) + '</textarea>' +
+        '<button class="btn sec" id="comp-copiar">Copiar código</button>';
+      $('#comp-copiar').onclick = async () => {
+        try { await navigator.clipboard.writeText(r2.codigo); msg('Código copiado. Mande para a pessoa e peça para colar no app dela.'); }
+        catch { $('#comp-codigo-texto').select(); msg('Selecione e copie o código acima.'); }
+      };
+      msg('Código gerado. Assim que a pessoa colar no app dela, vocês ficam pareados.');
+    } catch (e) { msg('Não consegui gerar: ' + e.message); }
+    ev.currentTarget.disabled = false; ev.currentTarget.textContent = 'Gerar código para mandar';
+  });
+  $('#comp-aceitar')?.addEventListener('click', async (ev) => {
+    if (!meuNome()) { msg('Escreva seu nome primeiro, para a outra pessoa saber quem pareou.'); return; }
+    const codigo = $('#comp-codigo-colado').value.trim();
+    if (!codigo) { msg('Cole o código inteiro que a outra pessoa mandou.'); return; }
+    ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde, pareando...';
+    try {
+      dados.compartilhadoNome = meuNome(); await salvar();
+      const r2 = await apiSync('/api/compartilhado/aceitar', { method: 'POST',
+        body: JSON.stringify({ codigo, nome: meuNome() }) });
+      alert('Pareado com ' + r2.nome + '. Agora toque num gasto em Movimentações e use ' +
+        'Dividir com parceiro: o aviso vai sozinho para o app dele(a).');
+      render();
+    } catch (e) {
+      ev.currentTarget.disabled = false; ev.currentTarget.textContent = 'Parear com esse código';
+      msg('Não consegui parear: ' + e.message);
+    }
+  });
+  document.querySelectorAll('.comp-acerto-texto').forEach(b =>
+    b.addEventListener('click', async () => {
+      const p = r.parceiros.find(x => x.id === b.dataset.par);
+      const texto = textoAcertoCompartilhado(p);
+      try { await navigator.clipboard.writeText(texto); alert('Texto do acerto copiado:\n\n' + texto); }
+      catch { prompt('Copie o texto do acerto:', texto); }
+    }));
+  document.querySelectorAll('.comp-acerto-paguei').forEach(b =>
+    b.addEventListener('click', async () => {
+      const p = r.parceiros.find(x => x.id === b.dataset.par);
+      if (!confirm('Registrar que você pagou ' + fmt(-p.saldo) + ' para ' + p.nome + '?')) return;
+      b.disabled = true; b.textContent = 'Aguarde...';
+      try {
+        await apiSync('/api/compartilhado/acerto', { method: 'POST',
+          body: JSON.stringify({ parceiroId: p.id, valor: -p.saldo, data: hojeISO() }) });
+        await atualizarCompartilhado(false); render();
+        alert('Acerto registrado. Saldo com ' + p.nome + ' zerado.');
+      } catch (e) { b.disabled = false; alert('Não consegui registrar: ' + e.message); }
+    }));
+  document.querySelectorAll('.comp-desparear').forEach(b =>
+    b.addEventListener('click', async () => {
+      const p = r.parceiros.find(x => x.id === b.dataset.par);
+      if (!confirm('Desparear de ' + p.nome + '? O histórico continua aqui, ' +
+        'mas nenhum aviso novo atravessa entre os apps.')) return;
+      b.disabled = true; b.textContent = 'Aguarde...';
+      try {
+        await apiSync('/api/compartilhado/desparear', { method: 'POST',
+          body: JSON.stringify({ parceiroId: p.id }) });
+        await atualizarCompartilhado(false); render();
+      } catch (e) { b.disabled = false; alert('Não consegui desparear: ' + e.message); }
+    }));
+  $('#comp-reenviar')?.addEventListener('click', async (ev) => {
+    ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde, enviando...';
+    try { await apiSync('/api/compartilhado/reenviar', { method: 'POST', body: '{}' });
+      await atualizarCompartilhado(false); render(); }
+    catch (e) { ev.currentTarget.disabled = false; msg('Não consegui reenviar: ' + e.message); }
+  });
+  $('#comp-grupo-criar')?.addEventListener('click', async (ev) => {
+    const nome = $('#comp-grupo-nome').value.trim();
+    const ids = [...document.querySelectorAll('.comp-grupo-membro:checked')].map(x => x.value);
+    if (!nome || !ids.length) { msg('Dê um nome ao grupo e marque pelo menos uma pessoa pareada.'); return; }
+    ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde, criando...';
+    try {
+      await apiSync('/api/compartilhado/grupo', { method: 'POST',
+        body: JSON.stringify({ nome, teto: parseFloat($('#comp-grupo-teto').value) || 0,
+          parceiroIds: ids }) });
+      await atualizarCompartilhado(false); render();
+      alert('Grupo "' + nome + '" criado. Ao dividir um gasto, escolha o grupo e entra igual para todos.');
+    } catch (e) { ev.currentTarget.disabled = false; msg('Não consegui criar o grupo: ' + e.message); }
+  });
+}
+async function dividirComParceiro(m) {
+  const r = dados.compartilhadoResumo || await atualizarCompartilhado(false);
+  const ativos = (r?.parceiros || []).filter(p => p.ativo);
+  if (!ativos.length) {
+    alert('Você ainda não pareou com ninguém. Vá em Ajustes, Compartilhado, gere um código ' +
+      'e mande para a pessoa, ou cole o código que ela te mandou. Depois volte aqui.');
+    view = 'ajustes'; render(); return;
+  }
+  const total = Math.abs(+m.amount || 0);
+  const opcoes = ativos.map((p, i) => (i + 1) + '. ' + p.nome)
+    .concat((r.grupos || []).map((g, i) => (ativos.length + i + 1) + '. Grupo ' + g.nome));
+  const escolha = prompt('Dividir "' + m.desc + '" (' + fmt(total) + ') com quem?\n' +
+    opcoes.join('\n') + '\n\nDivisão igual é o padrão.', '1');
+  if (!escolha) return;
+  const indice = (+escolha || 1) - 1;
+  let corpo;
+  if (indice < ativos.length) {
+    const parceiro = ativos[indice];
+    const igual = Math.round(total / 2 * 100) / 100;
+    const parteDele = prompt('Parte de ' + parceiro.nome + ' (R$). Igual seria ' + fmt(igual) +
+      '. Mude só se a divisão for diferente.', String(igual).replace('.', ','));
+    if (!parteDele) return;
+    const valorDele = parseFloat(String(parteDele).replace(',', '.'));
+    if (!(valorDele > 0) || valorDele >= total) { alert('A parte dele(a) precisa ser maior que zero e menor que o total.'); return; }
+    corpo = { parceiroId: parceiro.id, descricao: m.desc, data: m.date, total,
+      parteMinha: Math.round((total - valorDele) * 100) / 100 };
+  } else {
+    const grupo = (r.grupos || [])[indice - ativos.length];
+    if (!grupo) { alert('Escolha um número da lista.'); return; }
+    corpo = { grupoId: grupo.id, descricao: m.desc, data: m.date, total };
+  }
+  mostrarToast('Dividindo e avisando o outro app...');
+  try {
+    const r2 = await apiSync('/api/compartilhado/dividir', { method: 'POST',
+      body: JSON.stringify(corpo) });
+    dados.compartilhadoResumo = r2.resumo; await salvar(); esconderToast(); fecharDlg(); render();
+    const fila = (r2.resumo.fila || []).length;
+    alert(fila
+      ? 'Gasto dividido e guardado. O aviso ficou na fila e reenvia sozinho quando o outro app responder.'
+      : 'Gasto dividido e aviso enviado. O outro app já registrou a parte dele(a) e o saldo atualizou dos dois lados.');
+  } catch (e) {
+    esconderToast();
+    alert('Não consegui dividir: ' + e.message);
+  }
+}
+
 /* ---------- tour guiado do primeiro acesso ---------- */
 const TOUR_MARCA = 'fp:tour-concluido';
 function tourJaViu() {
@@ -2331,6 +2750,8 @@ function passosTour() {
       { view: 'ajustes', seletor: null, titulo: 'Modo Muse',
         texto: 'Se você usa o Muse, dá para ligar seu assistente ao Financeiro para ler resumos, sugerir categorias e criar regras com sua aprovação. O passo a passo está no README do projeto.' });
   }
+  passos.push({ view: 'ajustes', seletor: '#comp-card', titulo: 'Compartilhado',
+    texto: 'Divida gastos com outra pessoa que usa o Financeiro: pareie uma vez por código, marque o gasto como dividido e o app dela recebe o aviso sozinho, com saldo de quem deve para quem.' });
   passos.push({ view: 'ajustes', seletor: '#meta-criar', titulo: 'Planejamento',
     texto: 'Metas com aporte calculado, simulador de compra parcelada, calendário financeiro, relatório mensal, previsão de fatura, orçamento sugerido, fechamento do mês, exportação, modo viagem e divisão de despesa ficam em Ajustes, Planejamento.' });
   passos.push({ view: 'inicio', seletor: '#novo-lanc', titulo: 'Pronto',
@@ -2508,6 +2929,8 @@ document.querySelectorAll('#nav button').forEach(b =>
   setTimeout(() => iniciarTour(false), 600);
   baixarRegrasMuse().then(mudou => { if (mudou) render(); enviarEstado(); });
   atualizacaoAutomaticaAoAbrir();
+  atualizarCompartilhado(true);
+  reclassificarAutomaticas().then(n => { if (n) render(); });
   // Atualização automática ao abrir, no máximo a cada 12 horas.
   if (navigator.onLine) {
     const ultima = dados?.ultimaSync ? new Date(dados.ultimaSync).getTime() : 0;

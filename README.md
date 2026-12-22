@@ -284,3 +284,47 @@ Em **Ajustes, Planejamento**, e com cartões na tela inicial:
   pessoas; o texto e o link de cobrança ficam prontos nos Ajustes. Pix
   recebido compatível baixa a divisão; se houver mais de um candidato do
   mesmo valor, nada baixa sozinho e o app avisa a ambiguidade.
+
+## Compartilhado (v2.0)
+
+Divida gastos com outra pessoa que também usa o Financeiro, tipo Splitwise,
+sem servidor central: os dois apps conversam direto um com o outro.
+
+1. Em **Ajustes, Compartilhado**, escreva seu nome e toque em **Gerar
+   código para mandar**. Mande o código para a outra pessoa. Vale 24 horas
+   e uma vez só.
+2. A outra pessoa cola o código no app dela, em Ajustes, Compartilhado, e
+   toca em **Parear com esse código**. Pronto: os dois ficam ligados.
+3. Toque num gasto em **Movimentações** e use **Dividir com parceiro**.
+   Divisão igual é o padrão; dá para ajustar a parte da outra pessoa.
+   O app dela recebe o aviso sozinho e registra a parte dela.
+4. Os dois veem o **saldo líquido**, quem deve para quem, e o histórico.
+   O texto do acerto fica pronto para copiar. Quando o Pix do acerto
+   entrar na conta de quem recebe, a baixa é automática dos dois lados;
+   se houver ambiguidade, nada baixa sozinho.
+5. **Grupo de viagem**: junte pessoas pareadas com um teto. Gasto dividido
+   no grupo entra igual para todos, com total, gasto por dia e saldo.
+6. **Desparear** revoga o pareamento e para os avisos; o histórico local
+   continua.
+
+Privacidade: só atravessa o gasto que você marcar como dividido, com
+descrição, valor, data e partes. Nada de extrato, conta ou cartão. Os
+avisos são assinados com um segredo do pareamento guardado só no servidor
+de cada um; aviso repetido é ignorado e, se o outro app estiver fora, fica
+na fila e reenvia sozinho, com estado visível nos Ajustes. No Modo Muse,
+`GET /api/muse/compartilhado` traz parceiros, pendências, grupos e
+histórico para o Muse avisar; o resumo semanal também inclui as
+pendências compartilhadas.
+
+### Parcelas e receitas (correção da v2.0)
+
+Parcela de compra antiga (2/10, 3/6...) não entra de novo na despesa do
+mês: a compra já contou quando foi feita. Isso vale mesmo quando o banco
+não manda os metadados da parcela: o app lê a parcela da descrição
+(PARC 03/10, PARCELA 3 DE 10, 03/10 no fim) e usa tipo de pagamento e data
+da compra quando o Pluggy entrega. Compra parcelada nova, a parcela 1,
+conta uma vez no mês da compra. Crédito em conta corrente conta como
+receita por padrão, exceto transferência entre suas contas, pagamento de
+fatura, aplicação ou resgate e empréstimo. Na tela inicial, o cartão
+**Como o mês é composto** separa compras do mês, parcelas antigas neutras,
+fatura e transferências neutras e receitas, para conferir o total.
