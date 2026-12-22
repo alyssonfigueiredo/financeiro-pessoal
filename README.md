@@ -319,6 +319,20 @@ sem servidor central: os dois apps conversam direto um com o outro.
 6. **Desparear** revoga o pareamento e para os avisos; o histórico local
    continua.
 
+**Liberação do webhook no Access (obrigatória para parear).** O aviso de
+um app para o outro chega em `api/muse/compartilhado/webhook`, de servidor
+para servidor, sem login. Por isso esse caminho precisa de uma aplicação
+própria no Cloudflare Access com política **Bypass**, incluindo Everyone,
+separada da aplicação do app. O instalador da v2.0.12 cria essa aplicação
+sozinho, com ou sem Modo Muse. Quem instalou na mão: Zero Trust, Access,
+Applications, Add an application, Self-hosted, nome Financeiro Pessoal
+Compartilhado, domínio do seu app e caminho `api/muse/compartilhado/webhook`,
+política Bypass com Everyone. Quem já tem o bypass do Modo Muse em
+`api/muse` já está coberto. Sem essa liberação, o aviso cai na tela de
+login e não chega; desde a v2.0.12 o app não conta isso como pareado, o
+Conferir pareamento mostra o passo pronto para mandar à outra pessoa e o
+próprio app avisa quando é ele que está barrando.
+
 Privacidade: só atravessa o gasto que você marcar como dividido, com
 descrição, valor, data e partes. Nada de extrato, conta ou cartão. Os
 avisos são assinados com um segredo do pareamento guardado só no servidor

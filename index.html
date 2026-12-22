@@ -1571,7 +1571,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.11';
+const VERSAO_APP = '2.0.12';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
@@ -3206,6 +3206,7 @@ async function ligarCompartilhado() {
     '<button class="btn" id="comp-aceitar">Parear com esse código</button>' +
     '<p class="small" id="comp-msg" role="status" aria-live="polite" ' +
     'style="font-weight:600;color:var(--text)"></p>' +
+    '<div id="comp-passo"></div>' +
     '<h3>2. Pessoas pareadas</h3>' +
     (ativos.length ? ativos.map(p =>
       '<div class="linha" style="align-items:flex-start"><div style="flex:1"><strong>' + esc(p.nome) + '</strong>' +
@@ -3369,6 +3370,43 @@ async function ligarCompartilhado() {
         await atualizarCompartilhado(false); render();
       } catch (e) { b.disabled = false; alert('Não consegui desparear: ' + e.message); }
     }));
+  // Passo pronto para liberar o webhook no Access, para copiar e mandar.
+  const textoPassoAccess = (host, paraOutro) =>
+    (paraOutro ? 'Para os avisos do Financeiro compartilhado chegarem no seu app, ' :
+      'Para os avisos do Financeiro compartilhado chegarem neste app, ') +
+    'abra o Cloudflare em Zero Trust, Access, Applications, Add an application, Self-hosted. ' +
+    'Nome: Financeiro Pessoal Compartilhado. Domínio: ' + (host || 'o endereço do seu app') +
+    ', caminho: api/muse/compartilhado/webhook. Política: Bypass, incluindo Everyone. ' +
+    'Não mexa na aplicação principal do app: ela continua só com o seu e-mail. ' +
+    'O aviso continua protegido pela assinatura do pareamento. ' +
+    (paraOutro ? 'Depois me avise para eu tocar em Conferir pareamento.' :
+      'Depois peça para a outra pessoa tocar em Conferir pareamento.');
+  const mostrarPasso = (chave, titulo, texto) => {
+    const caixa = $('#comp-passo');
+    if (!caixa || caixa.dataset.chave === chave) return;
+    caixa.dataset.chave = chave;
+    caixa.innerHTML = '<p class="small" style="font-weight:600">' + esc(titulo) + '</p>' +
+      '<textarea id="comp-passo-texto" rows="6" readonly>' + esc(texto) + '</textarea>' +
+      '<button class="btn sec" id="comp-passo-copiar">Copiar passo</button>';
+    $('#comp-passo-copiar').onclick = async () => {
+      try { await navigator.clipboard.writeText(texto); msg('Passo copiado.'); }
+      catch { $('#comp-passo-texto').select(); msg('Selecione o texto e copie.'); }
+    };
+  };
+  // Autoteste: o próprio webhook precisa responder sem login do Access.
+  const conferirMeuWebhook = async () => {
+    try {
+      const r = await fetch('/api/muse/compartilhado/webhook', { method: 'POST',
+        credentials: 'omit', redirect: 'manual', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      if (r.type === 'opaqueredirect' || (r.status >= 300 && r.status < 400)) {
+        avisarPareamento('Seu app barra os avisos de quem pareou com você: o caminho ' +
+          'do webhook está atrás da tela de login do Cloudflare Access. Faça o passo abaixo.');
+        mostrarPasso('meu-webhook', 'Faça isto no seu Cloudflare:',
+          textoPassoAccess(location.host, false));
+      }
+    } catch {}
+  };
   const conferirPareamento = async (silencioso) => {
     const r2 = await apiSync('/api/compartilhado/conferir', { method: 'POST',
       body: JSON.stringify({ nome: meuNome() || dados.compartilhadoNome || '' }) });
@@ -3381,10 +3419,20 @@ async function ligarCompartilhado() {
     } else if (!silencioso && !falhas.length) {
       avisarPareamento('Pareamento conferido: está registrado dos dois lados.');
     }
-    if (falhas.length && !silencioso) {
+    const bloqueados = falhas.filter(x => x.bloqueadoAccess);
+    const outras = falhas.filter(x => !x.bloqueadoAccess);
+    if (bloqueados.length) {
+      avisarPareamento('Você ainda não aparece no app de ' +
+        bloqueados.map(x => x.nome).join(', ') + ': o app dessa pessoa barra os avisos na ' +
+        'tela de login do Cloudflare Access. Mande para ela o passo abaixo.');
+      mostrarPasso(bloqueados.map(x => x.nome).join(', '),
+        'Mande este passo para ' + bloqueados.map(x => x.nome).join(', ') + ':',
+        textoPassoAccess(bloqueados[0].endereco, true));
+    }
+    if (outras.length && !silencioso) {
       avisarPareamento('Não consegui conferir com ' +
-        falhas.map(x => x.nome + ' (' + x.erro + ')').join('; ') +
-        '. Peça para a pessoa fechar e abrir o app dela para atualizar e tente de novo.');
+        outras.map(x => x.nome + ' (' + x.erro + ')').join('; ') +
+        '. Peça para a pessoa fechar e abrir o app dela e toque em Conferir pareamento de novo.');
     }
     return r2;
   };
@@ -3403,6 +3451,7 @@ async function ligarCompartilhado() {
       }
     }
   });
+  if (ativos.length) conferirMeuWebhook();
   // Reparo automático ao abrir: se um lado perdeu o registro, recria sozinho.
   if (ativos.length && (meuNome() || dados.compartilhadoNome)) {
     conferirPareamento(true).catch(e => msg('Não consegui conferir o pareamento agora: ' + e.message + ' Toque em Conferir pareamento para tentar de novo.'));

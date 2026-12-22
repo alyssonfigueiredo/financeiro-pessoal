@@ -84,6 +84,20 @@ def montar_apps_access(email, dominio, usar_muse):
         "policies": [{"name": "Só o dono", "decision": "allow",
                       "include": [{"email": {"email": email}}]}],
     }]
+    # Webhook do Compartilhado: o app de quem pareou com você manda o aviso
+    # assinado para este caminho, de servidor para servidor, sem login.
+    # Sem o bypass, o aviso cai na tela de login do Access e não chega.
+    # A assinatura do pareamento é quem protege. Sempre criada, com ou
+    # sem Modo Muse; rodar o instalador de novo cria a que faltar.
+    apps.append({
+        "name": "Financeiro Pessoal Compartilhado", "type": "self_hosted",
+        "domain": dominio + "/api/muse/compartilhado/webhook",
+        "destinations": [{"type": "public",
+                          "uri": dominio + "/api/muse/compartilhado/webhook"}],
+        "session_duration": "720h", "auto_redirect_to_identity": False,
+        "policies": [{"name": "Compartilhado (assinatura)", "decision": "bypass",
+                      "include": [{"everyone": {}}]}],
+    })
     if usar_muse:
         apps.append({
             "name": "Financeiro Pessoal Modo Muse", "type": "self_hosted",
@@ -266,7 +280,11 @@ A. Feche o acesso só para você, no painel do Cloudflare:
    Zero Trust > Access > Applications > Add an application > Self-hosted,
    domínio {dominio}, política Allow incluindo só {email},
    login por código no e-mail.
-   {"Depois crie uma SEGUNDA aplicação separada, só para o caminho " + dominio + "/api/muse, com política Bypass (Modo Muse). Nunca coloque o Bypass na mesma aplicação do app: ele libera o app inteiro sem login." if usar_muse else ""}
+   Depois crie uma SEGUNDA aplicação separada, só para o caminho
+   {dominio}/api/muse/compartilhado/webhook, com política Bypass incluindo
+   Everyone, para os avisos do Compartilhado chegarem.
+   {"Crie também outra aplicação separada, só para o caminho " + dominio + "/api/muse, com política Bypass (Modo Muse)." if usar_muse else ""}
+   Nunca coloque o Bypass na mesma aplicação do app: ele libera o app inteiro sem login.
 
 B. Abra https://{dominio} no Safari do iPhone, entre com o código do
    e-mail, Compartilhar > Adicionar à Tela de Início. Abra pelo ícone,

@@ -208,7 +208,7 @@ async function sincronizar(env, dias, origem = 'app') {
    não mexe em variáveis, secrets, bindings nem no banco D1: só troca os
    arquivos do app. Nada atualiza sem o toque: conferir é leitura, publicar
    é só pelo botão nos Ajustes, atrás do Access e do e-mail permitido. */
-const VERSAO_ATUAL = '2.0.11';
+const VERSAO_ATUAL = '2.0.12';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],
@@ -653,6 +653,48 @@ async function compAssinar(segredo, texto) {
   const sig = await crypto.subtle.sign('HMAC', chave, new TextEncoder().encode(texto));
   return [...new Uint8Array(sig)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
+// Fala com o webhook do outro app. Só conta como certo quando o servidor
+// dele responde em JSON com ok verdadeiro. Sem isso, a tela de login do
+// Cloudflare Access do outro lado (redirecionamento ou HTML) passava como
+// sucesso e um lado ficava pareado sozinho.
+async function compPostar(base, segredo, payload) {
+  const alvo = String(base || '').replace(/\/$/, '');
+  let host = '';
+  try { host = new URL(alvo).host; } catch {}
+  const corpo = typeof payload === 'string' ? payload : JSON.stringify(payload);
+  let res;
+  try {
+    res = await fetch(alvo + '/api/muse/compartilhado/webhook', {
+      method: 'POST', redirect: 'manual',
+      headers: { 'Content-Type': 'application/json',
+        'x-comp-assinatura': await compAssinar(segredo, corpo) },
+      body: corpo });
+  } catch (err) {
+    return { ok: false, host, status: 0, data: {},
+      erro: 'não consegui falar com o app da outra pessoa em ' + host + ' (' +
+        String(err.message || err).slice(0, 80) + ')' };
+  }
+  const local = res.headers.get('location') || '';
+  const tipo = res.headers.get('content-type') || '';
+  const texto = await res.text().catch(() => '');
+  let data = null;
+  if (tipo.includes('json')) { try { data = JSON.parse(texto); } catch {} }
+  const acesso = (res.status >= 300 && res.status < 400 && /cloudflareaccess\.com|cdn-cgi\/access/.test(local))
+    || /cloudflareaccess\.com|cdn-cgi\/access/.test(texto.slice(0, 4000));
+  if (acesso || (res.status >= 300 && res.status < 400))
+    return { ok: false, host, status: res.status, data: {}, bloqueadoAccess: true,
+      erro: 'o app da outra pessoa (' + host + ') respondeu com a tela de login do Cloudflare Access, ' +
+        'então o aviso não chegou. Ela precisa liberar o caminho api/muse no Access dela ' +
+        '(aplicação separada com política Bypass). Depois, toque em Conferir pareamento aqui' };
+  if (!data)
+    return { ok: false, host, status: res.status, data: {},
+      erro: 'o app da outra pessoa (' + host + ') não respondeu como o Financeiro (HTTP ' +
+        res.status + '). Confira se o endereço dela é o do app e se ele está atualizado' };
+  if (!res.ok || data.ok !== true)
+    return { ok: false, host, status: res.status, data,
+      erro: data.erro || ('o app da outra pessoa recusou (HTTP ' + res.status + ')') };
+  return { ok: true, host, status: res.status, data };
+}
 function compSaldoParceiro(e, parceiroId, grupoId) {
   let saldo = 0;
   for (const ev of e.eventos) {
@@ -691,15 +733,9 @@ function compResumo(e) {
 async function compEnviar(env, e, item) {
   const parceiro = e.parceiros.find(p => p.id === item.parceiroId && p.ativo);
   if (!parceiro) { item.status = 'falhou'; item.erro = 'parceiro despareado'; return false; }
-  const corpo = JSON.stringify(item.payload);
   try {
-    const res = await fetch(parceiro.url.replace(/\/$/, '') + '/api/muse/compartilhado/webhook', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json',
-        'x-comp-assinatura': await compAssinar(parceiro.segredo, corpo) },
-      body: corpo });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || data.ok === false) throw new Error(data.erro || ('HTTP ' + res.status));
+    const r = await compPostar(parceiro.url, parceiro.segredo, item.payload);
+    if (!r.ok) throw new Error(r.erro);
     item.status = 'enviado'; item.erro = null; item.enviadoEm = new Date().toISOString();
     const ev = e.eventos.find(x => x.id === item.payload.eventoId);
     if (ev) ev.envio = 'enviado';
@@ -871,39 +907,22 @@ async function rotaCompartilhadoDono(request, env, url) {
     if (!dadosCodigo.url || !dadosCodigo.codigo || !dadosCodigo.segredo || !/^https:\/\//.test(dadosCodigo.url))
       return json({ ok: false, erro: 'código incompleto. Peça um código novo.' }, 400);
     if (e.parceiros.some(p => p.id === dadosCodigo.parId && p.ativo)) {
-      const payloadConf = JSON.stringify({ tipo: 'pareamento-conferir',
-        parId: dadosCodigo.parId, nome, url: url.origin });
-      try {
-        const resConf = await fetch(String(dadosCodigo.url).replace(/\/$/, '') +
-          '/api/muse/compartilhado/webhook', { method: 'POST',
-            headers: { 'Content-Type': 'application/json',
-              'x-comp-assinatura': await compAssinar(dadosCodigo.segredo, payloadConf) },
-            body: payloadConf });
-        const dataConf = await resConf.json().catch(() => ({}));
-        if (!resConf.ok || dataConf.ok === false)
-          return json({ ok: false, erro: dataConf.erro ||
-            'o app da outra pessoa não confirmou o pareamento. Peça para ela fechar e abrir o app e tente de novo.' }, 502);
-        return json({ ok: true, jaPareado: true, reparado: Boolean(dataConf.reparado),
-          nome: dadosCodigo.nome });
-      } catch (err) {
-        return json({ ok: false, erro: 'não consegui falar com o app da outra pessoa (' +
-          String(err.message || err) + '). Confira se ela já atualizou o app e tente de novo.' }, 502);
-      }
+      const rConf = await compPostar(dadosCodigo.url, dadosCodigo.segredo,
+        { tipo: 'pareamento-conferir', parId: dadosCodigo.parId, nome, url: url.origin });
+      if (!rConf.ok) return json({ ok: false, erro: rConf.erro }, 502);
+      return json({ ok: true, jaPareado: true, reparado: Boolean(rConf.data.reparado),
+        nome: dadosCodigo.nome });
     }
-    const payload = JSON.stringify({ tipo: 'pareamento-aceito', codigo: dadosCodigo.codigo,
-      nome, url: url.origin });
-    let res, data;
-    try {
-      res = await fetch(String(dadosCodigo.url).replace(/\/$/, '') + '/api/muse/compartilhado/webhook', {
-        method: 'POST', headers: { 'Content-Type': 'application/json',
-          'x-comp-assinatura': await compAssinar(dadosCodigo.segredo, payload) }, body: payload });
-      data = await res.json().catch(() => ({}));
-    } catch (err) {
-      return json({ ok: false, erro: 'não consegui falar com o app da outra pessoa (' +
-        String(err.message || err) + '). Confira se ela já atualizou o app e tente de novo.' }, 502);
+    const rAceito = await compPostar(dadosCodigo.url, dadosCodigo.segredo,
+      { tipo: 'pareamento-aceito', codigo: dadosCodigo.codigo, nome, url: url.origin });
+    if (!rAceito.ok) return json({ ok: false, erro: rAceito.erro }, 502);
+    // Mesmo app pareado de novo com código novo: o registro antigo sai de
+    // cena para não aparecer a mesma pessoa duas vezes.
+    const urlNova = String(dadosCodigo.url).replace(/\/$/, '');
+    for (const antigo of e.parceiros) if (antigo.ativo && antigo.url === urlNova && antigo.id !== dadosCodigo.parId) {
+      antigo.ativo = false; antigo.segredo = '';
+      e.fila = e.fila.filter(f => f.parceiroId !== antigo.id);
     }
-    if (!res.ok || data.ok === false)
-      return json({ ok: false, erro: data.erro || ('o app da outra pessoa recusou o pareamento (HTTP ' + res.status + ')') }, 502);
     e.parceiros.push({ id: dadosCodigo.parId, nome: String(dadosCodigo.nome || 'Parceiro').slice(0, 60),
       url: String(dadosCodigo.url).replace(/\/$/, ''), segredo: dadosCodigo.segredo,
       ativo: true, criadoEm: new Date().toISOString() });
@@ -916,24 +935,12 @@ async function rotaCompartilhadoDono(request, env, url) {
       (!corpo.parceiroId || p.id === corpo.parceiroId));
     const resultados = [];
     for (const parceiro of alvos) {
-      const payload = JSON.stringify({ tipo: 'pareamento-conferir',
-        parId: parceiro.id, nome: meuNomeConf, url: url.origin });
-      try {
-        const res = await fetch(parceiro.url.replace(/\/$/, '') +
-          '/api/muse/compartilhado/webhook', { method: 'POST',
-            headers: { 'Content-Type': 'application/json',
-              'x-comp-assinatura': await compAssinar(parceiro.segredo, payload) },
-            body: payload });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || data.ok === false)
-          resultados.push({ nome: parceiro.nome, ok: false,
-            erro: data.erro || ('HTTP ' + res.status) });
-        else resultados.push({ nome: parceiro.nome, ok: true,
-          reparado: Boolean(data.reparado) });
-      } catch (err) {
-        resultados.push({ nome: parceiro.nome, ok: false,
-          erro: String(err.message || err) });
-      }
+      const r = await compPostar(parceiro.url, parceiro.segredo,
+        { tipo: 'pareamento-conferir', parId: parceiro.id, nome: meuNomeConf, url: url.origin });
+      resultados.push(r.ok
+        ? { nome: parceiro.nome, ok: true, reparado: Boolean(r.data.reparado), endereco: r.host }
+        : { nome: parceiro.nome, ok: false, erro: r.erro, endereco: r.host,
+            bloqueadoAccess: Boolean(r.bloqueadoAccess) });
     }
     return json({ ok: true, resultados, resumo: compResumo(e) });
   }

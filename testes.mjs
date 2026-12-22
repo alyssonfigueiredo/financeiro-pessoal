@@ -142,14 +142,26 @@ const appsAccess = JSON.parse(execFileSync('python3', ['-c',
   "import instalar, json; print(json.dumps(instalar.montar_apps_access(" +
   "'dono@exemplo.com', 'app.pages.dev', True)))"],
   { encoding: 'utf8' }));
-confere('instalador cria duas aplicações do Access', appsAccess.length === 2);
+confere('instalador cria três aplicações do Access com Modo Muse', appsAccess.length === 3);
+const appWebhook = appsAccess.find(a => a.name === 'Financeiro Pessoal Compartilhado');
+confere('bypass do webhook do Compartilhado em aplicação própria, só nesse caminho',
+  appWebhook && appWebhook.policies.every(p => p.decision === 'bypass') &&
+  appWebhook.destinations.length === 1 &&
+  appWebhook.destinations[0].uri === 'app.pages.dev/api/muse/compartilhado/webhook');
+const appsSemMuse = JSON.parse(execFileSync('python3', ['-c',
+  "import instalar, json; print(json.dumps(instalar.montar_apps_access(" +
+  "'dono@exemplo.com', 'app.pages.dev', False)))"], { encoding: 'utf8' }));
+confere('sem Modo Muse o instalador ainda libera o webhook do Compartilhado',
+  appsSemMuse.length === 2 && appsSemMuse[1].name === 'Financeiro Pessoal Compartilhado' &&
+  appsSemMuse.every(a => a.name !== 'Financeiro Pessoal Modo Muse'));
 confere('aplicação do app: só allow do dono, produção e previews, sem bypass',
   appsAccess[0].policies.every(p => p.decision === 'allow') &&
   appsAccess[0].destinations.map(d => d.uri).join(',') === 'app.pages.dev,*.app.pages.dev');
+const appMuse = appsAccess.find(a => a.name === 'Financeiro Pessoal Modo Muse');
 confere('bypass só na aplicação separada, destino só api/muse',
-  appsAccess[1].policies.every(p => p.decision === 'bypass') &&
-  appsAccess[1].destinations.length === 1 &&
-  appsAccess[1].destinations[0].uri === 'app.pages.dev/api/muse');
+  appMuse.policies.every(p => p.decision === 'bypass') &&
+  appMuse.destinations.length === 1 &&
+  appMuse.destinations[0].uri === 'app.pages.dev/api/muse');
 
 confere('layout: hero, curva SVG, carrossel, folha e botão de lançar na barra',
   ['class="hero"','graficoCurvaMes(mesAtual)','contas-carrossel','class="folha"','id="novo-lanc" aria-label="Novo lançamento"']
@@ -212,7 +224,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.11' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.12' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -793,9 +805,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.11 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.11'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.11'"));
+confere('versão 2.0.12 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.12'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.12'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
@@ -896,6 +908,11 @@ const envCarla = { DB: bancoComp(), EMAIL_PERMITIDO: 'carla@exemplo.com',
 const donoCarla = { 'cf-access-authenticated-user-email': 'carla@exemplo.com',
   'content-type': 'application/json' };
 const codigoQuebrado = convite2.link.replace(/(.{30})/g, '$1\n  ');
+// O aviso de pareamento vai de verdade ao app da Ana: só conta como pareado
+// quando o servidor dela responde.
+const fetchAntesCarla = globalThis.fetch;
+globalThis.fetch = async (url, opcoes = {}) => String(url).startsWith('https://ana.exemplo.com/')
+  ? worker.fetch(new Request(String(url), opcoes), envAna) : fetchAntesCarla(url, opcoes);
 r = await worker.fetch(new Request('https://carla.exemplo.com/api/compartilhado/aceitar',
   { method: 'POST', headers: donoCarla,
     body: JSON.stringify({ codigo: codigoQuebrado, nome: 'Carla' }) }), envCarla);
@@ -969,6 +986,78 @@ estadoDavi = await (await worker.fetch(
   new Request('https://davi.exemplo.com/api/compartilhado/estado', { headers: donoDavi }),
   envDavi)).json();
 confere('reparo não duplica parceiro', estadoDavi.parceiros.length === 1);
+
+// v2.0.12: o outro lado atrás da tela de login do Access não conta como
+// pareado. Antes, o redirecionamento ou o HTML do login passavam como
+// sucesso e só um lado ficava com o parceiro.
+const envFabio = { DB: bancoComp(), EMAIL_PERMITIDO: 'fabio@exemplo.com',
+  MUSE_TOKEN: 'chave-teste-123', ASSETS: { fetch: async () => new Response('app') } };
+const envGabi = { DB: bancoComp(), EMAIL_PERMITIDO: 'gabi@exemplo.com',
+  MUSE_TOKEN: 'chave-teste-123', ASSETS: { fetch: async () => new Response('app') } };
+let gabiNoAccess = 'redirect';
+globalThis.fetch = async (url, opcoes = {}) => {
+  const u = String(url);
+  if (u.includes('gabi.exemplo.com') && gabiNoAccess === 'redirect')
+    return new Response('', { status: 302,
+      headers: { location: 'https://gabi.cloudflareaccess.com/cdn-cgi/access/login/gabi.exemplo.com' } });
+  if (u.includes('gabi.exemplo.com') && gabiNoAccess === 'html')
+    return new Response('<html><form action="https://gabi.cloudflareaccess.com/cdn-cgi/access/login">Sign in</form></html>',
+      { status: 200, headers: { 'content-type': 'text/html' } });
+  const destino = u.includes('gabi.exemplo.com') ? envGabi : envFabio;
+  return worker.fetch(new Request(u, opcoes), destino);
+};
+const donoFabio = { 'cf-access-authenticated-user-email': 'fabio@exemplo.com', 'content-type': 'application/json' };
+const donoGabi = { 'cf-access-authenticated-user-email': 'gabi@exemplo.com', 'content-type': 'application/json' };
+r = await worker.fetch(new Request('https://gabi.exemplo.com/api/compartilhado/convite',
+  { method: 'POST', headers: donoGabi, body: JSON.stringify({ nome: 'Gabi' }) }), envGabi);
+const conviteGabi = await r.json();
+r = await worker.fetch(new Request('https://fabio.exemplo.com/api/compartilhado/aceitar',
+  { method: 'POST', headers: donoFabio,
+    body: JSON.stringify({ codigo: conviteGabi.codigo, nome: 'Fabio' }) }), envFabio);
+let corpoAceite = await r.json();
+let estadoFabio = await (await worker.fetch(new Request('https://fabio.exemplo.com/api/compartilhado/estado',
+  { headers: donoFabio }), envFabio)).json();
+confere('outro lado atrás do login do Access: aceite falha e não pareia só um lado',
+  r.status === 502 && /Cloudflare Access/.test(corpoAceite.erro) &&
+  corpoAceite.erro.includes('gabi.exemplo.com') && estadoFabio.parceiros.length === 0);
+gabiNoAccess = 'html';
+r = await worker.fetch(new Request('https://fabio.exemplo.com/api/compartilhado/aceitar',
+  { method: 'POST', headers: donoFabio,
+    body: JSON.stringify({ codigo: conviteGabi.codigo, nome: 'Fabio' }) }), envFabio);
+confere('tela de login em HTML com 200 também não conta como pareado',
+  r.status === 502 && /Cloudflare Access/.test((await r.json()).erro));
+gabiNoAccess = 'livre';
+r = await worker.fetch(new Request('https://fabio.exemplo.com/api/compartilhado/aceitar',
+  { method: 'POST', headers: donoFabio,
+    body: JSON.stringify({ codigo: conviteGabi.codigo, nome: 'Fabio' }) }), envFabio);
+estadoFabio = await (await worker.fetch(new Request('https://fabio.exemplo.com/api/compartilhado/estado',
+  { headers: donoFabio }), envFabio)).json();
+let estadoGabi = await (await worker.fetch(new Request('https://gabi.exemplo.com/api/compartilhado/estado',
+  { headers: donoGabi }), envGabi)).json();
+confere('com o webhook liberado, o mesmo código pareia os dois lados',
+  r.status === 200 && estadoFabio.parceiros.length === 1 && estadoGabi.parceiros.length === 1);
+gabiNoAccess = 'redirect';
+r = await worker.fetch(new Request('https://fabio.exemplo.com/api/compartilhado/conferir',
+  { method: 'POST', headers: donoFabio, body: JSON.stringify({ nome: 'Fabio' }) }), envFabio);
+const conferirBloq = (await r.json()).resultados[0];
+confere('Conferir pareamento acusa o bloqueio do Access com o endereço',
+  conferirBloq.ok === false && conferirBloq.bloqueadoAccess === true &&
+  conferirBloq.endereco === 'gabi.exemplo.com');
+r = await worker.fetch(new Request('https://fabio.exemplo.com/api/compartilhado/dividir',
+  { method: 'POST', headers: donoFabio, body: JSON.stringify({ parceiroId: estadoFabio.parceiros[0].id,
+    descricao: 'Mercado', data: '2026-12-21', total: 50 }) }), envFabio);
+confere('gasto para lado bloqueado fica na fila com erro legível, não como enviado',
+  (await r.json()).resumo.fila.some(f => f.status === 'pendente' && /Cloudflare Access/.test(f.erro)));
+gabiNoAccess = 'livre';
+r = await worker.fetch(new Request('https://fabio.exemplo.com/api/compartilhado/reenviar',
+  { method: 'POST', headers: donoFabio, body: '{}' }), envFabio);
+estadoGabi = await (await worker.fetch(new Request('https://gabi.exemplo.com/api/compartilhado/estado',
+  { headers: donoGabi }), envGabi)).json();
+confere('liberado o webhook, o reenvio entrega o gasto', (await r.json()).resumo.fila.length === 0 &&
+  estadoGabi.eventos.some(ev => ev.descricao === 'Mercado'));
+confere('app mostra o passo pronto do Access e confere o próprio webhook',
+  html.includes('id="comp-passo"') && html.includes('api/muse/compartilhado/webhook') &&
+  html.includes('conferirMeuWebhook()') && html.includes("redirect: 'manual'"));
 
 // v2.0.4: conferência de versão sem API do GitHub (403 não prende) e
 // reparo de classificação sem tocar manual/importado, com extrato de
