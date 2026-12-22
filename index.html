@@ -505,6 +505,11 @@ function classificar(m) {
   const desc = m.desc || '';
   const d = normDesc(desc);
   const pluggyCat = normDesc(m._pluggyCat || '');
+  for (const r of dados?.regrasMuse || []) {
+    if (r.padrao && d.includes(normDesc(r.padrao))) {
+      return { category: r.category, kind: r.kind || (m.amount < 0 ? 'expense' : 'neutral') };
+    }
+  }
   if (/credit card payment|pagamento.*fatura|pgto fat|inclusao de pagamento|pagamento recebido|fatura.*cartao/.test(pluggyCat + ' ' + d)) {
     return { category: 'cartao', kind: 'neutral' };
   }
@@ -562,6 +567,32 @@ async function apiSync(rota, opcoes = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.ok === false) throw new Error(data.erro || ('HTTP ' + res.status));
   return data;
+}
+async function enviarEstado() {
+  if (!dados || !movs().length || !navigator.onLine) return;
+  try {
+    await apiSync('/api/estado', { method: 'POST', body: JSON.stringify({
+      config: dados.config, movimentacoes: dados.movimentacoes }) });
+  } catch {}
+}
+async function baixarRegrasMuse() {
+  if (!dados || !navigator.onLine) return 0;
+  try {
+    const r = await apiSync('/api/regras');
+    const regras = r.regras || [];
+    if (JSON.stringify(regras) === JSON.stringify(dados.regrasMuse || [])) return 0;
+    dados.regrasMuse = regras;
+    let mudou = 0;
+    for (const m of movs()) {
+      if (!m._autoKind) continue;
+      const { category, kind } = classificar(m);
+      if (category !== m.category || kind !== m.kind) {
+        m.category = category; m.kind = kind; mudou++;
+      }
+    }
+    await salvar();
+    return mudou;
+  } catch { return 0; }
 }
 async function mesclarSincronizadas(lista) {
   const chave = m => [m.date, normDesc(m.desc), (+m.amount || 0).toFixed(2), m.account].join('|');
@@ -645,6 +676,8 @@ async function sincronizarAgora(silencioso = false) {
     mescladas += await baixarEMesclar();
     dados.ultimaSync = new Date().toISOString();
     await salvar();
+    await baixarRegrasMuse();
+    enviarEstado();
     avisar(mescladas
       ? mescladas + ' movimentações novas entraram no app.'
       : 'Tudo atualizado, nenhuma movimentação nova.');
@@ -817,8 +850,8 @@ document.querySelectorAll('#nav button').forEach(b =>
 (async function iniciar() {
   await store.open();
   dados = await store.get('dados');
-  if (migrarClassificacao()) await salvar();
   render();
+  baixarRegrasMuse().then(mudou => { if (mudou) render(); enviarEstado(); });
   // Atualização automática ao abrir, no máximo a cada 12 horas.
   if (dados && movs().length && navigator.onLine) {
     const ultima = dados.ultimaSync ? new Date(dados.ultimaSync).getTime() : 0;
