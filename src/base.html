@@ -106,9 +106,9 @@ dialog .sub{color:var(--muted);font-size:13px;margin-bottom:14px;line-height:1.5
 .seta{color:var(--muted);font-weight:700}
 #toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));
   transform:translate(-50%,16px);background:var(--teal);color:#0d1f1a;font-weight:600;
-  font-size:15px;padding:13px 20px;border-radius:99px;box-shadow:0 8px 28px rgba(0,0,0,.45);
+  font-size:14px;line-height:1.35;padding:11px 16px;border-radius:14px;box-shadow:0 8px 28px rgba(0,0,0,.45);
   opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:60;
-  max-width:calc(100vw - 32px);text-align:center}
+  width:max-content;max-width:min(420px,calc(100vw - 32px));text-align:center}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 #toast .girando{display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;
   border:2px solid rgba(13,31,26,.3);border-top-color:#0d1f1a;border-radius:50%;

@@ -106,9 +106,9 @@ dialog .sub{color:var(--muted);font-size:13px;margin-bottom:14px;line-height:1.5
 .seta{color:var(--muted);font-weight:700}
 #toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));
   transform:translate(-50%,16px);background:var(--teal);color:#0d1f1a;font-weight:600;
-  font-size:15px;padding:13px 20px;border-radius:99px;box-shadow:0 8px 28px rgba(0,0,0,.45);
+  font-size:14px;line-height:1.35;padding:11px 16px;border-radius:14px;box-shadow:0 8px 28px rgba(0,0,0,.45);
   opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:60;
-  max-width:calc(100vw - 32px);text-align:center}
+  width:max-content;max-width:min(420px,calc(100vw - 32px));text-align:center}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 #toast .girando{display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;
   border:2px solid rgba(13,31,26,.3);border-top-color:#0d1f1a;border-radius:50%;
@@ -1571,7 +1571,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.14';
+const VERSAO_APP = '2.0.15';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
@@ -3214,14 +3214,15 @@ async function ligarCompartilhado() {
           : 'criei ' + esc(r.accessAuto.criados.join(', '))) + '.</p>' : '') +
     '<h3>2. Pessoas pareadas</h3>' +
     (ativos.length ? ativos.map(p =>
-      '<div class="linha" style="align-items:flex-start"><div style="flex:1"><strong>' + esc(p.nome) + '</strong>' +
+      '<div class="comp-pessoa" style="padding:10px 0;border-bottom:1px solid var(--line)"><div><strong>' + esc(p.nome) + '</strong>' +
       '<div class="small">' + (p.saldo > 0 ? 'deve para você ' + fmt(p.saldo)
         : p.saldo < 0 ? 'você deve ' + fmt(-p.saldo)
         : 'contas zeradas, ninguém deve nada') +
       (p.pendentes ? ' · ' + p.pendentes + ' gasto(s) em aberto' : '') + '</div></div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">' +
       (p.saldo !== 0 ? '<button class="btn sec comp-acerto-texto" data-par="' + esc(p.id) + '" style="width:auto;padding:6px 10px">Texto do acerto</button>' : '') +
       (p.saldo < 0 ? '<button class="btn sec comp-acerto-paguei" data-par="' + esc(p.id) + '" style="width:auto;padding:6px 10px">Já paguei</button>' : '') +
-      '<button class="btn sec comp-desparear" data-par="' + esc(p.id) + '" style="width:auto;padding:6px 10px">Desparear</button></div>'
+      '<button class="btn sec comp-desparear" data-par="' + esc(p.id) + '" style="width:auto;padding:6px 10px">Desparear</button></div></div>'
     ).join('')
       : '<p class="small">Ninguém pareado ainda. Gere um código acima e mande para a pessoa, ' +
         'ou cole o código que ela te mandou. Depois é só tocar num gasto no Extrato.</p>') +
@@ -3273,7 +3274,8 @@ async function ligarCompartilhado() {
   };
   const avisarPareamento = (texto) => {
     msg(texto);
-    mostrarToast(texto);
+    const primeira = String(texto).split(/(?<=[.!?:])\s/)[0].replace(/:$/, '.');
+    mostrarToast(primeira.length > 90 ? primeira.slice(0, 87).replace(/\s+\S*$/, '') + '...' : primeira);
     setTimeout(esconderToast, 9000);
   };
   $('#comp-gerar')?.addEventListener('click', async (ev) => {
@@ -3328,8 +3330,10 @@ async function ligarCompartilhado() {
       alert(sucesso);
       render();
     } catch (e) {
-      const detalhe = String(e.message || e);
-      const proximo = /código|codigo/i.test(detalhe)
+      let detalhe = String(e.message || e).trim();
+      if (!/[.!?]$/.test(detalhe)) detalhe += '.';
+      const proximo = /Cloudflare Access|toque em Conferir/i.test(detalhe) ? ''
+        : /código|codigo/i.test(detalhe)
         ? ' Confira se colou o código inteiro e, se continuar, peça um código novo ' +
           'para a outra pessoa, porque ele vale 24 horas e uma vez só.'
         : /falar com o app|recusou/i.test(detalhe)

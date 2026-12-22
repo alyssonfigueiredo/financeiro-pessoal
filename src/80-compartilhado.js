@@ -98,14 +98,15 @@ async function ligarCompartilhado() {
           : 'criei ' + esc(r.accessAuto.criados.join(', '))) + '.</p>' : '') +
     '<h3>2. Pessoas pareadas</h3>' +
     (ativos.length ? ativos.map(p =>
-      '<div class="linha" style="align-items:flex-start"><div style="flex:1"><strong>' + esc(p.nome) + '</strong>' +
+      '<div class="comp-pessoa" style="padding:10px 0;border-bottom:1px solid var(--line)"><div><strong>' + esc(p.nome) + '</strong>' +
       '<div class="small">' + (p.saldo > 0 ? 'deve para você ' + fmt(p.saldo)
         : p.saldo < 0 ? 'você deve ' + fmt(-p.saldo)
         : 'contas zeradas, ninguém deve nada') +
       (p.pendentes ? ' · ' + p.pendentes + ' gasto(s) em aberto' : '') + '</div></div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">' +
       (p.saldo !== 0 ? '<button class="btn sec comp-acerto-texto" data-par="' + esc(p.id) + '" style="width:auto;padding:6px 10px">Texto do acerto</button>' : '') +
       (p.saldo < 0 ? '<button class="btn sec comp-acerto-paguei" data-par="' + esc(p.id) + '" style="width:auto;padding:6px 10px">Já paguei</button>' : '') +
-      '<button class="btn sec comp-desparear" data-par="' + esc(p.id) + '" style="width:auto;padding:6px 10px">Desparear</button></div>'
+      '<button class="btn sec comp-desparear" data-par="' + esc(p.id) + '" style="width:auto;padding:6px 10px">Desparear</button></div></div>'
     ).join('')
       : '<p class="small">Ninguém pareado ainda. Gere um código acima e mande para a pessoa, ' +
         'ou cole o código que ela te mandou. Depois é só tocar num gasto no Extrato.</p>') +
@@ -157,7 +158,8 @@ async function ligarCompartilhado() {
   };
   const avisarPareamento = (texto) => {
     msg(texto);
-    mostrarToast(texto);
+    const primeira = String(texto).split(/(?<=[.!?:])\s/)[0].replace(/:$/, '.');
+    mostrarToast(primeira.length > 90 ? primeira.slice(0, 87).replace(/\s+\S*$/, '') + '...' : primeira);
     setTimeout(esconderToast, 9000);
   };
   $('#comp-gerar')?.addEventListener('click', async (ev) => {
@@ -212,8 +214,10 @@ async function ligarCompartilhado() {
       alert(sucesso);
       render();
     } catch (e) {
-      const detalhe = String(e.message || e);
-      const proximo = /código|codigo/i.test(detalhe)
+      let detalhe = String(e.message || e).trim();
+      if (!/[.!?]$/.test(detalhe)) detalhe += '.';
+      const proximo = /Cloudflare Access|toque em Conferir/i.test(detalhe) ? ''
+        : /código|codigo/i.test(detalhe)
         ? ' Confira se colou o código inteiro e, se continuar, peça um código novo ' +
           'para a outra pessoa, porque ele vale 24 horas e uma vez só.'
         : /falar com o app|recusou/i.test(detalhe)

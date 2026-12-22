@@ -208,7 +208,7 @@ async function sincronizar(env, dias, origem = 'app') {
    não mexe em variáveis, secrets, bindings nem no banco D1: só troca os
    arquivos do app. Nada atualiza sem o toque: conferir é leitura, publicar
    é só pelo botão nos Ajustes, atrás do Access e do e-mail permitido. */
-const VERSAO_ATUAL = '2.0.14';
+const VERSAO_ATUAL = '2.0.15';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],

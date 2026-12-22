@@ -560,7 +560,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.14';
+const VERSAO_APP = '2.0.15';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
