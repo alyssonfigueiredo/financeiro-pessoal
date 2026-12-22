@@ -254,7 +254,8 @@ function normalizarImportado(json) {
   if (json && Array.isArray(json.movimentacoes) && json.config) {
     return {
       config: json.config,
-      movimentacoes: json.movimentacoes,
+      movimentacoes: json.movimentacoes.map(m => (m.bid || m._doc || m._importado)
+        ? { ...m, _importado: true, _autoKind: false } : m),
       terceiros: json.terceiros || {},
       importadoEm: new Date().toISOString(),
       origem: json.origem?.artefato || 'backup do Financeiro Pessoal'
@@ -654,6 +655,12 @@ function novoLancamento() {
 
 /* ---------- sincronização com os bancos (Pluggy via servidor) ---------- */
 const normDesc = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+const ehImportada = m => !!(m && (m._importado || m.bid || m._doc));
+const ehManualMov = m => !!(m && (m._manual || String(m.id||'').startsWith('manual-')));
+// Só movimentação automática vinda do Pluggy pode ser reclassificada.
+// Importada do histórico e correção manual nunca são tocadas pela migração.
+const ehAutomaticaPluggy = m => !!(m && m._autoKind && !ehImportada(m) && !ehManualMov(m));
+
 function autocat(desc) {
   const d = normDesc(desc);
   const rules = dados?.config?.catRules || {};
@@ -712,7 +719,7 @@ async function reclassificarAutomaticas() {
   // crédito do mesmo valor, em até 2 dias, em contas diferentes, com
   // descrição de transferência/Pix/TED de um dos lados, são neutros.
   const parTransferenciaPropria = new Set();
-  const automaticas = movs().filter(m => m._autoKind && !m._manual);
+  const automaticas = movs().filter(ehAutomaticaPluggy);
   for (const debito of automaticas.filter(m => (+m.amount || 0) < 0)) {
     const credito = automaticas.find(m => (+m.amount || 0) > 0
       && m.account !== debito.account
@@ -723,7 +730,7 @@ async function reclassificarAutomaticas() {
   }
   let mudaram = 0;
   for (const m of movs()) {
-    if (!m._autoKind || m._manual) continue;
+    if (!ehAutomaticaPluggy(m)) continue;
     if (regrasManuais[normDesc(m.desc || '')]) continue;
     const parc = extrairParcela(m);
     if (parc && !m.parc) m.parc = parc;
@@ -740,7 +747,7 @@ async function reclassificarAutomaticas() {
       'saíram das despesas e créditos em conta entraram como receita.');
     setTimeout(esconderToast, 9000);
   }
-  dados.versaoClassificacao = 3;
+  dados.versaoClassificacao = 4;
   return mudaram;
 }
 function composicaoMesDados(ym) {
@@ -791,43 +798,37 @@ function htmlComposicaoMes() {
     '<div class="linha"><span class="rot">' + rotulo + '</span>' +
     (forte ? '<strong class="' + (classe || '') + '">' : '<span class="' + (classe || '') + '">') +
     fmt(valor) + (forte ? '</strong>' : '</span>') + '</div>';
-  let html = '<div class="card"><h2>Como o mês é composto</h2>' +
-    '<p class="small">É a mesma conta do topo, aberta em linhas.</p>' +
-    linha('Receitas suas (' + c.qtdReceitas + ' movimentações)', c.receitas, true, 'pos');
+  let detalhes = '';
   if (c.receitasSaidas > 0.005)
-    html += linha('Entradas de receita', c.receitasEntradas) +
+    detalhes += linha('Entradas de receita', c.receitasEntradas) +
       linha('Menos saídas lançadas como receita', -c.receitasSaidas);
-  html += linha('Saídas lançadas como despesa (' + c.qtdDespesas + ' movimentações)', c.despesasSaidas);
+  detalhes += linha('Saídas lançadas como despesa (' + c.qtdDespesas + ' movimentações)', c.despesasSaidas);
   if (c.creditosDespesa > 0.005)
-    html += linha('Menos estornos e créditos dentro das despesas', -c.creditosDespesa);
-  html += linha('Despesas suas, igual ao topo', c.despesas, true) +
-    linha('Saldo do mês: receitas menos despesas suas', c.saldo, true, c.saldo >= 0 ? 'pos' : '') +
-    linha('Dessas despesas, no cartão', c.comprasCartao) +
+    detalhes += linha('Menos estornos e créditos dentro das despesas', -c.creditosDespesa);
+  detalhes += linha('Dessas despesas, no cartão', c.comprasCartao) +
     linha('Dessas despesas, fora do cartão', c.outrasDespesas);
   if (c.terceirosSaidas > 0.005)
-    html += linha('Gastos de terceiros, fora das suas despesas (' + c.qtdTerceiros + ')',
+    detalhes += linha('Gastos de terceiros, fora das suas despesas (' + c.qtdTerceiros + ')',
       c.terceirosSaidas) +
       '<p class="small">Gasto de terceiro não entra nas suas despesas nem no saldo.</p>';
-  html += '<div class="linha"><span class="rot">Movimentos neutros (' + c.neutros.length +
-      ' movimentações)</span><span>não entram no saldo</span></div>' +
-    linha('Entradas neutras', c.neutrosEntradas) +
+  detalhes += linha('Entradas neutras', c.neutrosEntradas) +
     linha('Saídas neutras', c.neutrosSaidas) +
     linha('Diferença dos neutros', c.neutrosLiquido) +
     '<p class="small">Neutro é dinheiro girando: transferência entre suas contas, ' +
     'aplicação e resgate, pagamento de fatura e parcela antiga. O mesmo dinheiro ' +
     'pode passar várias vezes, por isso não somamos tudo como se fosse gasto do mês.</p>';
   if (c.parcelasAntigasSaidas > 0.005)
-    html += linha('Saídas neutras de parcelas antigas (' + c.qtdParcelasAntigas + ')',
+    detalhes += linha('Saídas neutras de parcelas antigas (' + c.qtdParcelasAntigas + ')',
       c.parcelasAntigasSaidas);
   if (c.faturaTransferSaidas > 0.005)
-    html += linha('Saídas neutras de fatura, transferência e aplicação',
+    detalhes += linha('Saídas neutras de fatura, transferência e aplicação',
       c.faturaTransferSaidas);
-  html += '<p class="small">Parcela antiga não conta de novo: a compra já contou quando foi feita. ' +
+  detalhes += '<p class="small">Parcela antiga não conta de novo: a compra já contou quando foi feita. ' +
     'Compra parcelada nova conta uma vez, no mês da compra.' +
     (aviso ? ' Na última correção automática, ' + aviso.qtd + ' movimentações foram ajustadas.' : '') +
     '</p>';
   if (c.neutros.length)
-    html += '<button class="btn sec" id="neutros-ver">Conferir os ' + c.neutros.length +
+    detalhes += '<button class="btn sec" id="neutros-ver">Conferir os ' + c.neutros.length +
       ' neutros do mês</button><div id="neutros-lista" hidden>' +
       c.neutros.slice(0, 60).map(m => '<div class="mov mov-neutro" data-id="' + esc(m.id) + '">' +
         '<div><div class="desc">' + esc(m.desc || '(sem descrição)') + '</div>' +
@@ -837,7 +838,14 @@ function htmlComposicaoMes() {
         '</div></div><div class="valor">' + fmt(+m.amount || 0) + '</div></div>').join('') +
       '<p class="small">Toque num neutro para corrigir se ele deveria ser despesa ou receita. ' +
       'Correção sua não é desfeita pela reclassificação automática.</p></div>';
-  return html + '</div>';
+  return '<div class="card"><h2>Como o mês é composto</h2>' +
+    linha('Receitas', c.receitas, true, 'pos') +
+    linha('Despesas', c.despesas, true) +
+    linha('Saldo do mês', c.saldo, true, c.saldo >= 0 ? 'pos' : '') +
+    '<div class="linha"><span class="rot">Neutros fora da conta (' + c.neutros.length +
+      ' movimentações)</span><span>não entram no saldo</span></div>' +
+    '<button class="btn sec" id="composicao-detalhes-btn">Ver detalhes</button>' +
+    '<div id="composicao-detalhes" hidden>' + detalhes + '</div></div>';
 }
 function classificar(m) {
   // Regras gerais, válidas para qualquer pessoa:
@@ -856,10 +864,18 @@ function classificar(m) {
   if (/pagamento.*fatura|pgto.*fat|pagto.*cartao|pagamento.*cartao|fatura paga|debito automatico.*fatura|pag.*fatura|inclusao de pagamento|pagamento recebido|fatura.*cartao|credit card payment/.test(pluggyCat + ' ' + d)) {
     return { category: 'cartao', kind: 'neutral' };
   }
-  if (/aplicacao|resgate|investimento|cdb|tesouro|fundo de investimento|poupanca|integralizacao|rende facil|automatic investment|mutual funds/.test(pluggyCat + ' ' + d)) {
+  if (/aplicacao|resgate|investimento|cdb|tesouro|fundo|poupanca|integralizacao|rende facil|debenture|lci|lca|previdencia|automatic investment|mutual funds/.test(pluggyCat + ' ' + d)) {
     return { category: 'investimentos', kind: 'neutral' };
   }
   if (/same person transfer|transferencia entre contas|mesma titularidade|conta corrente.*poupanca|poupanca.*conta corrente|transf.*conta propria|pix.*mesma titularidade/.test(pluggyCat + ' ' + d)) {
+    return { category: 'outros', kind: 'neutral' };
+  }
+  // Pix/TED para a própria pessoa, pelo nome cadastrado, é giro entre
+  // contas próprias: neutro, nunca receita nem despesa gigante.
+  const meuNome = normDesc(dados?.config?.meuNome || dados?.compartilhadoNome || '');
+  const partesNome = meuNome.split(/[^a-z0-9]+/).filter(x => x.length >= 3);
+  if (partesNome.length >= 2 && /\b(pix|ted|doc|transferencia)\b/.test(d) &&
+      partesNome.every(x => d.includes(x))) {
     return { category: 'outros', kind: 'neutral' };
   }
   if (/estorno|devolucao|reembolso/.test(d) && m.amount > 0) {
@@ -910,7 +926,7 @@ function dadosPadrao() {
     },
     movimentacoes: [],
     terceiros: {},
-    versaoClassificacao: 3
+    versaoClassificacao: 4
   };
 }
 async function apiSync(rota, opcoes = {}) {
@@ -942,7 +958,7 @@ async function baixarRegrasMuse() {
     dados.regrasMuse = regras;
     let mudou = 0;
     for (const m of movs()) {
-      if (!m._autoKind) continue;
+      if (!ehAutomaticaPluggy(m)) continue;
       const { category, kind } = classificar(m);
       if (category !== m.category || kind !== m.kind) {
         m.category = category; m.kind = kind; mudou++;
@@ -960,6 +976,21 @@ async function mesclarSincronizadas(lista) {
   for (const bruta of lista) {
     const m = { ...bruta, amount: +bruta.amount || 0 };
     if (ids.has(String(m.id)) || existentes.has(chave(m))) continue;
+    // Não duplicar o histórico importado: o Pluggy traz de novo os últimos
+    // 60 dias com descrição levemente diferente. Dentro do período já
+    // importado, mesmo valor, data próxima e palavra em comum é a mesma
+    // movimentação, e a classificação do histórico é a que vale.
+    const historico = movs().filter(x => ehImportada(x) || ehManualMov(x));
+    const corteHistorico = historico.reduce((s, x) => String(x.date) > s ? String(x.date) : s, '');
+    if (corteHistorico && String(m.date) <= corteHistorico) {
+      const tokens = s => new Set(normDesc(s).split(/[^a-z0-9]+/).filter(x => x.length >= 2 && !['banco','pix','ted','doc','de','da','do','para'].includes(x)));
+      const tm = tokens(m.desc);
+      const duplicada = historico.some(s =>
+        Math.abs((+s.amount || 0) - m.amount) < 0.01 &&
+        Math.abs(new Date(s.date) - new Date(m.date)) <= 3 * 86400000 &&
+        [...tokens(s.desc)].some(x => tm.has(x)));
+      if (duplicada) continue;
+    }
     if (!contas().some(c => c.id === m.account)) {
       dados.config.contas.push({
         id: m.account, name: m.account_name || m.account,
@@ -1112,7 +1143,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.2';
+const VERSAO_APP = '2.0.3';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
@@ -1143,7 +1174,7 @@ async function verificarAtualizacao() {
       if (botao) botao.hidden = true;
     }
   } catch (e) {
-    status.textContent = 'Não consegui conferir a versão nova: ' + e.message;
+    status.textContent = 'Não consegui conferir a versão nova agora. Tento de novo depois, sem você precisar fazer nada.';
   }
 }
 async function atualizarAgoraApp() {
@@ -1173,8 +1204,8 @@ async function atualizarAgoraApp() {
     }
   } catch (e) {
     clearInterval(relogio);
-    if (status) status.textContent = 'Não consegui atualizar: ' + e.message +
-      ' Nada foi apagado; sua cópia continua na versão ' + VERSAO_APP + '.';
+    if (status) status.textContent = 'Não consegui atualizar agora. Nada foi apagado; ' +
+      'sua cópia continua na versão ' + VERSAO_APP + ' e o app tenta de novo depois.';
     if (botao) { botao.disabled = false; botao.textContent = 'Tentar atualizar de novo'; }
   } finally {
     atualizandoApp = false;
@@ -1739,6 +1770,12 @@ async function guardarBackupServidor(forcar) {
 }
 
 function ligarAutomacoes() {
+  $('#composicao-detalhes-btn')?.addEventListener('click', (ev) => {
+    const det = $('#composicao-detalhes');
+    if (!det) return;
+    det.hidden = !det.hidden;
+    ev.currentTarget.textContent = det.hidden ? 'Ver detalhes' : 'Esconder detalhes';
+  });
   $('#neutros-ver')?.addEventListener('click', (ev) => {
     const lista = $('#neutros-lista');
     if (!lista) return;

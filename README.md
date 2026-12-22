@@ -354,3 +354,19 @@ Se um lado mostrar a pessoa pareada e o outro não, abra Ajustes,
 Compartilhado: o estado recarrega do servidor sem cache e o app confere o
 pareamento sozinho, recriando o registro que faltar sem código novo. O botão
 **Conferir pareamento** faz a mesma conferência na hora e mostra o resultado.
+
+### Valores e atualização (correção da v2.0.3)
+
+A reclassificação automática só mexe em movimentação automática vinda do
+banco. Histórico importado e correção manual nunca são reclassificados.
+Transferência entre contas próprias, aplicação, resgate, pagamento de
+fatura e parcela antiga são neutros: giro entre contas não vira receita
+nem despesa gigante. Quem já tinha valores bagunçados pela regra anterior
+tem o reparo automático ao fechar e abrir o app, sem perder correção
+manual. O cartão "Como o mês é composto" mostra só receitas, despesas,
+saldo e neutros fora da conta; o detalhamento fica atrás de Ver detalhes.
+
+A conferência de versão nova lê o arquivo `versao.json` do repositório,
+sem depender da API pública do GitHub, cujo limite sem autenticação
+devolvia erro e prendia a atualização automática. Se a conferência
+falhar, o app tenta de novo depois, em silêncio.

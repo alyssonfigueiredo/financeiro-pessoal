@@ -170,7 +170,7 @@ async function sincronizar(env, dias, origem = 'app') {
    não mexe em variáveis, secrets, bindings nem no banco D1: só troca os
    arquivos do app. Nada atualiza sem o toque: conferir é leitura, publicar
    é só pelo botão nos Ajustes, atrás do Access e do e-mail permitido. */
-const VERSAO_ATUAL = '2.0.2';
+const VERSAO_ATUAL = '2.0.3';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],
@@ -192,18 +192,49 @@ function compararVersoes(a, b) {
 function atualizacaoConfigurada(env) {
   return Boolean(env.CF_API_TOKEN && env.CF_ACCOUNT_ID && env.CF_PAGES_PROJECT);
 }
-async function ultimaRelease() {
-  const res = await fetch('https://api.github.com/repos/' + REPO_OFICIAL + '/releases/latest', {
-    headers: { 'Accept': 'application/vnd.github+json', 'User-Agent': 'financeiro-pessoal' }
-  });
-  const rel = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error('não consegui conferir a versão nova no GitHub (HTTP ' + res.status + ')');
-  const tag = String(rel.tag_name || '');
-  if (!/^v\d+\.\d+(\.\d+)?$/.test(tag)) throw new Error('a última release do GitHub veio com tag inesperada: ' + tag);
-  return { tag, versao: tag.slice(1), url: rel.html_url || ('https://github.com/' + REPO_OFICIAL + '/releases/tag/' + tag) };
+let cacheUltimaRelease = null;
+async function buscarUltimaRelease() {
+  const cabecalhos = { 'User-Agent': 'financeiro-pessoal' };
+  // Caminho principal: arquivo de versão no repositório, via raw. Não usa a
+  // API pública do GitHub, cujo limite sem autenticação devolvia HTTP 403 e
+  // prendia a atualização automática.
+  try {
+    const res = await fetch('https://raw.githubusercontent.com/' + REPO_OFICIAL +
+      '/main/versao.json', { headers: cabecalhos });
+    if (res.ok) {
+      const dados = await res.json().catch(() => ({}));
+      const tag = String(dados.tag || ('v' + (dados.versao || '')));
+      if (/^v\d+\.\d+(\.\d+)?$/.test(tag)) {
+        return { tag, versao: tag.slice(1),
+          url: 'https://github.com/' + REPO_OFICIAL + '/releases/tag/' + tag };
+      }
+    }
+  } catch {}
+  // Reserva: redirecionamento da release latest, também sem API.
+  const res = await fetch('https://github.com/' + REPO_OFICIAL + '/releases/latest',
+    { headers: cabecalhos, redirect: 'manual' });
+  const destino = res.headers.get('location') || res.url || '';
+  const achado = destino.match(/\/releases\/tag\/(v\d+\.\d+(?:\.\d+)?)/);
+  if (!achado) throw new Error('não consegui conferir a versão nova agora. Tento de novo depois.');
+  return { tag: achado[1], versao: achado[1].slice(1),
+    url: 'https://github.com/' + REPO_OFICIAL + '/releases/tag/' + achado[1] };
 }
-async function conferirAtualizacao(env) {
-  const rel = await ultimaRelease();
+async function ultimaRelease(forcar = false) {
+  if (!forcar && cacheUltimaRelease &&
+      Date.now() - cacheUltimaRelease.quando < 10 * 60 * 1000) {
+    return cacheUltimaRelease.rel;
+  }
+  let rel;
+  try { rel = await buscarUltimaRelease(); }
+  catch {
+    await new Promise(r => setTimeout(r, 800));
+    rel = await buscarUltimaRelease();
+  }
+  cacheUltimaRelease = { rel, quando: Date.now() };
+  return rel;
+}
+async function conferirAtualizacao(env, forcar = false) {
+  const rel = await ultimaRelease(forcar);
   return {
     ok: true, versaoAtual: VERSAO_ATUAL, versaoDisponivel: rel.versao, tag: rel.tag,
     temNova: compararVersoes(rel.versao, VERSAO_ATUAL) > 0,
@@ -341,7 +372,7 @@ async function atualizarApp(env, tagAlvo = null) {
       throw new Error('só dá para voltar para uma versão anterior à atual (' + VERSAO_ATUAL + ')');
     }
   } else {
-    rel = await ultimaRelease();
+    rel = await ultimaRelease(true);
     if (compararVersoes(rel.versao, VERSAO_ATUAL) <= 0) {
       return { ok: true, jaAtualizado: true, versaoAtual: VERSAO_ATUAL, versaoDisponivel: rel.versao };
     }
@@ -1007,7 +1038,7 @@ export default {
     }
     try {
       if (url.pathname === '/api/atualizacao' && request.method === 'GET') {
-        return json(await conferirAtualizacao(env));
+        return json(await conferirAtualizacao(env, url.searchParams.get('forcar') === '1'));
       }
       if (url.pathname === '/api/atualizar' && request.method === 'POST') {
         return json(await atualizarApp(env));

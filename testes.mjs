@@ -163,6 +163,8 @@ function cenarioAtualizacao({ tag = 'v2.1.0', cfErro = false } = {}) {
       auth: opcoes.headers?.Authorization || '', corpo: opcoes.body });
     const jsonRes = (obj, status = 200) => new Response(JSON.stringify(obj),
       { status, headers: { 'content-type': 'application/json' } });
+    if (u.includes('raw.githubusercontent.com/alyssonfigueiredo/financeiro-pessoal/main/versao.json'))
+      return jsonRes({ versao: tag.slice(1), tag });
     if (u.includes('api.github.com/repos/alyssonfigueiredo/financeiro-pessoal/releases/latest'))
       return jsonRes({ tag_name: tag, html_url: 'https://github.com/x/releases/tag/' + tag });
     if (u.startsWith('https://raw.githubusercontent.com/alyssonfigueiredo/financeiro-pessoal/' + tag + '/')) {
@@ -194,11 +196,11 @@ const envAtualizacao = { ...env, CF_API_TOKEN: TOKEN_TESTE,
 const cabecalhoDono = { 'cf-access-authenticated-user-email': 'dono@exemplo.com' };
 
 cenarioAtualizacao();
-r = await worker.fetch(req('/api/atualizacao', { headers: cabecalhoDono }), env);
+r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono }), env);
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.2' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.3' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -222,7 +224,7 @@ confere('versão nova: deploy publicado em produção a partir da tag oficial',
   infoAtualizacao.atualizado === true && infoAtualizacao.para === '2.1.0' &&
   infoAtualizacao.ambiente === 'production' &&
   chamadasNova.filter(c => c.url.startsWith('https://raw.githubusercontent.com/'))
-    .every(c => c.url.includes('/alyssonfigueiredo/financeiro-pessoal/v2.1.0/')));
+    .every(c => c.url.endsWith('/main/versao.json') || c.url.includes('/alyssonfigueiredo/financeiro-pessoal/v2.1.0/')));
 confere('deploy leva manifest com hash blake3 certo, _worker.js e _headers',
   /^[0-9a-f]{32}$/.test(manifestDep['/index.html'] || '') &&
   Object.keys(manifestDep).length === 6 &&
@@ -579,7 +581,7 @@ confere('worker guarda paymentType, purchaseDate e billId do Pluggy',
   ['payment_type','purchase_date','bill_id','meta.paymentType','meta.purchaseDate','meta.billId',
    'INSERT OR IGNORE INTO movimentacoes'].every(t => fs.readFileSync('./_worker.js', 'utf8').includes(t)));
 confere('conferência didática da composição do mês na tela',
-  ['Como o mês é composto','Despesas suas, igual ao topo',
+  ['Como o mês é composto','Ver detalhes',
    'Menos estornos e créditos dentro das despesas','Entradas neutras','Saídas neutras',
    'Diferença dos neutros','Gastos de terceiros, fora das suas despesas','reclassificadas']
     .every(t => html.includes(t)));
@@ -779,9 +781,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com parceiro',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.2 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.2'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.2'"));
+confere('versão 2.0.3 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.3'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.3'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
@@ -955,6 +957,80 @@ estadoDavi = await (await worker.fetch(
   new Request('https://davi.exemplo.com/api/compartilhado/estado', { headers: donoDavi }),
   envDavi)).json();
 confere('reparo não duplica parceiro', estadoDavi.parceiros.length === 1);
+
+// v2.0.3: conferência de versão sem API do GitHub (403 não prende) e
+// reparo de classificação sem tocar manual/importado, com extrato de
+// outro banco: giro entre contas não vira receita nem despesa gigante.
+globalThis.fetch = async (url) => {
+  const u = String(url);
+  if (u.includes('api.github.com')) return new Response('limite', { status: 403 });
+  if (u.includes('raw.githubusercontent.com') && u.endsWith('/main/versao.json'))
+    return new Response(JSON.stringify({ versao: '2.1.0', tag: 'v2.1.0' }),
+      { headers: { 'content-type': 'application/json' } });
+  return new Response('rota inesperada: ' + u, { status: 500 });
+};
+r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono }), env);
+infoAtualizacao = await r.json();
+confere('API do GitHub com 403: conferência pelo versao.json encontra versão maior',
+  r.status === 200 && infoAtualizacao.temNova === true &&
+  infoAtualizacao.versaoDisponivel === '2.1.0');
+confere('erro de atualização sem HTTP cru na tela',
+  !html.includes('Não consegui conferir a versão nova: ') &&
+  html.includes('Tento de novo depois, sem você precisar fazer nada'));
+
+const trechoReparo = script.slice(script.indexOf('const normDesc'),
+  script.indexOf('function composicaoMesDados'));
+globalThis.dadosReparoTeste = {
+  config: { contas: [{ id: 'conta_1', name: 'Conta', type: 'Conta corrente' },
+      { id: 'conta_2', name: 'Poupança', type: 'Conta corrente' },
+      { id: 'cartao_9', name: 'Cartão', type: 'Cartão de crédito' }],
+    categorias_e_orcamentos: [], catRules: {}, meuNome: 'Maria Silva' },
+  regrasMuse: [],
+  movimentacoes: [
+    // Como a regra anterior deixou: giro virou receita e despesa gigante.
+    { id: 'pluggy-1', date: '2026-11-05', desc: 'SALARIO EMPRESA X', amount: 8000, account: 'conta_1', category: 'receita', kind: 'income', _autoKind: true },
+    { id: 'pluggy-2', date: '2026-11-06', desc: 'PIX RECEBIDO DE CLIENTE', amount: 500, account: 'conta_1', category: 'receita', kind: 'income', _autoKind: true },
+    { id: 'pluggy-3', date: '2026-11-07', desc: 'PIX ENVIADO PARA MARIA SILVA', amount: -30000, account: 'conta_1', category: 'outros', kind: 'expense', _autoKind: true },
+    { id: 'pluggy-4', date: '2026-11-07', desc: 'PIX RECEBIDO DE MARIA SILVA', amount: 30000, account: 'conta_2', category: 'receita', kind: 'income', _autoKind: true },
+    { id: 'pluggy-5', date: '2026-11-08', desc: 'APLICACAO CDB BANCO Y', amount: -40000, account: 'conta_1', category: 'outros', kind: 'expense', _autoKind: true },
+    { id: 'pluggy-6', date: '2026-11-20', desc: 'RESGATE CDB BANCO Y', amount: 41000, account: 'conta_1', category: 'receita', kind: 'income', _autoKind: true },
+    { id: 'pluggy-7', date: '2026-11-10', desc: 'PAGAMENTO FATURA CARTAO', amount: -6000, account: 'conta_1', category: 'cartao', kind: 'neutral', _autoKind: true },
+    { id: 'pluggy-8', date: '2026-11-11', desc: 'SUPERMERCADO', amount: -2000, account: 'cartao_9', category: 'mercado', kind: 'expense', _autoKind: true },
+    { id: 'pluggy-9', date: '2026-11-11', desc: 'LOJA ANTIGA PARC 05/10', amount: -500, account: 'cartao_9', category: 'outros', kind: 'expense', _autoKind: true },
+    // Correção manual e histórico importado: migração não toca.
+    { id: 'manual-1', date: '2026-11-12', desc: 'PIX RECEBIDO DE MARIA SILVA', amount: 777, account: 'conta_1', category: 'lazer', kind: 'income', _manual: true },
+    { id: 'imp-1', date: '2026-11-12', desc: 'RESGATE ANTIGO DO HISTORICO', amount: 999, account: 'conta_1', category: 'receita', kind: 'income', bid: 'x1', _autoKind: true }
+  ] };
+const totaisTeste = lista => ({
+  receitas: lista.filter(m => m.kind === 'income').reduce((s, m) => s + m.amount, 0),
+  despesas: -lista.filter(m => m.kind === 'expense').reduce((s, m) => s + m.amount, 0) });
+const antesReparo = totaisTeste(globalThis.dadosReparoTeste.movimentacoes);
+eval(`
+  var dados = globalThis.dadosReparoTeste;
+  const movs = () => dados.movimentacoes;
+  const categorias = () => dados.config.categorias_e_orcamentos;
+  const salvar = async () => {};
+  const mostrarToast = () => {};
+  const esconderToast = () => {};
+` + trechoReparo + ';globalThis.reclassificarTeste = reclassificarAutomaticas;');
+await globalThis.reclassificarTeste();
+const depoisReparo = totaisTeste(globalThis.dadosReparoTeste.movimentacoes);
+console.log('extrato simulado antes do reparo:', JSON.stringify(antesReparo),
+  'depois:', JSON.stringify(depoisReparo));
+confere('giro entre contas não vira receita nem despesa gigante no reparo',
+  antesReparo.receitas === 81276 && antesReparo.despesas === 72500 &&
+  depoisReparo.receitas === 10276 && depoisReparo.despesas === 2000);
+confere('reparo não toca correção manual nem histórico importado',
+  globalThis.dadosReparoTeste.movimentacoes.find(m => m.id === 'manual-1').category === 'lazer' &&
+  globalThis.dadosReparoTeste.movimentacoes.find(m => m.id === 'imp-1').kind === 'income');
+confere('composição simplificada: 4 linhas e detalhes fechados por padrão',
+  html.includes("linha('Receitas', c.receitas") &&
+  html.includes("linha('Despesas', c.despesas") &&
+  html.includes("linha('Saldo do mês', c.saldo") &&
+  html.includes('Neutros fora da conta (') &&
+  html.includes('id="composicao-detalhes-btn">Ver detalhes</button>') &&
+  html.includes('id="composicao-detalhes" hidden'));
+
 
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);

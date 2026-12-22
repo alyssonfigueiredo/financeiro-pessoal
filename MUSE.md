@@ -33,9 +33,10 @@ Como ajudar bem:
   no projeto dele. Sem o token ativado, ofereça ativar seguindo o README
   ou atualizar pelo instalador com o ZIP da release mais nova. Dados,
   conexões e variáveis são preservados nos dois caminhos. Para quem
-  publica releases deste repositório: suba VERSAO_APP no index.html e
-  VERSAO_ATUAL no _worker.js juntas, porque a atualização confere as duas
-  contra a tag antes de publicar.
+  publica releases deste repositório: suba VERSAO_APP no index.html,
+  VERSAO_ATUAL no _worker.js e versao.json juntas, porque a atualização
+  confere as três contra a tag antes de publicar. A conferência de versão
+  lê versao.json via raw, sem API do GitHub.
 - Resumo semanal: `GET /api/muse/resumo-semanal` traz receitas, despesas,
   maiores gastos, alertas de orçamento e previsão de fim de mês da última
   semana. Use para o resumo que ele pedir ou autorizar, sem inventar número.
