@@ -4,7 +4,9 @@ const compGrupos = () => dados?.compartilhadoResumo?.grupos || [];
 const centavos = v => Math.round(v * 100) / 100;
 const lerValor = t => {
   const s = String(t || '').trim();
-  return parseFloat(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s) || 0;
+  // "1.500" e "1.500,00" são mil e quinhentos; "12.50" continua doze e cinquenta.
+  const milhar = s.includes(',') || /^\d{1,3}(\.\d{3})+$/.test(s);
+  return parseFloat(milhar ? s.replace(/\./g, '').replace(',', '.') : s) || 0;
 };
 const escolhaNova = () => ({ pessoas: new Set(), grupo: '', modo: 'igual', valor: '' });
 

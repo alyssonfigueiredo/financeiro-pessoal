@@ -213,7 +213,7 @@ function previsaoFatura(contaId) {
     const atual = hoje > fecha(ym) ? somarMes(ym, 1) : ym;
     fimCiclo = fecha(atual);
     inicioCiclo = new Date(Date.parse(fecha(somarMes(atual, -1))) + 86400000).toISOString().slice(0, 10);
-  } else { inicioCiclo = ym + '-01'; fimCiclo = ym + '-31'; }
+  } else { inicioCiclo = ym + '-01'; fimCiclo = ym + '-' + new Date(+ym.slice(0, 4), +ym.slice(5), 0).getDate(); }
   const doCiclo = movs().filter(m => m.account === contaId && m.date >= inicioCiclo && m.date <= hoje
     && (+m.amount || 0) < 0 && m.kind === 'expense');
   const soma = -doCiclo.reduce((s, m) => s + (+m.amount || 0), 0);
@@ -522,7 +522,7 @@ function ligarPlanejamento() {
   });
   document.querySelectorAll('.meta-aportar').forEach(b =>
     b.addEventListener('click', async () => {
-      const valor = parseFloat(String(prompt('Valor do aporte (R$):') || '').replace(',', '.'));
+      const valor = lerValor(prompt('Valor do aporte (R$):'));
       if (!(valor > 0)) return;
       try {
         const pr = aportarMeta(b.dataset.meta, valor);
