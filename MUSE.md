@@ -35,3 +35,8 @@ Como ajudar bem:
   publica releases deste repositório: suba VERSAO_APP no index.html e
   VERSAO_ATUAL no _worker.js juntas, porque a atualização confere as duas
   contra a tag antes de publicar.
+- Resumo semanal: `GET /api/muse/resumo-semanal` traz receitas, despesas,
+  maiores gastos, alertas de orçamento e previsão de fim de mês da última
+  semana. Use para o resumo que ele pedir ou autorizar, sem inventar número.
+- Categorias: ele cria, renomeia e exclui as próprias em Ajustes,
+  Categorias. Ao sugerir regra, use o id da categoria que ele criou.

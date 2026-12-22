@@ -148,14 +148,14 @@ confere('layout fintech: receitas, despesas, categorias e contas seguem clicáve
 
 // Atualização com um toque: GitHub e Cloudflare simulados.
 const TOKEN_TESTE = 'token-cf-secreto-de-teste';
-function cenarioAtualizacao({ tag = 'v1.8.0', cfErro = false } = {}) {
+function cenarioAtualizacao({ tag = 'v1.9.0', cfErro = false } = {}) {
   const chamadas = [];
   const arquivos = {
-    'index.html': "<html><script>const VERSAO_APP = '1.8.0';</script></html>",
+    'index.html': "<html><script>const VERSAO_APP = '1.9.0';</script></html>",
     'manifest.webmanifest': '{}', 'sw.js': '// sw novo',
     'icons/icon-192.png': 'PNG192', 'icons/icon-512.png': 'PNG512',
     'icons/apple-touch-icon.png': 'PNG180',
-    '_worker.js': "const VERSAO_ATUAL = '1.8.0'; export default {};",
+    '_worker.js': "const VERSAO_ATUAL = '1.9.0'; export default {};",
     '_headers': '/*\n  X-Content-Type-Options: nosniff\n' };
   globalThis.fetch = async (url, opcoes = {}) => {
     const u = String(url);
@@ -198,14 +198,14 @@ r = await worker.fetch(req('/api/atualizacao', { headers: cabecalhoDono }), env)
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '1.7.0' && infoAtualizacao.versaoDisponivel === '1.8.0');
+  infoAtualizacao.versaoAtual === '1.8.0' && infoAtualizacao.versaoDisponivel === '1.9.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
 r = await worker.fetch(req('/api/atualizacao'), envAtualizacao);
 confere('atualização sem Access recebe 403', r.status === 403);
 
-const chamadasJa = cenarioAtualizacao({ tag: 'v1.7.0' });
+const chamadasJa = cenarioAtualizacao({ tag: 'v1.8.0' });
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), envAtualizacao);
 infoAtualizacao = await r.json();
 confere('já atualizado: não chama o Cloudflare',
@@ -219,12 +219,12 @@ infoAtualizacao = JSON.parse(textoNova);
 const depChamada = chamadasNova.find(c => c.url.endsWith('/deployments'));
 const manifestDep = depChamada ? JSON.parse(depChamada.corpo.get('manifest')) : {};
 confere('versão nova: deploy publicado em produção a partir da tag oficial',
-  infoAtualizacao.atualizado === true && infoAtualizacao.para === '1.8.0' &&
+  infoAtualizacao.atualizado === true && infoAtualizacao.para === '1.9.0' &&
   infoAtualizacao.ambiente === 'production' &&
   chamadasNova.filter(c => c.url.startsWith('https://raw.githubusercontent.com/'))
-    .every(c => c.url.includes('/alyssonfigueiredo/financeiro-pessoal/v1.8.0/')));
+    .every(c => c.url.includes('/alyssonfigueiredo/financeiro-pessoal/v1.9.0/')));
 confere('deploy leva manifest com hash blake3 certo, _worker.js e _headers',
-  manifestDep['/index.html'] === '8a51fd4834ddf55652a1a8ef1987556b' &&
+  manifestDep['/index.html'] === '84e910a7306be64cce44eee474fb5a19' &&
   Object.keys(manifestDep).length === 6 &&
   depChamada.corpo.get('_worker.js') !== null &&
   depChamada.corpo.get('_headers') !== null &&
@@ -256,6 +256,181 @@ confere('interface de atualização com estados visíveis nos Ajustes',
   ['id="atualizar-app"','Atualizar agora','Conferindo se tem versão nova',
    'Não feche o app','Feche e reabra o app','CF_API_TOKEN']
     .every(trecho => html.includes(trecho)));
+
+// Automações v1.8: webhook, backup, resumo semanal, parser, previsão,
+// duplicatas, retroativo/desfazer, categorias e atualização opt-in.
+tabelas.backups = []; tabelas.syncLog = []; tabelas.itens = [];
+const stmtOriginal = db.prepare;
+db.prepare = (sql) => {
+  const base = stmtOriginal(sql);
+  const runOriginal = base.run.bind(base);
+  base.run = async () => {
+    if (sql.includes('INSERT INTO backups')) {
+      tabelas.backups.push({ id: tabelas.backups.length + 1, json: base.args[0],
+        movimentacoes: base.args[1], created_at: base.args[2] });
+      return { meta: { changes: 1 } };
+    }
+    if (sql.includes('DELETE FROM backups')) return { meta: { changes: 0 } };
+    if (sql.includes('INSERT INTO sync_log')) {
+      tabelas.syncLog.push({ at: base.args[0], novas: base.args[1], detalhe: base.args[2] });
+      return { meta: { changes: 1 } };
+    }
+    return runOriginal();
+  };
+  const firstOriginal = base.first.bind(base);
+  base.first = async () => {
+    if (sql.includes('FROM backups WHERE id')) return tabelas.backups.find(b => b.id === base.args[0]) || null;
+    if (sql.includes("detalhe LIKE 'webhook%'")) {
+      const w = tabelas.syncLog.filter(x => x.detalhe.startsWith('webhook'));
+      return w.length ? { at: w[w.length - 1].at, novas: w[w.length - 1].novas } : null;
+    }
+    return firstOriginal();
+  };
+  const allOriginal = base.all.bind(base);
+  base.all = async () => {
+    if (sql.includes('FROM backups')) return { results: [...tabelas.backups].reverse() };
+    if (sql.includes('FROM itens')) return { results: tabelas.itens };
+    return allOriginal();
+  };
+  return base;
+};
+const cabecalhoDonoAuto = { 'cf-access-authenticated-user-email': 'dono@exemplo.com', 'content-type': 'application/json' };
+r = await worker.fetch(req('/api/backups', { method: 'POST', headers: cabecalhoDonoAuto,
+  body: JSON.stringify({ dados: estado }) }), env);
+confere('backup guardado no servidor', r.status === 200 && tabelas.backups.length === 1);
+r = await worker.fetch(req('/api/backups', { headers: cabecalhoDonoAuto }), env);
+const listaBackups = await r.json();
+confere('backups listados com contagem', listaBackups.backups.length === 1 && listaBackups.backups[0].movimentacoes === 4);
+r = await worker.fetch(req('/api/backups/1', { headers: cabecalhoDonoAuto }), env);
+const backupLido = await r.json();
+confere('backup restaurável traz os dados', backupLido.dados.movimentacoes.length === 4);
+r = await worker.fetch(req('/api/backups', { method: 'POST', body: '{}' }), env);
+confere('backup sem Access recebe 403', r.status === 403);
+r = await worker.fetch(req('/api/muse/resumo-semanal',
+  { headers: { authorization: 'Bearer chave-teste-123' } }), env);
+const semanal = await r.json();
+confere('resumo semanal do Modo Muse responde com previsão',
+  semanal.ok === true && typeof semanal.previsaoFimDoMes.saldoPrevisto === 'number' &&
+  Array.isArray(semanal.maioresGastos) && Array.isArray(semanal.alertas));
+// Webhook: sem secret configurado, sincroniza conexões vinculadas (Pluggy simulado).
+globalThis.fetch = async (url) => {
+  const u = String(url);
+  const jsonRes = (obj) => new Response(JSON.stringify(obj), { headers: { 'content-type': 'application/json' } });
+  if (u.endsWith('/auth')) return jsonRes({ apiKey: 'chave-pluggy' });
+  if (u.includes('/items/')) return jsonRes({ connector: { name: 'Banco Exemplo' } });
+  if (u.includes('/accounts?')) return jsonRes({ results: [{ id: 'acc1', name: 'Conta', type: 'BANK' }] });
+  if (u.includes('/transactions')) return jsonRes({ results: [
+    { id: 'tx-webhook-1', date: new Date().toISOString(), type: 'DEBIT', amount: 42,
+      description: 'COMPRA WEBHOOK', category: 'Shopping' }], next: null });
+  return jsonRes({});
+};
+tabelas.itens = [{ item_id: 'item1', nome: 'Banco Exemplo' }];
+const envWebhook = { ...env, PLUGGY_CLIENT_ID: 'id-teste', PLUGGY_CLIENT_SECRET: 'segredo-teste' };
+r = await worker.fetch(req('/api/webhook/pluggy', { method: 'POST',
+  headers: { 'content-type': 'application/json' }, body: JSON.stringify({ event: 'transactions/created' }) }), envWebhook);
+const webhookResposta = await r.json();
+confere('webhook dispara sincronização das conexões vinculadas',
+  webhookResposta.ok === true && webhookResposta.sincronizado === true &&
+  tabelas.syncLog.some(x => x.detalhe.startsWith('webhook')));
+r = await worker.fetch(req('/api/webhook/pluggy', { method: 'POST',
+  headers: { 'content-type': 'application/json' }, body: '{}' }), envWebhook);
+confere('webhook repetido em menos de 2 minutos é ignorado',
+  (await r.json()).ignorado !== undefined);
+r = await worker.fetch(req('/api/webhook/pluggy', { method: 'POST', body: '{}' }),
+  { ...envWebhook, PLUGGY_WEBHOOK_SECRET: 'segredo-webhook' });
+confere('webhook com secret configurado exige o segredo', r.status === 401);
+
+// Funções do app: parser de boleto, avisos, previsão, retroativo, categorias.
+const trechoAuto = script.slice(script.indexOf('/* ---------- automações'),
+  script.indexOf('function htmlAutomacoesAjustes'));
+const fmtTeste = v => 'R$ ' + v.toFixed(2);
+let dadosAuto = { config: { contas: [{ id: 'c6', name: 'C6', type: 'Conta corrente' }],
+    categorias_e_orcamentos: [
+      { id: 'mercado', name: 'Mercado', color: '#111', budget: 100, kw: ['mercado'] },
+      { id: 'outros', name: 'Outros', color: '#999', budget: 0, kw: [] } ], catRules: {} },
+  movimentacoes: [
+    { id: 'a1', date: '2026-12-20', desc: 'MERCADO X', amount: -90, account: 'c6', category: 'mercado', kind: 'expense' },
+    { id: 'a2', date: '2026-12-21', desc: 'MERCADO X', amount: -90, account: 'c6', category: 'outros', kind: 'expense' },
+    { id: 'a3', date: '2026-12-10', desc: 'STREAMING Y', amount: -30, account: 'c6', category: 'outros', kind: 'expense' },
+    { id: 'a4', date: '2026-11-10', desc: 'STREAMING Y', amount: -20, account: 'c6', category: 'outros', kind: 'expense' },
+    { id: 'a5', date: '2026-10-10', desc: 'STREAMING Y', amount: -20, account: 'c6', category: 'outros', kind: 'expense' } ] };
+globalThis.dados = dadosAuto;
+const contextoAuto = `
+  const dadosRef = () => globalThis.dados;
+  var dados = globalThis.dados;
+  const movs = () => dados.movimentacoes;
+  const contas = () => dados.config.contas;
+  const categorias = () => dados.config.categorias_e_orcamentos;
+  const catPorId = id => categorias().find(c => c.id === id);
+  const nomeCat = id => catPorId(id)?.name || id;
+  const fmt = ${fmtTeste.toString()};
+  const esc = s => String(s ?? '');
+  const normDesc = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').trim();
+  const MESES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+  const rotuloMes = ym => MESES[+ym.slice(5) - 1] + ' de ' + ym.slice(0, 4);
+  let mesAtual = '2026-12';
+  const resumoMes = ym => { const doMes = movs().filter(m => String(m.date).startsWith(ym));
+    const receitas = doMes.filter(m => m.kind === 'income').reduce((s, m) => s + (+m.amount || 0), 0);
+    const despesas = -doMes.filter(m => m.kind === 'expense').reduce((s, m) => s + (+m.amount || 0), 0);
+    return { receitas, despesas, saldo: receitas - despesas, qtd: doMes.length, doMes }; };
+  const salvar = async () => {};
+`;
+eval(contextoAuto + trechoAuto + `
+  ;globalThis.auto = { extrairBoleto, detectarAvisos, previsaoMes, aplicarRetroativo,
+    desfazerRetroativo, criarCategoria, editarCategoria, excluirCategoria, pessoasPix };`);
+const boleto = globalThis.auto.extrairBoleto(
+  'Energia Elétrica Exemplo\nValor do documento: R$ 1.234,56\nVencimento: 10/01/2027\nPague pelo Pix');
+confere('parser de boleto acha valor, vencimento e descrição',
+  boleto.valor === 1234.56 && boleto.vencimento === '2027-01-10' && /Energia/.test(boleto.descricao));
+const avisosAuto = globalThis.auto.detectarAvisos();
+confere('avisos detectam duplicata provável e assinatura que aumentou',
+  avisosAuto.some(a => a.titulo === 'Duplicata provável') &&
+  avisosAuto.some(a => a.titulo === 'Cobrança recorrente aumentou'));
+confere('avisos detectam orçamento acima de 80%',
+  avisosAuto.some(a => /Orçamento/.test(a.titulo)));
+const previsaoAuto = globalThis.auto.previsaoMes('2026-12');
+confere('previsão calcula ritmo e faixa sem inventar receita',
+  previsaoAuto.ritmo > 0 && previsaoAuto.faixaBaixa <= previsaoAuto.previsto &&
+  previsaoAuto.faixaAlta >= previsaoAuto.previsto);
+const mudaramAuto = await globalThis.auto.aplicarRetroativo(dadosAuto.movimentacoes[0], 'mercado', 'expense');
+confere('correção retroativa muda as parecidas', mudaramAuto === 1 &&
+  dadosAuto.movimentacoes[1].category === 'mercado');
+const desfeitasAuto = await globalThis.auto.desfazerRetroativo();
+confere('desfazer volta a classificação anterior', desfeitasAuto === 1 &&
+  dadosAuto.movimentacoes[1].category === 'outros');
+const categoriaNova = globalThis.auto.criarCategoria('Pets', '#ff8800', 300);
+confere('categoria nova criada com cor e orçamento e aparece nos seletores',
+  categoriaNova.id === 'pets' && categoriaNova.budget === 300 &&
+  dadosAuto.config.categorias_e_orcamentos.some(c => c.id === 'pets'));
+dadosAuto.movimentacoes[1].category = 'pets';
+globalThis.auto.editarCategoria('pets', 'Animais', '#00ff88', 450);
+confere('categoria renomeada com nova cor e orçamento',
+  dadosAuto.config.categorias_e_orcamentos.find(c => c.id === 'pets').name === 'Animais' &&
+  dadosAuto.config.categorias_e_orcamentos.find(c => c.id === 'pets').budget === 450);
+const movidasAuto = globalThis.auto.excluirCategoria('pets');
+confere('excluir categoria move movimentações para Outros', movidasAuto === 1 &&
+  dadosAuto.movimentacoes[1].category === 'outros' &&
+  !dadosAuto.config.categorias_e_orcamentos.some(c => c.id === 'pets'));
+confere('interface de categorias e automações nos Ajustes',
+  ['id="cat-criar"','Nova categoria','id="auto-atualizacao"','id="boleto-ler"',
+   'id="backup-agora"','/api/webhook/pluggy','Previsão até o fim do mês','Resumo da semana']
+    .every(trecho => html.includes(trecho)));
+confere('atualização automática é opt-in e tem trava contra loop',
+  html.includes('atualizacaoAutomatica = false') &&
+  html.includes('tentativaAtualizacao === r.versaoDisponivel') &&
+  html.includes('/api/voltar'));
+
+
+confere('tour guiado: passos cobrem bancos, categorias, backup e Modo Muse',
+  ['Conecte seus bancos','Sincronizar','Saldo e gráfico do mês','Receitas e despesas tocáveis',
+   'Corrigir classificação','Suas categorias','Cartões','Backup','Atualização do app','Modo Muse',
+   'Pular tour','Avançar','Voltar','Concluir','Ver tour de novo']
+    .every(trecho => html.includes(trecho)));
+confere('tour guiado: marca de concluído no aparelho e não bloqueia navegação',
+  html.includes("localStorage.setItem(TOUR_MARCA") &&
+  html.includes('tourConcluido = true') &&
+  html.includes('pointer-events:none') &&
+  html.includes('iniciarTour(false)'));
 
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);

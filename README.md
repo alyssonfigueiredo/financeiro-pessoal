@@ -200,3 +200,49 @@ Exemplos do que pedir ao seu Muse depois de ligado: "resume meus gastos do
 mês", "o que caiu em Outros e deveria ter categoria?", "cria uma regra:
 compra nesse cartão é do meu irmão, marca como neutro", "me avisa de manhã
 se alguma categoria estourar o orçamento".
+
+## Automações e categorias (v1.8)
+
+- **Categorias suas**: em Ajustes, Categorias, crie categoria com nome, cor
+  e orçamento mensal, renomeie, mude cor/orçamento ou exclua. Excluir move
+  as movimentações para Outros, com confirmação. Categoria nova aparece na
+  hora nos seletores, filtros, tela inicial e regras.
+- **Avisos na tela inicial**: duplicata provável, cobrança repetida,
+  assinatura que aumentou, orçamento perto ou acima do limite, conta a
+  pagar vencendo e fatura fechando/vencendo quando o cartão tem dia de
+  fechamento/vencimento informado. Cada aviso pode ser ignorado. São avisos
+  dentro do app; não há notificação push, porque isso exigiria um serviço
+  externo novo.
+- **Previsão até o fim do mês**: saldo atual menos o ritmo de gasto, as
+  recorrentes detectadas ainda não vistas e as contas a pagar, com faixa.
+  Não inventa receita.
+- **Resumo da semana** na tela inicial e, no Modo Muse, em
+  `GET /api/muse/resumo-semanal`, com maiores gastos, alertas e previsão.
+- **Classificação que aprende**: ao corrigir uma movimentação, o app oferece
+  aplicar às parecidas, mostra quantas mudaram e permite desfazer nos
+  Ajustes. Pessoas recorrentes no Pix aparecem como sugestão, nunca como
+  reclassificação silenciosa.
+- **Conta a pagar pelo boleto**: cole o texto do e-mail ou boleto nos
+  Ajustes; o app tenta achar valor, vencimento e descrição e você confirma.
+  Foto de comprovante pode ficar anexada ao lançamento manual; o app não lê
+  a foto (sem OCR), os campos continuam manuais.
+- **Backup automático semanal**: ao sincronizar, uma vez por semana, o app
+  guarda uma cópia datada no seu D1 e mantém as últimas 8. Listar e
+  restaurar fica nos Ajustes, com confirmação antes de substituir os dados
+  do aparelho.
+- **Atualização automática opcional**: interruptor nos Ajustes, desligado
+  por padrão. Ligado e com o token de atualização ativado, o app confere ao
+  abrir e publica a versão nova avisando na tela, sem tentar a mesma versão
+  em loop se falhar. A versão anterior fica registrada e dá para voltar com
+  um toque nos Ajustes.
+- **Webhook do Pluggy (opcional)**: cadastre no Pluggy a URL mostrada nos
+  Ajustes, `https://SEU-APP.pages.dev/api/webhook/pluggy`. Ao receber o
+  evento, o servidor sincroniza as conexões já vinculadas, com trava de
+  2 minutos entre disparos. Limite honesto: o corpo do evento não é usado
+  nem confiado; ele só dispara a sincronização. Para exigir segredo, guarde
+  `PLUGGY_WEBHOOK_SECRET` como secret no Pages e envie o mesmo valor no
+  cabeçalho `x-webhook-secret` ou em `?segredo=` na URL cadastrada. Sem
+  webhook cadastrado, nada muda: sincroniza ao abrir e pelo botão.
+- **Tour guiado**: no primeiro acesso, um tour curto destaca os elementos
+  reais da tela, com avançar, voltar e pular. Depois de concluído ou pulado
+  ele não aparece de novo; dá para rever em Ajustes, Ver tour de novo.

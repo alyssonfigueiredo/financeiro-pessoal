@@ -27,7 +27,10 @@ async function garantirTabelas(db) {
       id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT, updated_at TEXT)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS regras_muse (
       id INTEGER PRIMARY KEY AUTOINCREMENT, padrao TEXT, category TEXT,
-      kind TEXT, created_at TEXT)`)
+      kind TEXT, created_at TEXT)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS backups (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT, movimentacoes INTEGER,
+      created_at TEXT)`)
   ]);
 }
 
@@ -71,7 +74,7 @@ function dataSP(iso) {
   } catch { return String(iso).slice(0, 10); }
 }
 
-async function sincronizar(env, dias) {
+async function sincronizar(env, dias, origem = 'app') {
   const db = env.DB;
   await garantirTabelas(db);
   const apiKey = await pluggyAuth(env);
@@ -131,7 +134,7 @@ async function sincronizar(env, dias) {
     }
   }));
   await db.prepare('INSERT INTO sync_log (at, novas, detalhe) VALUES (?, ?, ?)')
-    .bind(new Date().toISOString(), novas, contasVistas.join(',')).run();
+    .bind(new Date().toISOString(), novas, origem + ': ' + contasVistas.join(',')).run();
   return { novas, lidas, contas: [...new Set(contasVistas)], desde, ate: hoje };
 }
 
@@ -145,7 +148,7 @@ async function sincronizar(env, dias) {
    não mexe em variáveis, secrets, bindings nem no banco D1: só troca os
    arquivos do app. Nada atualiza sem o toque: conferir é leitura, publicar
    é só pelo botão nos Ajustes, atrás do Access e do e-mail permitido. */
-const VERSAO_ATUAL = '1.7.0';
+const VERSAO_ATUAL = '1.8.0';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],
@@ -304,13 +307,22 @@ async function baixarArquivoDaTag(tag, caminho) {
   return new Uint8Array(await res.arrayBuffer());
 }
 
-async function atualizarApp(env) {
+async function atualizarApp(env, tagAlvo = null) {
   if (!atualizacaoConfigurada(env)) {
     throw new Error('atualização com um toque ainda não ativada nesta cópia: falta o token do Cloudflare guardado como secret CF_API_TOKEN, com CF_ACCOUNT_ID e CF_PAGES_PROJECT. Veja a instrução nos Ajustes.');
   }
-  const rel = await ultimaRelease();
-  if (compararVersoes(rel.versao, VERSAO_ATUAL) <= 0) {
-    return { ok: true, jaAtualizado: true, versaoAtual: VERSAO_ATUAL, versaoDisponivel: rel.versao };
+  let rel;
+  if (tagAlvo) {
+    if (!/^v\d+\.\d+(\.\d+)?$/.test(tagAlvo)) throw new Error('versão de retorno inválida');
+    rel = { tag: tagAlvo, versao: tagAlvo.slice(1) };
+    if (compararVersoes(rel.versao, VERSAO_ATUAL) >= 0) {
+      throw new Error('só dá para voltar para uma versão anterior à atual (' + VERSAO_ATUAL + ')');
+    }
+  } else {
+    rel = await ultimaRelease();
+    if (compararVersoes(rel.versao, VERSAO_ATUAL) <= 0) {
+      return { ok: true, jaAtualizado: true, versaoAtual: VERSAO_ATUAL, versaoDisponivel: rel.versao };
+    }
   }
   // Baixa só da tag oficial e confere que os arquivos são mesmo dessa versão.
   const assets = [], manifest = {};
@@ -415,6 +427,36 @@ async function rotaMuse(request, env, url) {
         .slice(0, 500);
       return json({ ok: true, movimentacoes: lista });
     }
+    if (url.pathname === '/api/muse/resumo-semanal' && request.method === 'GET') {
+      const ate = new Date().toISOString().slice(0, 10);
+      const desde = new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10);
+      const semana = movs.filter(m => m.date >= desde && m.date <= ate);
+      const receitas = semana.filter(m => m.kind === 'income').reduce((x, m) => x + (+m.amount || 0), 0);
+      const despesas = -semana.filter(m => m.kind === 'expense').reduce((x, m) => x + (+m.amount || 0), 0);
+      const maioresGastos = semana.filter(m => m.kind === 'expense')
+        .sort((a, b) => (+a.amount || 0) - (+b.amount || 0)).slice(0, 5)
+        .map(m => ({ date: m.date, desc: m.desc, amount: m.amount, category: m.category }));
+      const mes = ate.slice(0, 7);
+      const doMes = movs.filter(m => String(m.date).startsWith(mes));
+      const saldoMes = doMes.reduce((x, m) => x + (m.kind === 'income' || m.kind === 'expense' ? (+m.amount || 0) : 0), 0);
+      const despesasMes = -doMes.filter(m => m.kind === 'expense').reduce((x, m) => x + (+m.amount || 0), 0);
+      const dia = +ate.slice(8, 10);
+      const ultimoDia = new Date(+ate.slice(0, 4), +ate.slice(5, 7), 0).getDate();
+      const ritmo = dia > 0 ? despesasMes / dia : 0;
+      const porCategoria = {};
+      for (const m of doMes) if (m.kind === 'expense') porCategoria[m.category] = (porCategoria[m.category] || 0) - (+m.amount || 0);
+      const alertas = [];
+      for (const c of estado?.config?.categorias_e_orcamentos || []) {
+        if (c.budget && (porCategoria[c.id] || 0) >= c.budget * 0.8) {
+          alertas.push({ tipo: 'orcamento', categoria: c.id, gasto: porCategoria[c.id], orcamento: c.budget });
+        }
+      }
+      return json({ ok: true, desde, ate, receitas, despesas, saldo: receitas - despesas,
+        movimentacoes: semana.length, maioresGastos, alertas,
+        previsaoFimDoMes: { saldoAtualMes: saldoMes, ritmoDiario: ritmo,
+          saldoPrevisto: saldoMes - ritmo * Math.max(0, ultimoDia - dia) },
+        estadoAtualizadoEm: linha?.updated_at || null });
+    }
     if (url.pathname === '/api/muse/regras' && request.method === 'GET') {
       const { results } = await env.DB.prepare(
         'SELECT id, padrao, category, kind, created_at FROM regras_muse ORDER BY id').all();
@@ -447,6 +489,34 @@ export default {
     if (url.pathname.startsWith('/api/muse/')) {
       return rotaMuse(request, env, url);
     }
+    if (url.pathname === '/api/webhook/pluggy' && request.method === 'POST') {
+      // Webhook do Pluggy: ele não passa pelo Access. Se o dono guardar o
+      // secret PLUGGY_WEBHOOK_SECRET, exigimos o mesmo valor no cabeçalho
+      // x-webhook-secret ou em ?segredo=. Sem secret, aceitamos só o gatilho
+      // de sincronizar as conexões já vinculadas, com trava de 2 minutos,
+      // sem ler nem confiar em campo nenhum do corpo.
+      if (!env.DB) return json({ ok: false, erro: 'banco D1 não vinculado ao projeto' }, 500);
+      if (env.PLUGGY_WEBHOOK_SECRET) {
+        const enviado = request.headers.get('x-webhook-secret') || url.searchParams.get('segredo') || '';
+        if (enviado !== env.PLUGGY_WEBHOOK_SECRET) {
+          return json({ ok: false, erro: 'segredo do webhook inválido' }, 401);
+        }
+      }
+      try {
+        await garantirTabelas(env.DB);
+        const ultimo = await env.DB.prepare(
+          "SELECT at FROM sync_log WHERE detalhe LIKE 'webhook%' ORDER BY id DESC LIMIT 1").first();
+        if (ultimo && Date.now() - new Date(ultimo.at).getTime() < 120000) {
+          return json({ ok: true, ignorado: 'webhook recente, sincronização já disparada' });
+        }
+        const corpo = await request.json().catch(() => ({}));
+        const evento = String(corpo.event || corpo.type || 'evento').slice(0, 60);
+        const r = await sincronizar(env, 60, 'webhook ' + evento);
+        return json({ ok: true, sincronizado: true, novas: r.novas });
+      } catch (e) {
+        return json({ ok: false, erro: String(e.message || e) }, 502);
+      }
+    }
     const email = request.headers.get('cf-access-authenticated-user-email') || '';
     if (!env.EMAIL_PERMITIDO || email.toLowerCase() !== String(env.EMAIL_PERMITIDO).toLowerCase()) {
       return json({ ok: false, erro: 'acesso restrito' }, 403);
@@ -457,6 +527,11 @@ export default {
       }
       if (url.pathname === '/api/atualizar' && request.method === 'POST') {
         return json(await atualizarApp(env));
+      }
+      if (url.pathname === '/api/voltar' && request.method === 'POST') {
+        const corpo = await request.json().catch(() => ({}));
+        const versao = String(corpo.versao || '');
+        return json(await atualizarApp(env, versao.startsWith('v') ? versao : 'v' + versao));
       }
     } catch (e) {
       return json({ ok: false, erro: String(e.message || e) }, 502);
@@ -473,7 +548,9 @@ export default {
           pluggyConfigurado: Boolean(env.PLUGGY_CLIENT_ID && env.PLUGGY_CLIENT_SECRET),
           conexoes: itens?.n || 0,
           movimentacoesSincronizadas: movs?.n || 0,
-          ultimaSync: ultimo || null
+          ultimaSync: ultimo || null,
+          ultimoWebhook: await env.DB.prepare(
+            "SELECT at, novas FROM sync_log WHERE detalhe LIKE 'webhook%' ORDER BY id DESC LIMIT 1").first() || null
         });
       }
       if (url.pathname === '/api/connect-token' && request.method === 'POST') {
@@ -515,6 +592,31 @@ export default {
         await env.DB.prepare('INSERT OR REPLACE INTO estado (id, json, updated_at) VALUES (1, ?, ?)')
           .bind(JSON.stringify(corpo), new Date().toISOString()).run();
         return json({ ok: true });
+      }
+      if (url.pathname === '/api/backups' && request.method === 'POST') {
+        const corpo = await request.json().catch(() => null);
+        if (!corpo?.dados || !Array.isArray(corpo.dados.movimentacoes)) {
+          return json({ ok: false, erro: 'backup inválido' }, 400);
+        }
+        const criadoEm = new Date().toISOString();
+        await env.DB.prepare('INSERT INTO backups (json, movimentacoes, created_at) VALUES (?, ?, ?)')
+          .bind(JSON.stringify(corpo.dados), corpo.dados.movimentacoes.length, criadoEm).run();
+        await env.DB.prepare(
+          'DELETE FROM backups WHERE id NOT IN (SELECT id FROM backups ORDER BY id DESC LIMIT 8)').run();
+        return json({ ok: true, criadoEm, movimentacoes: corpo.dados.movimentacoes.length });
+      }
+      if (url.pathname === '/api/backups' && request.method === 'GET') {
+        const { results } = await env.DB.prepare(
+          'SELECT id, movimentacoes, created_at FROM backups ORDER BY id DESC LIMIT 8').all();
+        return json({ ok: true, backups: (results || []).map(b =>
+          ({ id: b.id, movimentacoes: b.movimentacoes, criadoEm: b.created_at })) });
+      }
+      const backupId = url.pathname.match(/^\/api\/backups\/(\d+)$/);
+      if (backupId && request.method === 'GET') {
+        const linha = await env.DB.prepare('SELECT json, created_at FROM backups WHERE id = ?')
+          .bind(+backupId[1]).first();
+        if (!linha) return json({ ok: false, erro: 'backup não encontrado' }, 404);
+        return json({ ok: true, criadoEm: linha.created_at, dados: JSON.parse(linha.json) });
       }
       if (url.pathname === '/api/regras' && request.method === 'GET') {
         const { results } = await env.DB.prepare(
