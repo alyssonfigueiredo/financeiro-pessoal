@@ -208,7 +208,7 @@ async function sincronizar(env, dias, origem = 'app') {
    não mexe em variáveis, secrets, bindings nem no banco D1: só troca os
    arquivos do app. Nada atualiza sem o toque: conferir é leitura, publicar
    é só pelo botão nos Ajustes, atrás do Access e do e-mail permitido. */
-const VERSAO_ATUAL = '2.0.13';
+const VERSAO_ATUAL = '2.0.14';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],
@@ -408,11 +408,34 @@ function liberacoesAccess(env, dominio) {
     policies: [{ name: l.politica, decision: 'bypass', include: [{ everyone: {} }] }] }));
 }
 const ACCESS_CAMINHOS_PERMITIDOS = /\/api\/muse(\/compartilhado\/webhook)?$/;
+// Separa token inválido de token sem a permissão: 401 e 403 do Cloudflare
+// aparecem nos dois casos. Lê só o estado do próprio token, nada mais.
+async function diagnosticoTokenAccess(env) {
+  const verificar = async caminho => {
+    try {
+      const res = await fetch('https://api.cloudflare.com/client/v4' + caminho,
+        { headers: { 'Authorization': 'Bearer ' + env.CF_API_TOKEN } });
+      const d = await res.json().catch(() => ({}));
+      return res.ok && d.success !== false ? (d.result && d.result.status) || 'active' : null;
+    } catch { return null; }
+  };
+  const status = await verificar('/user/tokens/verify') ||
+    await verificar('/accounts/' + encodeURIComponent(env.CF_ACCOUNT_ID) + '/tokens/verify');
+  if (!status)
+    return 'O Cloudflare não reconhece o token guardado como CF_API_TOKEN neste projeto. ' +
+      'Confira se o token que você editou é o mesmo do secret e, se trocou, publique de novo.';
+  if (status !== 'active') return 'O token guardado está ' + status + ' no Cloudflare.';
+  return 'O token é válido, mas ainda não tem Account, Access: Apps and Policies, Edit ' +
+    'na conta ' + env.CF_ACCOUNT_ID + ' (CF_ACCOUNT_ID). Confira a conta escolhida em ' +
+    'Account Resources ao editar o token. Tento de novo na próxima vez que o app abrir.';
+}
 async function garantirLiberacoesAccess(env, dominio, forcar) {
   if (!env.DB || !atualizacaoConfigurada(env)) return null;
   const e = await compEstado(env.DB);
   const ultimo = e.accessAuto || null;
-  if (!forcar && ultimo && ultimo.em &&
+  // Depois de erro (ex.: permissão somada ao token agora há pouco), tenta
+  // de novo já na próxima abertura, sem esperar as 6 horas.
+  if (!forcar && ultimo && ultimo.em && !ultimo.erro &&
       Date.now() - new Date(ultimo.em).getTime() < 6 * 3600000) return ultimo;
   const registro = { em: new Date().toISOString(), criados: [], jaExistiam: [], erro: null };
   try {
@@ -428,7 +451,7 @@ async function garantirLiberacoesAccess(env, dominio, forcar) {
     }
   } catch (err) {
     registro.erro = String(err.message || err).replace(/\. Confira o token e as variáveis CF_ACCOUNT_ID e CF_PAGES_PROJECT\.$/, '')
-      .slice(0, 200) + '. O token da atualização precisa também da permissão Account, Access: Apps and Policies, Edit.';
+      .slice(0, 200) + '. ' + await diagnosticoTokenAccess(env);
   }
   const atual = await compEstado(env.DB);
   atual.accessAuto = registro;

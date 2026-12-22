@@ -298,6 +298,15 @@ async function ligarCompartilhado() {
       try { lib = await apiSync('/api/compartilhado/liberar-access', { method: 'POST', body: '{}' }); }
       catch {}
       const reg = lib && lib.access;
+      if (reg) {
+        const linha = $('#comp-access-auto') || document.createElement('p');
+        linha.id = 'comp-access-auto'; linha.className = 'small';
+        linha.textContent = 'Liberação automática no Access, ' +
+          new Date(reg.em).toLocaleString('pt-BR') + ': ' +
+          (reg.erro ? 'não deu (' + reg.erro + ')' : reg.criados.length
+            ? 'criei ' + reg.criados.join(', ') : 'já estava liberado') + '.';
+        if (!linha.isConnected) $('#comp-passo')?.after(linha);
+      }
       if (reg && !reg.erro && (reg.criados.length || reg.jaExistiam.length)) {
         msg('Liberei sozinho o webhook do Compartilhado no Cloudflare Access. ' +
           'O resto do app continua fechado. Conferindo de novo em alguns segundos.');

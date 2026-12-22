@@ -224,7 +224,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.13' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.14' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -805,9 +805,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.13 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.13'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.13'"));
+confere('versão 2.0.14 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.14'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.14'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
@@ -1063,13 +1063,16 @@ const envAccessAuto = { DB: bancoComp(), EMAIL_PERMITIDO: 'hana@exemplo.com', MU
 const donoHana = { 'cf-access-authenticated-user-email': 'hana@exemplo.com', 'content-type': 'application/json' };
 const chamadasCf = [];
 let appsCf = [{ id: 'app-principal', name: 'Financeiro Pessoal', domain: 'hana.exemplo.com' }];
-let cfNega = false;
+let cfNega = false, cfTokenInvalido = false;
 globalThis.fetch = async (url, opcoes = {}) => {
   const u = String(url);
   if (!u.startsWith('https://api.cloudflare.com/')) throw new Error('rede inesperada ' + u);
   chamadasCf.push({ metodo: opcoes.method || 'GET', u, corpo: opcoes.body });
   const resp = (obj, st = 200) => new Response(JSON.stringify(obj), { status: st, headers: { 'content-type': 'application/json' } });
-  if (cfNega) return resp({ success: false, errors: [{ message: 'Authentication error' }] }, 403);
+  if (u.endsWith('/tokens/verify')) return cfTokenInvalido
+    ? resp({ success: false, errors: [{ code: 1000, message: 'Invalid API Token' }] }, 401)
+    : resp({ success: true, result: { status: 'active' } });
+  if (cfNega) return resp({ success: false, errors: [{ code: 10000, message: 'Authentication error' }] }, 401);
   if ((opcoes.method || 'GET') === 'GET') return resp({ success: true, result: appsCf });
   const novo = JSON.parse(opcoes.body); appsCf.push({ id: 'n' + appsCf.length, ...novo });
   return resp({ success: true, result: { id: 'n' } });
@@ -1094,12 +1097,24 @@ cfNega = true;
 r = await worker.fetch(new Request('https://hana.exemplo.com/api/compartilhado/liberar-access',
   { method: 'POST', headers: donoHana, body: '{}' }), envAccessAuto);
 regAccess = (await r.json()).access;
-confere('token sem permissão de Access: erro legível, sem vazar o token',
-  /Access: Apps and Policies/.test(regAccess.erro) && !JSON.stringify(regAccess).includes(envAccessAuto.CF_API_TOKEN));
+confere('401 com token válido: diz que falta a permissão, sem vazar o token',
+  /válido, mas ainda não tem Account, Access: Apps and Policies/.test(regAccess.erro) &&
+  !JSON.stringify(regAccess).includes(envAccessAuto.CF_API_TOKEN));
+cfTokenInvalido = true;
+r = await worker.fetch(new Request('https://hana.exemplo.com/api/compartilhado/liberar-access',
+  { method: 'POST', headers: donoHana, body: '{}' }), envAccessAuto);
+confere('401 com token não reconhecido: diz que o secret não é o token editado',
+  /não reconhece o token guardado/.test((await r.json()).access.erro));
+cfTokenInvalido = false; cfNega = false;
+chamadasCf.length = 0;
+r = await worker.fetch(new Request('https://hana.exemplo.com/api/atualizacao', { headers: donoHana }), envAccessAuto).catch(() => null);
+confere('depois de erro, a próxima conferência tenta de novo sem esperar 6 horas',
+  chamadasCf.some(c => c.u.endsWith('/access/apps')));
+cfNega = true;
 let estadoHana = await (await worker.fetch(new Request('https://hana.exemplo.com/api/compartilhado/estado',
   { headers: donoHana }), envAccessAuto)).json();
 confere('o que a liberação automática fez fica registrado nos Ajustes',
-  estadoHana.accessAuto && estadoHana.accessAuto.erro && html.includes('comp-access-auto') &&
+  estadoHana.accessAuto && estadoHana.accessAuto.em && html.includes('comp-access-auto') &&
   !JSON.stringify(estadoHana).includes(envAccessAuto.CF_API_TOKEN));
 const envAccessSemToken = { ...envAccessAuto, DB: bancoComp(), CF_API_TOKEN: '' };
 chamadasCf.length = 0;
