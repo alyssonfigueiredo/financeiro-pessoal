@@ -1571,7 +1571,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.15';
+const VERSAO_APP = '2.0.16';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
@@ -3219,14 +3219,14 @@ async function ligarCompartilhado() {
         : p.saldo < 0 ? 'você deve ' + fmt(-p.saldo)
         : 'contas zeradas, ninguém deve nada') +
       (p.pendentes ? ' · ' + p.pendentes + ' gasto(s) em aberto' : '') + '</div></div>' +
-      '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">' +
-      (p.saldo !== 0 ? '<button class="btn sec comp-acerto-texto" data-par="' + esc(p.id) + '" style="width:auto;padding:6px 10px">Texto do acerto</button>' : '') +
-      (p.saldo < 0 ? '<button class="btn sec comp-acerto-paguei" data-par="' + esc(p.id) + '" style="width:auto;padding:6px 10px">Já paguei</button>' : '') +
-      '<button class="btn sec comp-desparear" data-par="' + esc(p.id) + '" style="width:auto;padding:6px 10px">Desparear</button></div></div>'
+      '<div class="chips" style="margin:8px 0 0">' +
+      (p.saldo !== 0 ? '<button type="button" class="chip comp-acerto-texto" data-par="' + esc(p.id) + '">Texto do acerto</button>' : '') +
+      (p.saldo < 0 ? '<button type="button" class="chip comp-acerto-paguei" data-par="' + esc(p.id) + '">Já paguei</button>' : '') +
+      '<button type="button" class="chip comp-desparear" data-par="' + esc(p.id) + '">Desparear</button></div></div>'
     ).join('')
       : '<p class="small">Ninguém pareado ainda. Gere um código acima e mande para a pessoa, ' +
         'ou cole o código que ela te mandou. Depois é só tocar num gasto no Extrato.</p>') +
-    (ativos.length ? '<button class="btn sec" id="comp-conferir">Conferir pareamento</button>' +
+    (ativos.length ? '<button class="btn sec" id="comp-conferir" style="margin-top:12px">Conferir pareamento</button>' +
       '<p class="small">Se você aparece no app da outra pessoa mas ela não aparece aqui, ' +
       'ou o contrário, toque para conferir: o app repara o registro que faltar, ' +
       'sem código novo.</p>' : '') +
@@ -3238,10 +3238,10 @@ async function ligarCompartilhado() {
     'entra igual para todos e o app mostra total, gasto por dia e saldo do grupo.</p>' +
     '<label>Nome do grupo</label><input id="comp-grupo-nome" placeholder="Ex.: Viagem com a galera">' +
     '<label>Teto total (R$, 0 = sem teto)</label><input id="comp-grupo-teto" type="number" inputmode="decimal" step="0.01" min="0" value="0">' +
-    ativos.map(p => '<label style="display:flex;gap:10px;align-items:center">' +
-      '<input type="checkbox" class="comp-grupo-membro" value="' + esc(p.id) + '" style="width:auto"> ' +
+    ativos.map(p => '<label style="display:flex;gap:10px;align-items:center;color:var(--text);font-size:15px;margin:10px 0">' +
+      '<input type="checkbox" class="comp-grupo-membro" value="' + esc(p.id) + '" style="width:20px;height:20px;margin:0;flex:none"> ' +
       esc(p.nome) + '</label>').join('') +
-    '<button class="btn sec" id="comp-grupo-criar">Criar grupo</button>' +
+    '<button class="btn sec" id="comp-grupo-criar" style="margin-top:8px">Criar grupo</button>' +
     (r.grupos.length ? r.grupos.map(g =>
       '<div class="linha" style="align-items:flex-start"><div style="flex:1"><strong>' + esc(g.nome) + '</strong>' +
       '<div class="small">Gasto do grupo ' + fmt(g.totalGasto) +
