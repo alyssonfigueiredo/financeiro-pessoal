@@ -367,6 +367,11 @@ Compartilhado: o estado recarrega do servidor sem cache e o app confere o
 pareamento sozinho, recriando o registro que faltar sem código novo. O botão
 **Conferir pareamento** faz a mesma conferência na hora e mostra o resultado.
 
+### Tour guiado (v2.0.8)
+
+Botões do tour com o mesmo tamanho e destaque sempre sobre o item mostrado,
+mesmo em seção recolhida ou no fim da página.
+
 ### Ajustes de layout (v2.0.7)
 
 Botão de lançar centralizado mesmo com aba a mais, folha de lançamento
