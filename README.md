@@ -81,10 +81,10 @@ previews), crie uma política **Allow** incluindo só o seu e-mail e ative o
 login por código enviado ao e-mail (One-time PIN). Sessão de 30 dias é um
 bom valor.
 
-**Recomendado:** no projeto Pages, crie as variáveis `ACCESS_DOMINIO`
-(seu-nome.cloudflareaccess.com) e `ACCESS_AUD` (o *Application Audience* que
-aparece na aplicação do Access). Com elas o servidor só aceita quem passou de
-verdade pelo Access. O instalador automático já faz isso.
+O servidor confere sozinho o token assinado pelo Access: no primeiro acesso
+guarda a sua equipe e passa a exigi-lo. Se um dia trocar o nome da equipe no
+Cloudflare, crie as variáveis `ACCESS_DOMINIO` (novo-nome.cloudflareaccess.com)
+e `ACCESS_AUD` (o *Application Audience* da aplicação).
 
 ### 3. Crie o banco de dados da sincronização
 
@@ -262,7 +262,7 @@ nos dois ao mesmo tempo, vale a alteração sincronizada por último.
 
 ## Planejamento (v1.9)
 
-Em **Ajustes, Planejamento**, e com cartões na tela inicial:
+Em **Planejar**, e com cartões na tela inicial:
 
 - **Metas**: nome, valor alvo, prazo e já guardado; o app calcula o aporte
   mensal, mostra progresso e previsão de conclusão. Aporte manual nos
@@ -302,10 +302,10 @@ Em **Ajustes, Planejamento**, e com cartões na tela inicial:
 Divida gastos com outra pessoa que também usa o Financeiro, tipo Splitwise,
 sem servidor central: os dois apps conversam direto um com o outro.
 
-1. Em **Ajustes, Compartilhado**, escreva seu nome e toque em **Gerar
+1. Em **Planejar, Compartilhado**, escreva seu nome e toque em **Gerar
    código para mandar**. Mande o código para a outra pessoa. Vale 24 horas
    e uma vez só.
-2. A outra pessoa cola o código no app dela, em Ajustes, Compartilhado, e
+2. A outra pessoa cola o código no app dela, em Planejar, Compartilhado, e
    toca em **Parear com esse código**. Pronto: os dois ficam ligados.
 3. Toque num gasto em **Movimentações** e use **Dividir com parceiro**.
    Divisão igual é o padrão; dá para ajustar a parte da outra pessoa.

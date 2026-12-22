@@ -1035,10 +1035,11 @@ async function rotaCompartilhadoDono(request, env, url) {
 
 /* ---------- prova do Cloudflare Access ----------
    O cabeçalho de e-mail sozinho pode ser forjado se o Access estiver
-   desligado. Com ACCESS_DOMINIO (ex.: nome.cloudflareaccess.com) e
-   ACCESS_AUD (Application Audience da aplicação), o servidor exige o token
-   assinado pelo Access. Sem as variáveis, vale o comportamento antigo, para
-   não trancar para fora quem já instalou. */
+   desligado. No primeiro acesso com token válido do Access e o e-mail do
+   dono, o servidor guarda no D1 a equipe (nome.cloudflareaccess.com) que
+   assinou e passa a exigir o token dela. Nada para configurar. As variáveis
+   ACCESS_DOMINIO e ACCESS_AUD, se existirem, mandam (é a saída para quem
+   trocar de equipe no Cloudflare). */
 let cacheCerts = null;
 async function chavesAccess(dominio, forcar) {
   if (!forcar && cacheCerts?.dominio === dominio && Date.now() - cacheCerts.quando < 3600000) return cacheCerts.keys;
@@ -1047,26 +1048,59 @@ async function chavesAccess(dominio, forcar) {
   cacheCerts = { dominio, keys: dados.keys || [], quando: Date.now() };
   return cacheCerts.keys;
 }
-async function emailDoAccess(request, env) {
-  const dominio = String(env.ACCESS_DOMINIO).replace(/^https:\/\//, '').replace(/\/.*$/, '');
+function lerToken(request) {
   const partes = (request.headers.get('cf-access-jwt-assertion') || '').split('.');
-  if (partes.length !== 3) return '';
+  if (partes.length !== 3) return null;
   const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
   try {
     const [cab, corpo] = partes.slice(0, 2).map(p => JSON.parse(new TextDecoder().decode(bytes(p))));
-    const auds = [].concat(corpo.aud || []);
-    const aceitos = String(env.ACCESS_AUD).split(',').map(s => s.trim()).filter(Boolean);
-    if (cab.alg !== 'RS256' || corpo.iss !== 'https://' + dominio ||
-        !(corpo.exp * 1000 > Date.now()) || !auds.some(a => aceitos.includes(a))) return '';
+    return { cab, corpo, assinado: partes[0] + '.' + partes[1], assinatura: bytes(partes[2]) };
+  } catch { return null; }
+}
+async function emailDoAccess(token, dominio, auds) {
+  if (!token) return '';
+  const { cab, corpo } = token;
+  if (cab.alg !== 'RS256' || corpo.iss !== 'https://' + dominio || !(corpo.exp * 1000 > Date.now())) return '';
+  if (auds && ![].concat(corpo.aud || []).some(a => auds.includes(a))) return '';
+  try {
     let jwk = (await chavesAccess(dominio)).find(k => k.kid === cab.kid);
     if (!jwk) jwk = (await chavesAccess(dominio, true)).find(k => k.kid === cab.kid);
     if (!jwk) return '';
     const chave = await crypto.subtle.importKey('jwk', jwk,
       { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
-    const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', chave, bytes(partes[2]),
-      new TextEncoder().encode(partes[0] + '.' + partes[1]));
+    const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', chave, token.assinatura,
+      new TextEncoder().encode(token.assinado));
     return ok ? String(corpo.email || '') : '';
   } catch { return ''; }
+}
+const equipeGuardada = new WeakMap();
+async function conferirAcesso(request, env) {
+  const cabecalho = request.headers.get('cf-access-authenticated-user-email') || '';
+  const token = lerToken(request);
+  if (env.ACCESS_DOMINIO && env.ACCESS_AUD) {
+    const dominio = String(env.ACCESS_DOMINIO).replace(/^https:\/\//, '').replace(/\/.*$/, '');
+    const auds = String(env.ACCESS_AUD).split(',').map(s => s.trim()).filter(Boolean);
+    return { email: await emailDoAccess(token, dominio, auds), protegido: true };
+  }
+  if (!env.DB) return { email: cabecalho, protegido: false };
+  let dominio = equipeGuardada.get(env.DB);
+  if (!dominio) {
+    // Erro de leitura que não seja tabela ausente não pode abrir a porta.
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS protecao (id INTEGER PRIMARY KEY, dominio TEXT)').run();
+    dominio = (await env.DB.prepare('SELECT dominio FROM protecao WHERE id = 1').first())?.dominio;
+    if (dominio) equipeGuardada.set(env.DB, dominio);
+  }
+  if (dominio) return { email: await emailDoAccess(token, dominio), protegido: true };
+  const emissor = String(token?.corpo?.iss || '').match(/^https:\/\/([a-z0-9-]+\.cloudflareaccess\.com)$/)?.[1];
+  if (emissor) {
+    const email = await emailDoAccess(token, emissor);
+    if (email && email.toLowerCase() === String(env.EMAIL_PERMITIDO || '').toLowerCase()) {
+      await env.DB.prepare('INSERT OR IGNORE INTO protecao (id, dominio) VALUES (1, ?)').bind(emissor).run();
+      equipeGuardada.set(env.DB, emissor);
+      return { email, protegido: true };
+    }
+  }
+  return { email: cabecalho, protegido: false };
 }
 
 export default {
@@ -1110,9 +1144,7 @@ export default {
         return json({ ok: false, erro: erroLegivel(e) }, 502);
       }
     }
-    const provaAccess = Boolean(env.ACCESS_DOMINIO && env.ACCESS_AUD);
-    const email = provaAccess ? await emailDoAccess(request, env)
-      : request.headers.get('cf-access-authenticated-user-email') || '';
+    const { email, protegido } = await conferirAcesso(request, env);
     if (!env.EMAIL_PERMITIDO || email.toLowerCase() !== String(env.EMAIL_PERMITIDO).toLowerCase()) {
       return json({ ok: false, erro: 'acesso restrito' }, 403);
     }
@@ -1143,7 +1175,7 @@ export default {
         const ultimo = await env.DB.prepare('SELECT at, novas FROM sync_log ORDER BY id DESC LIMIT 1').first();
         return json({
           ok: true,
-          protecaoAccess: provaAccess,
+          protecaoAccess: protegido,
           pluggyConfigurado: Boolean(env.PLUGGY_CLIENT_ID && env.PLUGGY_CLIENT_SECRET),
           conexoes: itens?.n || 0,
           movimentacoesSincronizadas: movs?.n || 0,

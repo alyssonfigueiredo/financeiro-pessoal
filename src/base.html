@@ -63,6 +63,8 @@ label{font-size:13px;color:var(--muted);display:block;margin:6px 0 4px}
 .btn.sec{background:var(--card2);color:var(--text);border:1px solid var(--line)}
 .btn.danger{background:transparent;color:var(--red);border:1px solid rgba(240,138,128,.4)}
 .btn+.btn{margin-top:10px}
+details.bloco{border-top:1px solid var(--line);padding:4px 0}
+details.bloco>summary{font-weight:600;padding:10px 0;cursor:pointer}
 details.mais>summary{list-style:none;text-align:center;margin-bottom:12px;cursor:pointer}
 details.mais>summary::-webkit-details-marker{display:none}
 .fab{position:fixed;right:max(18px,calc(50vw - 242px));bottom:calc(88px + env(safe-area-inset-bottom));
@@ -168,8 +170,9 @@ nav button .ic{font-size:17px}
 <div id="toast" role="status" aria-live="polite"></div>
 <nav id="nav">
   <button data-view="inicio" class="ativo"><span class="ic">⌂</span>Início</button>
-  <button data-view="movs"><span class="ic">≣</span>Movimentações</button>
+  <button data-view="movs"><span class="ic">≣</span>Extrato</button>
   <button data-view="cartoes"><span class="ic">▭</span>Cartões</button>
+  <button data-view="planejar"><span class="ic">◎</span>Planejar</button>
   <button data-view="ajustes"><span class="ic">⚙</span>Ajustes</button>
 </nav>
 <dialog id="dlg"></dialog>

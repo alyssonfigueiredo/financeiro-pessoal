@@ -1109,5 +1109,14 @@ await pc('sincronizarNuvem()'); await cel('sincronizarNuvem()'); await pc('sincr
 confere('correção, meta e exclusão valem nos dois',
   [cel, pc].every(a => a('movs().length') === 1 && a('movs()[0].category') === 'mercado' && a('planejamento().metas.length') === 1));
 
+// Sem configurar nada: o primeiro token válido do dono liga a proteção.
+const envAuto = { DB: d1, EMAIL_PERMITIDO: 'dono@exemplo.com' };
+const pedirAuto = async headers => (await worker.fetch(req('/api/regras', { headers }), envAuto)).status;
+const donoSemToken = { 'cf-access-authenticated-user-email': 'dono@exemplo.com' };
+confere('antes do primeiro token vale o cabeçalho', await pedirAuto(donoSemToken) === 200);
+confere('token válido do dono entra',
+  await pedirAuto({ 'cf-access-jwt-assertion': await token(valido) }) === 200);
+confere('depois disso, cabeçalho forjado não entra mais', await pedirAuto(donoSemToken) === 403);
+
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);

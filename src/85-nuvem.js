@@ -125,6 +125,6 @@ async function sincronizarNuvem() {
 async function nuvemERedesenhar() {
   const n = await sincronizarNuvem();
   // Não redesenha por cima de formulário ou diálogo aberto.
-  if (n && view !== 'ajustes' && !$('#dlg')?.open) render();
+  if (n && view !== 'ajustes' && view !== 'planejar' && !$('#dlg')?.open) render();
 }
 

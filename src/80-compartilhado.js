@@ -15,8 +15,8 @@ function htmlCompartilhadoInicio() {
         : 'você deve ' + fmt(-p.saldo) + ' para ' + esc(p.nome)) +
       (p.pendentes ? ' · ' + p.pendentes + ' gasto(s) em aberto' : '') + '</div></div></div>').join('') +
     (fila ? '<p class="small amb">' + fila + ' aviso(s) aguardando envio para o outro app. ' +
-      'Ele reenvia sozinho; em Ajustes, Compartilhado, dá para tentar agora.</p>' : '') +
-    '<p class="small">Detalhes, histórico e acerto em Ajustes, Compartilhado.</p></div>';
+      'Ele reenvia sozinho; em Planejar, Compartilhado, dá para tentar agora.</p>' : '') +
+    '<p class="small">Detalhes, histórico e acerto em Planejar, Compartilhado.</p></div>';
 }
 function htmlCompartilhadoAjustes() {
   return '<div class="card" id="comp-card"><h2>Compartilhado</h2>' +
@@ -180,7 +180,7 @@ async function ligarCompartilhado() {
       const r2 = await apiSync('/api/compartilhado/convite', { method: 'POST',
         body: JSON.stringify({ nome: meuNome() }) });
       $('#comp-codigo').innerHTML =
-        '<p class="small">Mande este código para a outra pessoa colar em Ajustes, Compartilhado. ' +
+        '<p class="small">Mande este código para a outra pessoa colar em Planejar, Compartilhado. ' +
         'Vale 24 horas e uma vez só.</p>' +
         '<textarea id="comp-codigo-texto" rows="3" readonly>' + esc(r2.codigo) + '</textarea>' +
         '<button class="btn sec" id="comp-copiar">Copiar código</button>';
@@ -329,9 +329,9 @@ async function dividirComParceiro(m) {
   const r = dados.compartilhadoResumo || await atualizarCompartilhado(false);
   const ativos = (r?.parceiros || []).filter(p => p.ativo);
   if (!ativos.length) {
-    alert('Você ainda não pareou com ninguém. Vá em Ajustes, Compartilhado, gere um código ' +
+    alert('Você ainda não pareou com ninguém. Vá em Planejar, Compartilhado, gere um código ' +
       'e mande para a pessoa, ou cole o código que ela te mandou. Depois volte aqui.');
-    view = 'ajustes'; render(); return;
+    view = 'planejar'; render(); return;
   }
   const total = Math.abs(+m.amount || 0);
   const opcoes = ativos.map((p, i) => (i + 1) + '. ' + p.nome)

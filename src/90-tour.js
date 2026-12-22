@@ -44,10 +44,10 @@ function passosTour() {
       { view: 'ajustes', seletor: null, titulo: 'Modo Muse',
         texto: 'Se você usa o Muse, dá para ligar seu assistente ao Financeiro para ler resumos, sugerir categorias e criar regras com sua aprovação. O passo a passo está no README do projeto.' });
   }
-  passos.push({ view: 'ajustes', seletor: '#comp-card', titulo: 'Compartilhado',
+  passos.push({ view: 'planejar', seletor: '#comp-card', titulo: 'Compartilhado',
     texto: 'Divida gastos com outra pessoa que usa o Financeiro: pareie uma vez por código, marque o gasto como dividido e o app dela recebe o aviso sozinho, com saldo de quem deve para quem.' });
-  passos.push({ view: 'ajustes', seletor: '#meta-criar', titulo: 'Planejamento',
-    texto: 'Metas com aporte calculado, simulador de compra parcelada, calendário financeiro, relatório mensal, previsão de fatura, orçamento sugerido, fechamento do mês, exportação, modo viagem e divisão de despesa ficam em Ajustes, Planejamento.' });
+  passos.push({ view: 'planejar', seletor: '#meta-criar', titulo: 'Planejamento',
+    texto: 'Metas com aporte calculado, simulador de compra parcelada, calendário financeiro, relatório mensal, previsão de fatura, orçamento sugerido, fechamento do mês, exportação, modo viagem e divisão de despesa ficam na aba Planejar.' });
   passos.push({ view: 'inicio', seletor: '#novo-lanc', titulo: 'Pronto',
     texto: 'Para gasto em dinheiro ou Pix fora do extrato, use Novo lançamento, com foto do comprovante se quiser. Bom uso.' });
   return passos;
@@ -61,7 +61,7 @@ function mostrarPassoTour() {
   const passos = passosTour();
   const passo = passos[tourPasso];
   if (!passo) { fecharTour(true); return; }
-  if (dados && movs().length || passo.view === 'ajustes') {
+  if (dados && movs().length || passo.view === 'ajustes' || (dados && passo.view === 'planejar')) {
     if (view !== passo.view) { view = passo.view; render(); }
   }
   requestAnimationFrame(() => {

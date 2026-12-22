@@ -3,7 +3,7 @@ function render() {
   document.querySelectorAll('#nav button').forEach(b =>
     b.classList.toggle('ativo', b.dataset.view === view));
   const app = $('#app');
-  if ((!dados || !movs().length) && view !== 'ajustes') {
+  if ((!dados || !movs().length) && view !== 'ajustes' && !(view === 'planejar' && dados)) {
     app.innerHTML = telaVazia();
     ligarImportacao();
     $('#comecar-zero')?.addEventListener('click', async () => {
@@ -21,6 +21,7 @@ function render() {
     view === 'inicio' ? telaInicio() :
     view === 'movs' ? telaMovs() :
     view === 'cartoes' ? telaCartoes() :
+    view === 'planejar' ? barraMes() + htmlPlanejamentoAjustes() + htmlCompartilhadoAjustes() :
     telaAjustes();
   ligarBarraMes();
   ligarAutomacoes();

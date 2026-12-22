@@ -48,7 +48,7 @@ function editarMov(id) {
   };
   $('#e-meta', dlg).onclick = async () => {
     const metas = planejamento().metas;
-    if (!metas.length) { alert('Crie uma meta primeiro em Ajustes, Planejamento.'); return; }
+    if (!metas.length) { alert('Crie uma meta primeiro em Planejar.'); return; }
     const escolha = prompt('Aporte para qual meta?\n' + metas.map((x, i) => (i + 1) + '. ' + x.nome).join('\n'));
     const meta = metas[(+escolha || 1) - 1];
     if (!meta) return;
@@ -63,8 +63,8 @@ function editarMov(id) {
     if (!nomes) return;
     try {
       const divisao = dividirDespesa(m, nomes.split(','));
-      await salvar(); fecharDlg(); view = 'ajustes'; render();
-      alert('Despesa dividida: cota de ' + fmt(divisao.cota) + ' por pessoa. Texto de cobrança pronto em Ajustes, Planejamento.');
+      await salvar(); fecharDlg(); view = 'planejar'; render();
+      alert('Despesa dividida: cota de ' + fmt(divisao.cota) + ' por pessoa. Texto de cobrança pronto em Planejar.');
     } catch (e) { alert(e.message); }
   };
   $('#e-dividir-parceiro', dlg).onclick = () => dividirComParceiro(m);

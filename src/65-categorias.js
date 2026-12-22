@@ -108,11 +108,10 @@ function ligarCategorias() {
 }
 
 function htmlAutomacoesAjustes() {
-  const planejamentoHtml = htmlPlanejamentoAjustes();
   const p = prefsAuto();
   const contas = p.contasPagar.filter(c => !c.paga)
     .sort((a, b) => String(a.vencimento).localeCompare(String(b.vencimento)));
-  return htmlCompartilhadoAjustes() + htmlCategoriasAjustes() + '<div class="card"><h2>Automações</h2>' +
+  return htmlCategoriasAjustes() + '<div class="card"><h2>Automações</h2>' +
     (typeof verificarAtualizacao === 'function'
       ? '<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="auto-atualizacao" style="width:auto" ' +
         (p.atualizacaoAutomatica ? 'checked' : '') + '> Atualizar o app sozinho ao abrir, quando houver versão nova</label>' +
@@ -143,7 +142,7 @@ function htmlAutomacoesAjustes() {
     '<input id="webhook-url" readonly value="' + esc(location.origin + '/api/webhook/pluggy') + '">' +
     '<button class="btn sec" id="webhook-copiar">Copiar URL do webhook</button>' +
     '<p class="small" id="webhook-msg"></p>' +
-    '<button class="btn sec" id="ver-tour">Ver tour de novo</button></div>' + planejamentoHtml;
+    '<button class="btn sec" id="ver-tour">Ver tour de novo</button></div>';
 }
 
 async function listarBackups() {
@@ -199,9 +198,7 @@ function organizarAjustes() {
   if (!app || app.querySelector('.secao-ajustes')) return;
   const definicoes = [
     ['bancos', 'Bancos e sincronização', 'Contas conectadas e atualização pelos bancos', ['Sincronização com os bancos']],
-    ['compartilhado', 'Compartilhado', 'Parear, dividir gastos e acertar com outra pessoa', ['Compartilhado']],
     ['categorias', 'Categorias', 'Criar, renomear, cor e orçamento das categorias', ['Categorias']],
-    ['planejamento', 'Planejamento', 'Metas, calendário, relatório, viagem e divisão', ['Planejamento']],
     ['automacoes', 'Automações e alertas', 'Avisos, contas a pagar, boleto e webhook', ['Automações']],
     ['backup', 'Backup e exportação', 'Seus dados, importar histórico e exportar backup', ['Seus dados']],
     ['atualizacao', 'Atualização do app', 'Versão instalada e atualização automática', ['Atualização do app']],
@@ -274,8 +271,29 @@ function organizarAjustes() {
   });
 }
 
+const secoesPlanejar = new Set(['Metas']);
+// Cada bloco do Planejamento vira uma seção recolhível; lembra o que está aberto.
+function organizarPlanejar() {
+  if (view !== 'planejar') return;
+  const card = $('#meta-criar')?.closest('.card');
+  if (!card || card.querySelector('details')) return;
+  for (const h of [...card.querySelectorAll(':scope > h3')]) {
+    const titulo = h.textContent.trim();
+    const bloco = document.createElement('details');
+    bloco.className = 'bloco';
+    bloco.open = secoesPlanejar.has(titulo);
+    const cabecalho = document.createElement('summary');
+    cabecalho.textContent = titulo;
+    bloco.appendChild(cabecalho);
+    while (h.nextSibling && h.nextSibling.nodeName !== 'H3') bloco.appendChild(h.nextSibling);
+    h.replaceWith(bloco);
+    bloco.addEventListener('toggle', () =>
+      bloco.open ? secoesPlanejar.add(titulo) : secoesPlanejar.delete(titulo));
+  }
+}
 function ligarAutomacoes() {
   organizarAjustes();
+  organizarPlanejar();
   $('#composicao-detalhes-btn')?.addEventListener('click', (ev) => {
     const det = $('#composicao-detalhes');
     if (!det) return;

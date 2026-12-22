@@ -450,9 +450,8 @@ async function mostrarStatusSync() {
   try {
     const s = await apiSync('/api/status');
     if (s.protecaoAccess === false) el.insertAdjacentHTML('afterend',
-      '<p class="small amb">Proteção extra desligada: no Cloudflare Pages, crie as variáveis ' +
-      '<strong>ACCESS_DOMINIO</strong> (seu-nome.cloudflareaccess.com) e <strong>ACCESS_AUD</strong> ' +
-      '(Application Audience da aplicação no Access) e publique de novo. Ou rode o instalador.</p>');
+      '<p class="small amb">Seu app não está recebendo a confirmação do Cloudflare Access. ' +
+      'Confira em Zero Trust, Access, Applications se o endereço do app está protegido.</p>');
     if (!s.pluggyConfigurado) {
       el.textContent = 'Falta configurar as credenciais do Pluggy no Cloudflare (PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET). Sem elas o servidor não fala com os bancos.';
     } else if (!s.conexoes) {
