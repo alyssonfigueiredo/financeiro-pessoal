@@ -290,10 +290,13 @@ async function apiSync(rota, opcoes = {}) {
 async function enviarEstado() {
   if (!dados || !movs().length || !navigator.onLine) return;
   try {
+    // Sem as fotos: o banco do servidor recusa linha acima de 2 MB.
     await apiSync('/api/estado', { method: 'POST', body: JSON.stringify({
-      config: dados.config, movimentacoes: dados.movimentacoes }) });
-    await guardarBackupServidor(false).catch(() => {});
+      config: dados.config,
+      movimentacoes: dados.movimentacoes.map(({ comprovante, ...m }) => m) }) });
   } catch {}
+  // O backup semanal não depende do envio acima ter dado certo.
+  await guardarBackupServidor(false).catch(() => {});
 }
 async function baixarRegrasMuse() {
   if (!dados || !navigator.onLine) return 0;
@@ -499,7 +502,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.8';
+const VERSAO_APP = '2.0.9';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');

@@ -71,7 +71,8 @@ function editarMov(id) {
     const metas = planejamento().metas;
     if (!metas.length) { alert('Crie uma meta primeiro em Planejar.'); return; }
     const escolha = prompt('Aporte para qual meta?\n' + metas.map((x, i) => (i + 1) + '. ' + x.nome).join('\n'));
-    const meta = metas[(+escolha || 1) - 1];
+    if (escolha === null) return;
+    const meta = metas[+(escolha.trim() || 1) - 1];
     if (!meta) return;
     try {
       const pr = aportarMeta(meta.id, Math.abs(+m.amount || 0), m.desc);
