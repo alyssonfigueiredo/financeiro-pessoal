@@ -1,7 +1,7 @@
 // Service worker do Financeiro Pessoal.
 // Cache apenas do app (HTML, manifest, ícones). Nenhum dado financeiro
 // passa por aqui: os dados ficam no IndexedDB do aparelho.
-const CACHE = 'financeiro-generico-v8';
+const CACHE = 'financeiro-generico-v10';
 const ASSETS = [
   './',
   './index.html',
@@ -28,6 +28,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return; // estado do servidor, nunca cache
   // Rede primeiro para o HTML (atualizações chegam), cache como reserva offline.
   if (event.request.mode === 'navigate' || url.pathname.endsWith('.html')) {
     event.respondWith(

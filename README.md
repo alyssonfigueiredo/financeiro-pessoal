@@ -340,3 +340,17 @@ próximos ou a mesma cobrança vinda de fontes diferentes, como banco e
 importação. Pedágio, Pix, recarga e compra repetida comum no mesmo dia, em
 horários diferentes, não avisam. Sem horário do banco, valor e data iguais
 não bastam. Tocar em Ignorar guarda o padrão daquela cobrança repetida.
+
+### Pareamento sem tela morta (correção da v2.0.2)
+
+Ao tocar em Parear, o botão mostra "Aguarde, pareando..." na hora. Se faltar
+seu nome ou o código, o campo é destacado, a tela rola até ele e um aviso
+visível diz o próximo passo. O código pode ser colado com espaços, quebras
+de linha ou como link completo com `?parear=`. Erro de pareamento aparece
+em aviso visível com o que fazer em seguida, por exemplo pedir um código
+novo quando o código não é reconhecido.
+
+Se um lado mostrar a pessoa pareada e o outro não, abra Ajustes,
+Compartilhado: o estado recarrega do servidor sem cache e o app confere o
+pareamento sozinho, recriando o registro que faltar sem código novo. O botão
+**Conferir pareamento** faz a mesma conferência na hora e mostra o resultado.

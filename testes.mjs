@@ -198,7 +198,7 @@ r = await worker.fetch(req('/api/atualizacao', { headers: cabecalhoDono }), env)
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.1' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.2' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -779,9 +779,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com parceiro',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.1 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.1'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.1'"));
+confere('versão 2.0.2 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.2'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.2'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
@@ -854,6 +854,107 @@ confere('sincronizar o mesmo lote de novo: zero novas, sem duplicar, sem erro cr
 confere('erro de banco nunca aparece cru na tela',
   html.includes('movimentação repetida ao sincronizar') &&
   fs.readFileSync('./_worker.js', 'utf8').includes('erroLegivel'));
+
+
+// Pareamento: botão nunca parece morto e código colado de qualquer jeito entra.
+const trechoLimpar = script.slice(script.indexOf('function limparCodigoPareamento'),
+  script.indexOf('async function ligarCompartilhado'));
+eval(trechoLimpar + ';globalThis.limparCodigoPareamento=limparCodigoPareamento;');
+const limparCodigoPareamento = globalThis.limparCodigoPareamento;
+confere('código com espaços e quebras de linha é limpo',
+  limparCodigoPareamento('  abc\n def\r\n ghi  ') === 'abcdefghi');
+confere('link completo ?parear= tem o código extraído',
+  limparCodigoPareamento('https://app.exemplo.com/?parear=abc%2Bdef&x=1') === 'abc+def');
+confere('clicar sem nome destaca o campo, rola até ele e avisa visível',
+  html.includes("avisarPareamento('Falta seu nome") &&
+  html.includes("destacarCampo($('#comp-meu-nome'))") &&
+  html.includes('scrollIntoView') && html.includes('mostrarToast(texto)'));
+confere('botão muda na hora para Aguarde, pareando, antes de validar',
+  html.indexOf("botao.textContent = 'Aguarde, pareando...'") <
+  html.indexOf("avisarPareamento('Falta seu nome", html.indexOf("$('#comp-aceitar')")));
+confere('erro de pareamento mostra próximo passo visível',
+  html.includes('peça um código novo') && html.includes("alert('Não consegui parear: '"));
+r = await worker.fetch(reqAna('/api/compartilhado/convite', { method: 'POST', headers: donoAna,
+  body: JSON.stringify({ nome: 'Ana' }) }), envAna);
+const convite2 = await r.json();
+const envCarla = { DB: bancoComp(), EMAIL_PERMITIDO: 'carla@exemplo.com',
+  MUSE_TOKEN: 'chave-teste-123', ASSETS: { fetch: async () => new Response('app') } };
+const donoCarla = { 'cf-access-authenticated-user-email': 'carla@exemplo.com',
+  'content-type': 'application/json' };
+const codigoQuebrado = convite2.link.replace(/(.{30})/g, '$1\n  ');
+r = await worker.fetch(new Request('https://carla.exemplo.com/api/compartilhado/aceitar',
+  { method: 'POST', headers: donoCarla,
+    body: JSON.stringify({ codigo: codigoQuebrado, nome: 'Carla' }) }), envCarla);
+confere('pareamento válido com link colado e quebras de linha',
+  r.status === 200 && (await r.json()).nome === 'Ana');
+r = await worker.fetch(new Request('https://carla.exemplo.com/api/compartilhado/aceitar',
+  { method: 'POST', headers: donoCarla,
+    body: JSON.stringify({ codigo: 'nao-e-um-codigo', nome: 'Carla' }) }), envCarla);
+const erroCodigo = await r.json();
+confere('código inválido recusa com erro legível',
+  r.status === 400 && /código inteiro/.test(erroCodigo.erro));
+
+
+// Pareamento registra nos dois lados e reparo recria o lado que falta.
+confere('estado compartilhado recarrega sem cache e service worker não cacheia API',
+  html.includes("cache: 'no-store'") &&
+  html.includes("'/api/compartilhado/estado?t=' + Date.now()") &&
+  fs.readFileSync('./sw.js', 'utf8').includes("url.pathname.startsWith('/api/')"));
+confere('botão Conferir pareamento visível com reparo automático ao abrir',
+  html.includes('id="comp-conferir"') && html.includes('Conferir pareamento') &&
+  html.includes('conferirPareamento(true)'));
+const envDavi = { DB: bancoComp(), EMAIL_PERMITIDO: 'davi@exemplo.com',
+  MUSE_TOKEN: 'chave-teste-123', ASSETS: { fetch: async () => new Response('app') } };
+const envElisa = { DB: bancoComp(), EMAIL_PERMITIDO: 'elisa@exemplo.com',
+  MUSE_TOKEN: 'chave-teste-123', ASSETS: { fetch: async () => new Response('app') } };
+let perderAceite = true;
+globalThis.fetch = async (url, opcoes = {}) => {
+  const u = String(url);
+  if (perderAceite && u.includes('davi.exemplo.com') &&
+      String(opcoes.body || '').includes('pareamento-aceito'))
+    return new Response(JSON.stringify({ ok: true, pareado: true }),
+      { headers: { 'content-type': 'application/json' } });
+  const destino = u.includes('davi.exemplo.com') ? envDavi : envElisa;
+  return worker.fetch(new Request(u, opcoes), destino);
+};
+const donoDavi = { 'cf-access-authenticated-user-email': 'davi@exemplo.com',
+  'content-type': 'application/json' };
+const donoElisa = { 'cf-access-authenticated-user-email': 'elisa@exemplo.com',
+  'content-type': 'application/json' };
+r = await worker.fetch(new Request('https://davi.exemplo.com/api/compartilhado/convite',
+  { method: 'POST', headers: donoDavi, body: JSON.stringify({ nome: 'Davi' }) }), envDavi);
+const conviteDavi = await r.json();
+r = await worker.fetch(new Request('https://elisa.exemplo.com/api/compartilhado/aceitar',
+  { method: 'POST', headers: donoElisa,
+    body: JSON.stringify({ codigo: conviteDavi.codigo, nome: 'Elisa' }) }), envElisa);
+confere('aceite registra no lado de quem colou o código', r.status === 200);
+let estadoDavi = await (await worker.fetch(
+  new Request('https://davi.exemplo.com/api/compartilhado/estado', { headers: donoDavi }),
+  envDavi)).json();
+let estadoElisa = await (await worker.fetch(
+  new Request('https://elisa.exemplo.com/api/compartilhado/estado', { headers: donoElisa }),
+  envElisa)).json();
+confere('cenário do relato: um lado tem parceiro e o outro não',
+  estadoElisa.parceiros.length === 1 && estadoDavi.parceiros.length === 0);
+perderAceite = false;
+r = await worker.fetch(new Request('https://elisa.exemplo.com/api/compartilhado/conferir',
+  { method: 'POST', headers: donoElisa, body: JSON.stringify({ nome: 'Elisa' }) }), envElisa);
+const conferirRes = await r.json();
+estadoDavi = await (await worker.fetch(
+  new Request('https://davi.exemplo.com/api/compartilhado/estado', { headers: donoDavi }),
+  envDavi)).json();
+confere('Conferir pareamento repara sem código novo e registra nos dois',
+  conferirRes.resultados[0].ok === true && conferirRes.resultados[0].reparado === true &&
+  estadoDavi.parceiros.length === 1 && estadoDavi.parceiros[0].nome === 'Elisa' &&
+  estadoDavi.parceiros[0].ativo === true);
+r = await worker.fetch(new Request('https://elisa.exemplo.com/api/compartilhado/conferir',
+  { method: 'POST', headers: donoElisa, body: JSON.stringify({ nome: 'Elisa' }) }), envElisa);
+confere('conferir de novo confirma os dois lados sem duplicar',
+  (await r.json()).resultados[0].reparado === false);
+estadoDavi = await (await worker.fetch(
+  new Request('https://davi.exemplo.com/api/compartilhado/estado', { headers: donoDavi }),
+  envDavi)).json();
+confere('reparo não duplica parceiro', estadoDavi.parceiros.length === 1);
 
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);

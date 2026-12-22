@@ -170,7 +170,7 @@ async function sincronizar(env, dias, origem = 'app') {
    não mexe em variáveis, secrets, bindings nem no banco D1: só troca os
    arquivos do app. Nada atualiza sem o toque: conferir é leitura, publicar
    é só pelo botão nos Ajustes, atrás do Access e do e-mail permitido. */
-const VERSAO_ATUAL = '2.0.1';
+const VERSAO_ATUAL = '2.0.2';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],
@@ -697,6 +697,32 @@ async function rotaCompartilhadoPeer(request, env, url) {
     await compSalvar(env.DB, e);
     return json({ ok: true, pareado: true });
   }
+  if (corpo.tipo === 'pareamento-conferir') {
+    const existente = e.parceiros.find(p => p.id === corpo.parId);
+    if (existente && !existente.ativo)
+      return json({ ok: false, erro: 'pareamento desfeito neste app' }, 401);
+    const convite = e.convites.find(c => c.parId === corpo.parId && !c.revogado);
+    const segredo = existente?.segredo || convite?.segredo;
+    if (!segredo)
+      return json({ ok: false, erro: 'pareamento não encontrado neste app' }, 401);
+    if (assinatura !== await compAssinar(segredo, texto))
+      return json({ ok: false, erro: 'assinatura inválida' }, 401);
+    if (!/^https:\/\//.test(corpo.url || ''))
+      return json({ ok: false, erro: 'endereço do parceiro inválido' }, 400);
+    if (existente) {
+      if (corpo.nome) existente.nome = String(corpo.nome).slice(0, 60);
+      existente.url = String(corpo.url).replace(/\/$/, '');
+      await compSalvar(env.DB, e);
+      return json({ ok: true, registrado: true, jaExistia: true });
+    }
+    e.parceiros.push({ id: corpo.parId,
+      nome: String(corpo.nome || 'Parceiro').slice(0, 60),
+      url: String(corpo.url).replace(/\/$/, ''), segredo, ativo: true,
+      criadoEm: new Date().toISOString() });
+    if (convite) convite.usado = true;
+    await compSalvar(env.DB, e);
+    return json({ ok: true, registrado: true, reparado: true });
+  }
   const parceiro = e.parceiros.find(p => p.id === corpo.parId && p.ativo);
   if (!parceiro) return json({ ok: false, erro: 'pareamento não encontrado ou desfeito' }, 401);
   if (assinatura !== await compAssinar(parceiro.segredo, texto))
@@ -762,12 +788,36 @@ async function rotaCompartilhadoDono(request, env, url) {
     const nome = String(corpo.nome || '').trim().slice(0, 60);
     if (!nome) return json({ ok: false, erro: 'diga seu nome para a outra pessoa saber quem pareou' }, 400);
     let dadosCodigo;
-    try { dadosCodigo = JSON.parse(compDesB64(String(corpo.codigo || '').trim())); }
+    let codigoLimpo = String(corpo.codigo || '').replace(/\s+/g, '');
+    const linkParear = codigoLimpo.match(/[?&]parear=([^&]+)/);
+    if (linkParear) {
+      try { codigoLimpo = decodeURIComponent(linkParear[1]); }
+      catch { codigoLimpo = linkParear[1]; }
+    }
+    try { dadosCodigo = JSON.parse(compDesB64(codigoLimpo)); }
     catch { return json({ ok: false, erro: 'código não reconhecido. Cole o código inteiro que a outra pessoa mandou.' }, 400); }
     if (!dadosCodigo.url || !dadosCodigo.codigo || !dadosCodigo.segredo || !/^https:\/\//.test(dadosCodigo.url))
       return json({ ok: false, erro: 'código incompleto. Peça um código novo.' }, 400);
-    if (e.parceiros.some(p => p.id === dadosCodigo.parId && p.ativo))
-      return json({ ok: true, jaPareado: true, nome: dadosCodigo.nome });
+    if (e.parceiros.some(p => p.id === dadosCodigo.parId && p.ativo)) {
+      const payloadConf = JSON.stringify({ tipo: 'pareamento-conferir',
+        parId: dadosCodigo.parId, nome, url: url.origin });
+      try {
+        const resConf = await fetch(String(dadosCodigo.url).replace(/\/$/, '') +
+          '/api/muse/compartilhado/webhook', { method: 'POST',
+            headers: { 'Content-Type': 'application/json',
+              'x-comp-assinatura': await compAssinar(dadosCodigo.segredo, payloadConf) },
+            body: payloadConf });
+        const dataConf = await resConf.json().catch(() => ({}));
+        if (!resConf.ok || dataConf.ok === false)
+          return json({ ok: false, erro: dataConf.erro ||
+            'o app da outra pessoa não confirmou o pareamento. Peça para ela fechar e abrir o app e tente de novo.' }, 502);
+        return json({ ok: true, jaPareado: true, reparado: Boolean(dataConf.reparado),
+          nome: dadosCodigo.nome });
+      } catch (err) {
+        return json({ ok: false, erro: 'não consegui falar com o app da outra pessoa (' +
+          String(err.message || err) + '). Confira se ela já atualizou o app e tente de novo.' }, 502);
+      }
+    }
     const payload = JSON.stringify({ tipo: 'pareamento-aceito', codigo: dadosCodigo.codigo,
       nome, url: url.origin });
     let res, data;
@@ -787,6 +837,33 @@ async function rotaCompartilhadoDono(request, env, url) {
       ativo: true, criadoEm: new Date().toISOString() });
     await compSalvar(env.DB, e);
     return json({ ok: true, pareado: true, nome: dadosCodigo.nome });
+  }
+  if (url.pathname === '/api/compartilhado/conferir' && request.method === 'POST') {
+    const meuNomeConf = String(corpo.nome || '').trim().slice(0, 60);
+    const alvos = e.parceiros.filter(p => p.ativo && p.segredo &&
+      (!corpo.parceiroId || p.id === corpo.parceiroId));
+    const resultados = [];
+    for (const parceiro of alvos) {
+      const payload = JSON.stringify({ tipo: 'pareamento-conferir',
+        parId: parceiro.id, nome: meuNomeConf, url: url.origin });
+      try {
+        const res = await fetch(parceiro.url.replace(/\/$/, '') +
+          '/api/muse/compartilhado/webhook', { method: 'POST',
+            headers: { 'Content-Type': 'application/json',
+              'x-comp-assinatura': await compAssinar(parceiro.segredo, payload) },
+            body: payload });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.ok === false)
+          resultados.push({ nome: parceiro.nome, ok: false,
+            erro: data.erro || ('HTTP ' + res.status) });
+        else resultados.push({ nome: parceiro.nome, ok: true,
+          reparado: Boolean(data.reparado) });
+      } catch (err) {
+        resultados.push({ nome: parceiro.nome, ok: false,
+          erro: String(err.message || err) });
+      }
+    }
+    return json({ ok: true, resultados, resumo: compResumo(e) });
   }
   if (url.pathname === '/api/compartilhado/grupo' && request.method === 'POST') {
     const nome = String(corpo.nome || '').trim().slice(0, 60);
@@ -872,6 +949,9 @@ async function rotaCompartilhadoDono(request, env, url) {
     const parceiro = e.parceiros.find(p => p.id === corpo.parceiroId);
     if (!parceiro) return json({ ok: false, erro: 'parceiro não encontrado' }, 404);
     parceiro.ativo = false; parceiro.segredo = '';
+    for (const c of e.convites) if (c.parId === parceiro.id) {
+      c.revogado = true; c.segredo = ''; c.usado = true;
+    }
     e.fila = e.fila.filter(f => f.parceiroId !== parceiro.id);
     await compSalvar(env.DB, e);
     return json({ ok: true, resumo: compResumo(e),
