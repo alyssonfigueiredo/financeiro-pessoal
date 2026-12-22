@@ -66,6 +66,37 @@ def api_cf(token, metodo, caminho, corpo=None):
     return dados.get("result") or {}
 
 
+def montar_apps_access(email, dominio, usar_muse):
+    """Monta as aplicações do Access.
+
+    São duas aplicações separadas de propósito: uma política bypass na
+    mesma aplicação do app libera a aplicação inteira, inclusive a raiz,
+    sem login. O bypass do Modo Muse mora numa aplicação própria, com
+    destino só no caminho api/muse do domínio de produção, protegido
+    pelo token no servidor.
+    """
+    apps = [{
+        "name": "Financeiro Pessoal", "type": "self_hosted",
+        "domain": dominio,
+        "destinations": [{"type": "public", "uri": dominio},
+                         {"type": "public", "uri": "*." + dominio}],
+        "session_duration": "720h", "auto_redirect_to_identity": True,
+        "policies": [{"name": "Só o dono", "decision": "allow",
+                      "include": [{"email": {"email": email}}]}],
+    }]
+    if usar_muse:
+        apps.append({
+            "name": "Financeiro Pessoal Modo Muse", "type": "self_hosted",
+            "domain": dominio + "/api/muse",
+            "destinations": [{"type": "public",
+                              "uri": dominio + "/api/muse"}],
+            "session_duration": "720h", "auto_redirect_to_identity": False,
+            "policies": [{"name": "Modo Muse (token)", "decision": "bypass",
+                          "include": [{"everyone": {}}]}],
+        })
+    return apps
+
+
 def configurar_access(token, email, dominio, usar_muse):
     """Fecha o app com Cloudflare Access: só o e-mail do dono entra."""
     contas = api_cf(token, "GET", "/accounts")
@@ -83,27 +114,16 @@ def configurar_access(token, email, dominio, usar_muse):
     if not any(i.get("type") == "onetimepin" for i in (idps if isinstance(idps, list) else [])):
         api_cf(token, "POST", base + "/identity_providers",
                {"name": "Código por e-mail", "type": "onetimepin", "config": {}})
-    politicas = [{"name": "Só o dono", "decision": "allow",
-                  "include": [{"email": {"email": email}}]}]
-    destinos = [{"type": "public", "uri": dominio},
-                {"type": "public", "uri": "*." + dominio}]
-    if usar_muse:
-        politicas.append({"name": "Modo Muse (token)", "decision": "bypass",
-                          "include": [{"everyone": {}}]})
-        destinos.append({"type": "public", "uri": dominio + "/api/muse"})
-    apps = api_cf(token, "GET", base + "/apps")
-    existente = next((a for a in (apps if isinstance(apps, list) else [])
-                      if a.get("name") == "Financeiro Pessoal"), None)
-    corpo = {"name": "Financeiro Pessoal", "type": "self_hosted",
-             "domain": dominio, "destinations": destinos,
-             "session_duration": "720h", "auto_redirect_to_identity": True,
-             "policies": politicas}
-    if existente:
-        api_cf(token, "PUT", base + "/apps/" + existente["id"], corpo)
-    else:
-        api_cf(token, "POST", base + "/apps", corpo)
+    existentes = api_cf(token, "GET", base + "/apps")
+    existentes = existentes if isinstance(existentes, list) else []
+    for corpo in montar_apps_access(email, dominio, usar_muse):
+        existente = next((a for a in existentes
+                          if a.get("name") == corpo["name"]), None)
+        if existente:
+            api_cf(token, "PUT", base + "/apps/" + existente["id"], corpo)
+        else:
+            api_cf(token, "POST", base + "/apps", corpo)
     return org.get("auth_domain", "")
-
 
 def main():
     print("Financeiro Pessoal: instalador da sua cópia\n")
@@ -191,7 +211,7 @@ A. Feche o acesso só para você, no painel do Cloudflare:
    Zero Trust > Access > Applications > Add an application > Self-hosted,
    domínio {dominio}, política Allow incluindo só {email},
    login por código no e-mail.
-   {"Na mesma aplicação, adicione uma política Bypass só para o caminho api/muse (Modo Muse)." if usar_muse else ""}
+   {"Depois crie uma SEGUNDA aplicação separada, só para o caminho " + dominio + "/api/muse, com política Bypass (Modo Muse). Nunca coloque o Bypass na mesma aplicação do app: ele libera o app inteiro sem login." if usar_muse else ""}
 
 B. Abra https://{dominio} no Safari do iPhone, entre com o código do
    e-mail, Compartilhar > Adicionar à Tela de Início. Abra pelo ícone,

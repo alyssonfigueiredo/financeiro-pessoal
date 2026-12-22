@@ -1,6 +1,7 @@
 // Testes do pacote genérico: Modo Muse, classificação e privacidade.
 // Rode com: node testes.mjs
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 const worker = (await import('./_worker.js')).default;
 
 const tabelas = { estado: null, regras: [] };
@@ -90,5 +91,52 @@ confere('sem nomes pessoais no pacote',
 confere('todas as telas existem',
   ['telaVazia','telaInicio','telaMovs','telaCartoes','telaAjustes']
     .every(f => script.includes('function ' + f)));
+// Regressão: aparelho vazio (usuário novo, sem histórico para importar)
+// sincroniza e recebe as movimentações que já estão no servidor. Executa
+// o sincronizarAgora de verdade, com DOM e rede simulados.
+const trechoSync = script.slice(script.indexOf('const normDesc'),
+  script.indexOf('async function mostrarStatusSync'));
+const $ = () => null;
+const movs = () => dados?.movimentacoes || [];
+const contas = () => dados.config.contas;
+const salvar = async () => {};
+const render = () => {};
+globalThis.alert = () => {};
+const noServidor = [
+  { id: 'srv-1', date: '2026-12-20', desc: 'SUPERMERCADO X', amount: -120.5,
+    account: 'conta_639a20', account_name: 'Conta', category: null, parc: null },
+  { id: 'srv-2', date: '2026-12-21', desc: 'SALARIO', amount: 5000,
+    account: 'c6', account_name: 'C6', category: null, parc: null } ];
+globalThis.fetch = async (rota) => new Response(JSON.stringify(
+  rota.startsWith('/api/movimentacoes') ? { ok: true, movimentacoes: noServidor } :
+  rota === '/api/sync' ? { ok: true, novas: 0, contas: ['conta_639a20', 'c6'] } :
+  rota === '/api/regras' ? { ok: true, regras: [] } : { ok: true }),
+  { headers: { 'content-type': 'application/json' } });
+dados = null;
+eval(trechoSync + ';globalThis.sincronizarAgora = sincronizarAgora;');
+const entraram = await globalThis.sincronizarAgora(true);
+confere('aparelho vazio recebe as movimentações do servidor',
+  entraram === 2 && dados.movimentacoes.length === 2 &&
+  dados.config.contas.some(c => c.id === 'conta_639a20'));
+const repetidas = await globalThis.sincronizarAgora(true);
+confere('sincronizar de novo não duplica', repetidas === 0 && dados.movimentacoes.length === 2);
+confere('sem mensagem de importar histórico no caminho da sincronização',
+  !html.includes('Importe o histórico neste aparelho'));
+
+// Regressão: o bypass do Modo Muse fica numa aplicação do Access separada,
+// nunca na aplicação do app (onde liberaria a raiz sem login). Prova a
+// estrutura que o instalador monta, sem chamar a API do Cloudflare.
+const appsAccess = JSON.parse(execFileSync('python3', ['-c',
+  "import instalar, json; print(json.dumps(instalar.montar_apps_access(" +
+  "'dono@exemplo.com', 'app.pages.dev', True)))"],
+  { encoding: 'utf8' }));
+confere('instalador cria duas aplicações do Access', appsAccess.length === 2);
+confere('aplicação do app: só allow do dono, produção e previews, sem bypass',
+  appsAccess[0].policies.every(p => p.decision === 'allow') &&
+  appsAccess[0].destinations.map(d => d.uri).join(',') === 'app.pages.dev,*.app.pages.dev');
+confere('bypass só na aplicação separada, destino só api/muse',
+  appsAccess[1].policies.every(p => p.decision === 'bypass') &&
+  appsAccess[1].destinations.length === 1 &&
+  appsAccess[1].destinations[0].uri === 'app.pages.dev/api/muse');
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);

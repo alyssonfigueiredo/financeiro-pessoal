@@ -142,9 +142,12 @@ Para ligar:
    secreta `MUSE_TOKEN` com uma senha longa e aleatória inventada por você
    (32 caracteres ou mais). Não compartilhe essa chave com ninguém além do
    seu Muse, pelo cofre de credenciais dele.
-2. No Cloudflare Access, na aplicação do seu app, adicione uma política
-   **Bypass** só para o caminho `api/muse`. É o token que protege essa porta;
-   o resto do app continua fechado só para o seu e-mail.
+2. No Cloudflare Access, crie uma **segunda aplicação separada**, apontando
+   só para o caminho `api/muse` do domínio de produção, com uma política
+   **Bypass**. É o token que protege essa porta. Nunca coloque o Bypass na
+   mesma aplicação do app: ele libera a aplicação inteira, inclusive a tela
+   inicial, sem login. O instalador automático já cria as duas aplicações
+   separadas.
 3. Abra o app uma vez e sincronize, para ele enviar o estado classificado
    ao servidor. Depois disso ele mantém o estado atualizado a cada
    sincronização.

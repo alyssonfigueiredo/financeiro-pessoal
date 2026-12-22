@@ -661,18 +661,15 @@ async function sincronizarAgora(silencioso = false) {
       const lista = await apiSync('/api/movimentacoes?desde=' + desde);
       return mesclarSincronizadas(lista.movimentacoes || []);
     };
+    // Aparelho novo, sem nada local: começa da configuração padrão e mescla
+    // o que está no servidor do mesmo jeito. Quem começa do zero não tem
+    // histórico para importar, as movimentações dos bancos são o histórico.
+    if (!dados || !dados.config) dados = dadosPadrao();
+    if (!Array.isArray(dados.movimentacoes)) dados.movimentacoes = [];
     // Primeiro mescla o que já está no servidor (rápido). Assim, mesmo se a
     // busca nova nos bancos cair no meio, o app já fica atualizado.
-    if (dados && movs().length) mescladas += await baixarEMesclar();
-    const r = await apiSync('/api/sync', { method: 'POST', body: JSON.stringify({ dias: 60 }) });
-    if (!dados || !movs().length) {
-      // Aparelho sem histórico importado: a sincronização vale no servidor
-      // e entra no app quando o histórico for importado.
-      avisar('Sincronização feita no servidor: ' + r.novas +
-        ' movimentações novas de ' + (r.contas || []).join(', ') +
-        '. Importe o histórico neste aparelho para vê-las aqui.');
-      return r.novas;
-    }
+    mescladas += await baixarEMesclar();
+    await apiSync('/api/sync', { method: 'POST', body: JSON.stringify({ dias: 60 }) });
     mescladas += await baixarEMesclar();
     dados.ultimaSync = new Date().toISOString();
     await salvar();
@@ -753,7 +750,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '1.4.0';
+const VERSAO_APP = '1.5.0';
 async function verificarVersaoNova() {
   const el = $('#versao-nova');
   if (!el) return;
@@ -910,8 +907,8 @@ document.querySelectorAll('#nav button').forEach(b =>
   render();
   baixarRegrasMuse().then(mudou => { if (mudou) render(); enviarEstado(); });
   // Atualização automática ao abrir, no máximo a cada 12 horas.
-  if (dados && movs().length && navigator.onLine) {
-    const ultima = dados.ultimaSync ? new Date(dados.ultimaSync).getTime() : 0;
+  if (navigator.onLine) {
+    const ultima = dados?.ultimaSync ? new Date(dados.ultimaSync).getTime() : 0;
     if (Date.now() - ultima > 12 * 3600000) sincronizarAgora(true);
   }
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
