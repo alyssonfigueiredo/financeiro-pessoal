@@ -1,0 +1,28 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node testes.mjs
+      - name: Montar o ZIP
+        run: |
+          mkdir -p pacote/financeiro-generico
+          cp -r index.html _worker.js _headers manifest.webmanifest sw.js icons README.md MUSE.md LICENSE instalar.py wrangler.toml pacote/financeiro-generico/
+          cd pacote && zip -r ../financeiro-pessoal.zip financeiro-generico
+      - name: Publicar a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" financeiro-pessoal.zip \
+            --title "Financeiro Pessoal $GITHUB_REF_NAME" \
+            --notes "Baixe o arquivo financeiro-pessoal.zip abaixo, descompacte e siga o passo a passo do README." \
+            --latest
