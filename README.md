@@ -367,7 +367,7 @@ Compartilhado: o estado recarrega do servidor sem cache e o app confere o
 pareamento sozinho, recriando o registro que faltar sem código novo. O botão
 **Conferir pareamento** faz a mesma conferência na hora e mostra o resultado.
 
-### Novo layout e divisão na movimentação (v2.0.5)
+### Novo layout e divisão na movimentação (v2.0.6)
 
 Visual novo, com o botão de lançar no centro da barra e Ajustes no topo, e a
 aba **Planejar**. Toque num gasto para dividir ali mesmo; a tela **Dividir**

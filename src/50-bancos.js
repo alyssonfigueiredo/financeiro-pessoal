@@ -499,7 +499,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.5';
+const VERSAO_APP = '2.0.6';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
