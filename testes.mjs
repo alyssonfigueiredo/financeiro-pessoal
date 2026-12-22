@@ -139,8 +139,8 @@ confere('bypass só na aplicação separada, destino só api/muse',
   appsAccess[1].destinations.length === 1 &&
   appsAccess[1].destinations[0].uri === 'app.pages.dev/api/muse');
 
-confere('layout fintech: hero, curva SVG, carrossel, folha e navegação em pílula',
-  ['class="hero"','graficoCurvaMes(mesAtual)','contas-carrossel','class="folha"','border-radius:99px;background:rgba(18,41,58,.97)']
+confere('layout: hero, curva SVG, carrossel, folha e botão de lançar na barra',
+  ['class="hero"','graficoCurvaMes(mesAtual)','contas-carrossel','class="folha"','id="novo-lanc" aria-label="Novo lançamento"']
     .every(trecho => html.includes(trecho)));
 confere('layout fintech: receitas, despesas, categorias e contas seguem clicáveis',
   ['hero-kpi clicavel','catrow clicavel','conta-card clicavel','mov-recente']
@@ -778,7 +778,7 @@ estadoAna = (await r.json()).resumo;
 confere('após desparear, aviso não atravessa e fica na fila com erro',
   estadoAna.fila.length === 1 && /desfeito|não encontrado/.test(estadoAna.fila[0].erro || ''));
 confere('interface compartilhada didática e tour atualizado',
-  ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com parceiro',
+  ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
 confere('versão 2.0.4 no app e no worker',

@@ -13,8 +13,13 @@ function editarMov(id) {
   const optsCat = categorias().map(c =>
     `<option value="${esc(c.id)}" ${m.category===c.id?'selected':''}>${esc(c.name)}</option>`).join('');
   const dlg = abrirDlg(`
-    <h3>${esc(m.desc || '(sem descrição)')}</h3>
-    <div class="sub">${esc(String(m.date).split('-').reverse().join('/'))} · ${esc(nomeConta(m.account))} · ${fmt(+m.amount||0)}</div>
+    <div class="ficha-topo"><div><h3>${esc(m.desc || '(sem descrição)')}</h3>
+      <div class="sub">${esc(String(m.date).split('-').reverse().join('/'))} · ${esc(nomeConta(m.account))} · ${esc(nomeCat(m.category))}</div></div>
+      <strong>${fmt(+m.amount||0)}</strong></div>
+    ${m._dividido ? `<p class="small pos">Dividido com ${esc(m._dividido)}</p>` : ''}
+    ${m.kind === 'expense' ? `<h4>Dividir com</h4><div id="e-escolha"></div>
+      <button class="btn" id="e-enviar" hidden>Dividir</button>` : ''}
+    <details class="bloco" ${m.kind === 'expense' ? '' : 'open'}><summary>Editar categoria, meta ou apagar</summary>
     <label>Categoria</label>
     <select id="e-cat">${optsCat}</select>
     <label>Tipo</label>
@@ -25,10 +30,26 @@ function editarMov(id) {
     </select>
     <button class="btn" id="e-salvar">Salvar correção</button>
     <button class="btn sec" id="e-meta">Marcar como aporte de meta</button>
-    <button class="btn sec" id="e-dividir">Dividir despesa</button>
-    <button class="btn sec" id="e-dividir-parceiro">Dividir com parceiro (avisa o app dele)</button>
+    <button class="btn sec" id="e-dividir">Dividir com quem não usa o app</button>
     <button class="btn danger" id="e-apagar">Apagar movimentação</button>
+    </details>
     <button class="btn sec" id="e-fechar">Fechar</button>`);
+  const caixa = $('#e-escolha', dlg);
+  if (caixa) {
+    const escolha = escolhaNova(), total = Math.abs(+m.amount || 0), enviar = $('#e-enviar', dlg);
+    ligarEscolha(caixa, escolha, () => total, () => { enviar.hidden = !partesDivisao(total, escolha).n; });
+    enviar.textContent = 'Dividir ' + fmt(total);
+    enviar.onclick = async () => {
+      if (m._dividido && !confirm('Este gasto já foi dividido com ' + m._dividido + '. Dividir de novo?')) return;
+      enviar.disabled = true;
+      try {
+        const nomes = nomesDaEscolha(escolha);
+        const aviso = await enviarDivisao({ desc: m.desc, data: m.date, total }, escolha);
+        m._dividido = nomes; await salvar(); fecharDlg(); render();
+        mostrarToast(aviso); setTimeout(esconderToast, 6000);
+      } catch (e) { enviar.disabled = false; alert(e.message); }
+    };
+  }
   $('#e-fechar', dlg).onclick = fecharDlg;
   $('#e-salvar', dlg).onclick = async () => {
     m.category = $('#e-cat', dlg).value;
@@ -67,7 +88,6 @@ function editarMov(id) {
       alert('Despesa dividida: cota de ' + fmt(divisao.cota) + ' por pessoa. Texto de cobrança pronto em Planejar.');
     } catch (e) { alert(e.message); }
   };
-  $('#e-dividir-parceiro', dlg).onclick = () => dividirComParceiro(m);
   $('#e-apagar', dlg).onclick = async () => {
     if (!confirm('Apagar esta movimentação?')) return;
     dados.apagadas = [...(dados.apagadas || []), String(id)];

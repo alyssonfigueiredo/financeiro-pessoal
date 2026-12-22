@@ -3,7 +3,7 @@ function render() {
   document.querySelectorAll('#nav button').forEach(b =>
     b.classList.toggle('ativo', b.dataset.view === view));
   const app = $('#app');
-  if ((!dados || !movs().length) && view !== 'ajustes' && !(view === 'planejar' && dados)) {
+  if ((!dados || !movs().length) && view !== 'ajustes' && !((view === 'planejar' || view === 'dividir') && dados)) {
     app.innerHTML = telaVazia();
     ligarImportacao();
     $('#comecar-zero')?.addEventListener('click', async () => {
@@ -16,16 +16,22 @@ function render() {
     const meses = mesesDisponiveis();
     mesAtual = meses[meses.length-1] || hojeISO().slice(0,7);
   }
-  $('#cabecalho-sub').textContent = movs().length + ' movimentações neste aparelho';
+  cabecalho();
   app.innerHTML =
     view === 'inicio' ? telaInicio() :
     view === 'movs' ? telaMovs() :
     view === 'cartoes' ? telaCartoes() :
-    view === 'planejar' ? barraMes() + htmlPlanejamentoAjustes() + htmlCompartilhadoAjustes() :
+    view === 'planejar' ? barraMes() + htmlResumoPlanejar() + htmlPlanejamentoAjustes() :
+    view === 'dividir' ? telaDividir() :
     telaAjustes();
   ligarBarraMes();
   ligarAutomacoes();
-  $('#novo-lanc')?.addEventListener('click', novoLancamento);
+  if (view === 'dividir') ligarTelaDividir();
+  document.querySelectorAll('.ir-dividir').forEach(el =>
+    el.addEventListener('click', () => { view = 'dividir'; render(); }));
+  document.querySelectorAll('.mov-recente, #app .grupo-dia .mov').forEach(el => {
+    if (view !== 'movs') el.addEventListener('click', () => editarMov(el.dataset.id));
+  });
   $('#mais-inicio')?.addEventListener('toggle', ev => { maisAberto = ev.target.open; });
   if (view === 'inicio') {
     const abrirDetalhe = (kind, category) => {
@@ -42,10 +48,14 @@ function render() {
         filtros = { busca:'', kind:'', category:'', account: el.dataset.conta };
         limiteMovs = 80; view = 'movs'; render(); window.scrollTo({ top: 0 });
       }));
-    document.querySelectorAll('.mov-recente').forEach(el =>
-      el.addEventListener('click', () => editarMov(el.dataset.id)));
   }
   if (view === 'movs') {
+    document.querySelectorAll('.chip.kind').forEach(b => b.addEventListener('click', () => {
+      filtros = { ...filtros, kind: b.dataset.kind }; limiteMovs = 80; render();
+    }));
+    $('#f-mais')?.addEventListener('click', () => {
+      filtrosAbertos = $('#f-extra').hidden; $('#f-extra').hidden = !filtrosAbertos;
+    });
     const aplicar = () => {
       filtros = {
         busca: $('#f-busca').value, kind: $('#f-kind').value,
@@ -85,6 +95,33 @@ function render() {
   }
   window.scrollTo({ top: 0 });
 }
+function cabecalho() {
+  const mes = MESES[+mesAtual.slice(5) - 1];
+  const [titulo, sub] = {
+    inicio: [mes, mesAtual.slice(0, 4) + ' · ' + resumoMes(mesAtual).qtd + ' lançamentos'],
+    movs: ['Extrato', movs().length + ' movimentações neste aparelho'],
+    cartoes: ['Cartões', 'Faturas e parcelas'],
+    planejar: ['Planejar', 'Metas, contas e divisão'],
+    dividir: ['Dividir', 'Quem deve para quem'],
+    ajustes: ['Ajustes', 'Bancos, categorias e backup']
+  }[view] || ['Financeiro', ''];
+  const h = $('#titulo'); if (h) h.textContent = titulo;
+  $('#cabecalho-sub').textContent = sub;
+}
+function htmlResumoPlanejar() {
+  const metas = planejamento().metas.slice(0, 3);
+  const hoje = hojeISO();
+  const vencem = eventosCalendario(mesAtual).filter(e => e.valor < 0 && e.data >= hoje).slice(0, 3);
+  return (metas.length ? '<div class="card"><h2>Metas</h2>' + metas.map(m => {
+      const pr = progressoMeta(m);
+      return '<div class="linha"><span>' + esc(m.nome) + '</span><span>' + fmt(pr.guardado) + ' de ' + fmt(m.alvo) +
+        '</span></div><div class="bar"><i style="width:' + Math.min(100, pr.pct) + '%"></i></div>';
+    }).join('') + '</div>' : '') +
+    (vencem.length ? '<div class="card"><h2>A vencer</h2>' + vencem.map(e =>
+      '<div class="linha"><span>' + esc(e.titulo) + ' <span class="small">' + dataBR(e.data).slice(0, 5) +
+      '</span></span><span>' + fmt(-e.valor) + '</span></div>').join('') + '</div>' : '') +
+    '<div id="comp-card">' + htmlCompartilhadoInicio() + '</div>';
+}
 function ligarImportacao() {
   const input = $('#arquivo');
   if (!input) return;
@@ -106,7 +143,11 @@ function ligarImportacao() {
 }
 
 document.querySelectorAll('#nav button').forEach(b =>
-  b.addEventListener('click', () => { view = b.dataset.view; limiteMovs = 80; render(); }));
+  b.addEventListener('click', () => {
+    if (b.dataset.view) { view = b.dataset.view; limiteMovs = 80; render(); }
+    else if (dados) novoLancamento();
+  }));
+$('#ir-ajustes')?.addEventListener('click', () => { view = 'ajustes'; render(); });
 
 (async function iniciar() {
   await store.open();

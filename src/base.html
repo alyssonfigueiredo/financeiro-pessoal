@@ -159,21 +159,75 @@ nav button .ic{font-size:17px}
 .mov-recente .valor.pos{color:var(--teal)}
 .mov-recente .valor.neutro{color:var(--muted)}
 .secao-titulo{font-size:15px;font-weight:700;margin:18px 2px 8px;color:var(--text)}
+
+/* Vidro escuro (v2.1) */
+:root{--bg:#05090f;--bg2:#101a26;--card:rgba(255,255,255,.07);--card2:rgba(255,255,255,.1);--text:#f5f7fa;--muted:#9db4c2;--teal:#63d3a6;--cyan:#4cc3dd;--amber:#f2c46d;--red:#f5978c;--line:rgba(255,255,255,.12);--radius:24px}
+html{background:var(--bg)}
+body{background:radial-gradient(120% 60% at 0% 0%,rgba(76,195,221,.3),transparent 60%),radial-gradient(90% 50% at 100% 45%,rgba(124,92,255,.24),transparent 60%),radial-gradient(100% 50% at 20% 100%,rgba(99,211,166,.18),transparent 60%),var(--bg) fixed;min-height:100vh;font-family:-apple-system,BlinkMacSystemFont,Inter,"Segoe UI",sans-serif}
+header{position:static;background:none;border:0;backdrop-filter:none;display:flex;justify-content:space-between;align-items:center;max-width:720px;margin:0 auto;padding-bottom:0}
+header h1{font-size:30px}
+header h1::first-letter{text-transform:uppercase}
+#ir-ajustes{width:44px;height:44px;border-radius:22px;border:1px solid var(--line);background:var(--card2);color:var(--text);font-size:20px;cursor:pointer}
+.card,.folha,.hero-kpi{background:var(--card);border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 10px 30px rgba(0,0,0,.25)}
+.card{display:block;width:100%;border-radius:var(--radius);color:var(--text);font:inherit;text-align:left}
+.card h2,.folha h2{color:var(--text);font-size:15px}
+.folha:before{display:none}
+.folha{padding:16px}
+.hero{background:none;border:0;border-radius:0;padding:4px 4px 0;margin:0}
+.monthbar button{background:var(--card2);border-radius:20px}
+input,select,textarea{background:var(--card2)}
+select option{background:var(--bg2)}
+.btn{min-height:52px;border-radius:26px}
+.btn[hidden],input[hidden]{display:none}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.chip{min-height:44px;padding:0 16px;display:inline-flex;align-items:center;border-radius:22px;border:1px solid var(--line);background:var(--card2);color:var(--text);font:600 13px inherit;font-family:inherit;cursor:pointer}
+.chip.on{background:var(--cyan);border-color:var(--cyan);color:#06202e}
+.faixa{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 10px 10px 16px;cursor:pointer;font-size:14px;line-height:1.5}
+details.avisos>summary,details.cat>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none}
+details.avisos>summary{justify-content:space-between;font-size:13px}
+details.cat{border-top:1px solid var(--line);padding:0}
+details.cat>summary{min-height:48px;font-size:14px}
+details.cat>summary .nome{flex:1}
+details>summary::-webkit-details-marker{display:none}
+#pessoas>summary{cursor:pointer;font-weight:600}
+.catrow.chip{margin:8px 0}
+.rosca{position:relative;width:150px;height:150px;margin:0 auto 12px}
+.rosca svg{width:100%;height:100%}
+.rosca div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.rosca strong{font-size:14px}
+.rosca span{font-size:11px;color:var(--muted)}
+.dia{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin:0 6px 6px}
+.grupo-dia{padding:4px 16px}
+.cartao{background:linear-gradient(140deg,rgba(76,195,221,.3),rgba(124,92,255,.25))}
+.cartao .val{font-size:34px;font-weight:700;margin:2px 0 10px}
+.saldo-par{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.saldo-par .val{font-size:26px;font-weight:700}
+.saldo-par .chips{margin:0}
+.valorzao{display:flex;align-items:center;gap:8px;font-size:18px}
+.valorzao input{font-size:32px;font-weight:700;margin:0;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0}
+.ficha-topo{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.ficha-topo strong{font-size:20px;white-space:nowrap}
+dialog{background:#111b28;margin:auto auto 0;width:min(100%,520px);max-width:100%;border-radius:28px 28px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom))}
+dialog details.bloco{margin:10px 0}
+nav{left:12px;right:12px;max-width:520px;margin:0 auto;background:rgba(18,26,36,.82);backdrop-filter:blur(30px) saturate(180%);-webkit-backdrop-filter:blur(30px) saturate(180%);border-radius:32px;align-items:center}
+nav button.ativo{background:none;color:var(--cyan)}
+nav #novo-lanc{flex:0 0 56px;height:56px;padding:0;border-radius:28px;background:var(--cyan);color:#06202e;font-size:28px;box-shadow:0 6px 20px rgba(76,195,221,.45)}
 </style>
 </head>
 <body>
 <header>
-  <h1>Financeiro</h1>
-  <div class="sub" id="cabecalho-sub">seu painel pessoal</div>
+  <div><h1 id="titulo">Financeiro</h1>
+  <div class="sub" id="cabecalho-sub">seu painel pessoal</div></div>
+  <button id="ir-ajustes" aria-label="Ajustes">⚙</button>
 </header>
 <main id="app"></main>
 <div id="toast" role="status" aria-live="polite"></div>
 <nav id="nav">
   <button data-view="inicio" class="ativo"><span class="ic">⌂</span>Início</button>
   <button data-view="movs"><span class="ic">≣</span>Extrato</button>
+  <button id="novo-lanc" aria-label="Novo lançamento">＋</button>
   <button data-view="cartoes"><span class="ic">▭</span>Cartões</button>
   <button data-view="planejar"><span class="ic">◎</span>Planejar</button>
-  <button data-view="ajustes"><span class="ic">⚙</span>Ajustes</button>
 </nav>
 <dialog id="dlg"></dialog>
 <script>

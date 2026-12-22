@@ -3,28 +3,18 @@
    Pareamento por código, aviso automático entre os apps e saldo
    líquido de quem deve para quem. Só o gasto marcado atravessa. */
 function htmlCompartilhadoInicio() {
-  const c = dados?.compartilhadoResumo;
-  if (!c || !c.parceiros?.length) return '';
-  const pend = c.parceiros.filter(p => p.ativo && p.saldo !== 0);
-  const fila = (c.fila || []).length;
-  if (!pend.length && !fila) return '';
-  return '<div class="card"><h2>Compartilhado</h2>' +
-    pend.map(p => '<div class="linha"><div style="flex:1"><strong>' + esc(p.nome) + '</strong>' +
-      '<div class="small">' + (p.saldo > 0
-        ? 'deve para você ' + fmt(p.saldo)
-        : 'você deve ' + fmt(-p.saldo) + ' para ' + esc(p.nome)) +
-      (p.pendentes ? ' · ' + p.pendentes + ' gasto(s) em aberto' : '') + '</div></div></div>').join('') +
-    (fila ? '<p class="small amb">' + fila + ' aviso(s) aguardando envio para o outro app. ' +
-      'Ele reenvia sozinho; em Planejar, Compartilhado, dá para tentar agora.</p>' : '') +
-    '<p class="small">Detalhes, histórico e acerto em Planejar, Compartilhado.</p></div>';
+  const pend = compAtivos().filter(p => p.saldo !== 0);
+  const fila = (dados?.compartilhadoResumo?.fila || []).length;
+  const linha = pend.length ? pend.map(p => p.saldo > 0
+      ? esc(p.nome) + ' deve <b class="pos">' + fmt(p.saldo) + '</b>'
+      : 'Você deve <b class="neg">' + fmt(-p.saldo) + '</b> a ' + esc(p.nome)).join('<br>')
+    : 'Dividir um gasto';
+  return '<button type="button" class="card faixa ir-dividir"><span>' + linha +
+    (fila ? '<br><span class="small amb">' + fila + ' aviso(s) na fila de envio</span>' : '') +
+    '</span><span class="chip on">Dividir</span></button>';
 }
 function htmlCompartilhadoAjustes() {
-  return '<div class="card" id="comp-card"><h2>Compartilhado</h2>' +
-    '<p class="small">Divida gastos com outra pessoa que também usa o Financeiro, ' +
-    'tipo Splitwise: você marca o gasto como dividido, o app dela recebe o aviso sozinho ' +
-    'e os dois veem quem deve para quem. Só atravessa o gasto que você marcar: ' +
-    'descrição, valor, data e as partes. Nada de extrato, conta ou cartão.</p>' +
-    '<div id="comp-conteudo"><p class="small">Carregando compartilhado...</p></div></div>';
+  return '<div id="comp-conteudo"><p class="small">Carregando compartilhado...</p></div>';
 }
 async function atualizarCompartilhado(reRender) {
   try {
@@ -85,7 +75,7 @@ async function ligarCompartilhado() {
   if (!caixa) return;
   const r = await atualizarCompartilhado(false);
   if (!r) { caixa.innerHTML = '<p class="small">Não consegui carregar o compartilhado agora. ' +
-    'Confira a internet e reabra os Ajustes.</p>'; return; }
+    'Confira a internet e reabra a tela.</p>'; return; }
   const ativos = r.parceiros.filter(p => p.ativo);
   caixa.innerHTML =
     '<h3>1. Parear com alguém</h3>' +
@@ -112,8 +102,7 @@ async function ligarCompartilhado() {
       '<button class="btn sec comp-desparear" data-par="' + esc(p.id) + '" style="width:auto;padding:6px 10px">Desparear</button></div>'
     ).join('')
       : '<p class="small">Ninguém pareado ainda. Gere um código acima e mande para a pessoa, ' +
-        'ou cole o código que ela te mandou. Depois, toque num gasto em Movimentações e use ' +
-        'Dividir com parceiro.</p>') +
+        'ou cole o código que ela te mandou. Depois é só tocar num gasto no Extrato.</p>') +
     (ativos.length ? '<button class="btn sec" id="comp-conferir">Conferir pareamento</button>' +
       '<p class="small">Se você aparece no app da outra pessoa mas ela não aparece aqui, ' +
       'ou o contrário, toque para conferir: o app repara o registro que faltar, ' +
@@ -149,8 +138,7 @@ async function ligarCompartilhado() {
         ' · ' + (ev.status === 'pago' ? 'baixado' : 'em aberto') +
         (ev.envio && ev.envio !== 'recebido' ? ' · aviso ' + esc(ev.envio) : '') +
         '</div></div></div>';
-    }).join('') : '<p class="small">Nenhum gasto dividido ainda. Toque num gasto em Movimentações ' +
-      'e use Dividir com parceiro: a outra pessoa recebe o aviso sozinha.</p>');
+    }).join('') : '<p class="small">Nenhum gasto dividido ainda.</p>');
   const msg = t => { const el = $('#comp-msg'); if (el) el.textContent = t; };
   const meuNome = () => $('#comp-meu-nome').value.trim();
   const destacarCampo = (el) => {
@@ -180,7 +168,7 @@ async function ligarCompartilhado() {
       const r2 = await apiSync('/api/compartilhado/convite', { method: 'POST',
         body: JSON.stringify({ nome: meuNome() }) });
       $('#comp-codigo').innerHTML =
-        '<p class="small">Mande este código para a outra pessoa colar em Planejar, Compartilhado. ' +
+        '<p class="small">Mande este código para a outra pessoa colar em Dividir, Pessoas. ' +
         'Vale 24 horas e uma vez só.</p>' +
         '<textarea id="comp-codigo-texto" rows="3" readonly>' + esc(r2.codigo) + '</textarea>' +
         '<button class="btn sec" id="comp-copiar">Copiar código</button>';
@@ -212,8 +200,8 @@ async function ligarCompartilhado() {
       dados.compartilhadoNome = meuNome(); await salvar();
       const r2 = await apiSync('/api/compartilhado/aceitar', { method: 'POST',
         body: JSON.stringify({ codigo, nome: meuNome() }) });
-      const sucesso = 'Pareado com ' + r2.nome + '. Agora toque num gasto em ' +
-        'Movimentações e use Dividir com parceiro: o aviso vai sozinho para o app dele(a).';
+      const sucesso = 'Pareado com ' + r2.nome + '. Agora toque num gasto no ' +
+        'Extrato e divida: o aviso vai sozinho para o app dele(a).';
       avisarPareamento(sucesso);
       alert(sucesso);
       render();
@@ -325,49 +313,3 @@ async function ligarCompartilhado() {
     } catch (e) { botao.disabled = false; msg('Não consegui criar o grupo: ' + e.message); }
   });
 }
-async function dividirComParceiro(m) {
-  const r = dados.compartilhadoResumo || await atualizarCompartilhado(false);
-  const ativos = (r?.parceiros || []).filter(p => p.ativo);
-  if (!ativos.length) {
-    alert('Você ainda não pareou com ninguém. Vá em Planejar, Compartilhado, gere um código ' +
-      'e mande para a pessoa, ou cole o código que ela te mandou. Depois volte aqui.');
-    view = 'planejar'; render(); return;
-  }
-  const total = Math.abs(+m.amount || 0);
-  const opcoes = ativos.map((p, i) => (i + 1) + '. ' + p.nome)
-    .concat((r.grupos || []).map((g, i) => (ativos.length + i + 1) + '. Grupo ' + g.nome));
-  const escolha = prompt('Dividir "' + m.desc + '" (' + fmt(total) + ') com quem?\n' +
-    opcoes.join('\n') + '\n\nDivisão igual é o padrão.', '1');
-  if (!escolha) return;
-  const indice = (+escolha || 1) - 1;
-  let corpo;
-  if (indice < ativos.length) {
-    const parceiro = ativos[indice];
-    const igual = Math.round(total / 2 * 100) / 100;
-    const parteDele = prompt('Parte de ' + parceiro.nome + ' (R$). Igual seria ' + fmt(igual) +
-      '. Mude só se a divisão for diferente.', String(igual).replace('.', ','));
-    if (!parteDele) return;
-    const valorDele = parseFloat(String(parteDele).replace(',', '.'));
-    if (!(valorDele > 0) || valorDele >= total) { alert('A parte dele(a) precisa ser maior que zero e menor que o total.'); return; }
-    corpo = { parceiroId: parceiro.id, descricao: m.desc, data: m.date, total,
-      parteMinha: Math.round((total - valorDele) * 100) / 100 };
-  } else {
-    const grupo = (r.grupos || [])[indice - ativos.length];
-    if (!grupo) { alert('Escolha um número da lista.'); return; }
-    corpo = { grupoId: grupo.id, descricao: m.desc, data: m.date, total };
-  }
-  mostrarToast('Dividindo e avisando o outro app...');
-  try {
-    const r2 = await apiSync('/api/compartilhado/dividir', { method: 'POST',
-      body: JSON.stringify(corpo) });
-    dados.compartilhadoResumo = r2.resumo; await salvar(); esconderToast(); fecharDlg(); render();
-    const fila = (r2.resumo.fila || []).length;
-    alert(fila
-      ? 'Gasto dividido e guardado. O aviso ficou na fila e reenvia sozinho quando o outro app responder.'
-      : 'Gasto dividido e aviso enviado. O outro app já registrou a parte dele(a) e o saldo atualizou dos dois lados.');
-  } catch (e) {
-    esconderToast();
-    alert('Não consegui dividir: ' + e.message);
-  }
-}
-

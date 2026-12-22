@@ -45,7 +45,7 @@ function passosTour() {
         texto: 'Se você usa o Muse, dá para ligar seu assistente ao Financeiro para ler resumos, sugerir categorias e criar regras com sua aprovação. O passo a passo está no README do projeto.' });
   }
   passos.push({ view: 'planejar', seletor: '#comp-card', titulo: 'Compartilhado',
-    texto: 'Divida gastos com outra pessoa que usa o Financeiro: pareie uma vez por código, marque o gasto como dividido e o app dela recebe o aviso sozinho, com saldo de quem deve para quem.' });
+    texto: 'Toque em Dividir, ou num gasto do Extrato. Pareie uma vez por código; o app da outra pessoa recebe o aviso sozinho e os dois veem quem deve para quem.' });
   passos.push({ view: 'planejar', seletor: '#meta-criar', titulo: 'Planejamento',
     texto: 'Metas com aporte calculado, simulador de compra parcelada, calendário financeiro, relatório mensal, previsão de fatura, orçamento sugerido, fechamento do mês, exportação, modo viagem e divisão de despesa ficam na aba Planejar.' });
   passos.push({ view: 'inicio', seletor: '#novo-lanc', titulo: 'Pronto',

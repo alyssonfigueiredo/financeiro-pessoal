@@ -292,7 +292,7 @@ Em **Planejar**, e com cartões na tela inicial:
 - **Modo viagem**: destino, datas e teto total/diário; gasto por dia,
   restante e dias acima do teto na tela inicial. Câmbio é manual, informado
   por você; o app não busca cotação externa.
-- **Divisão de despesa**: toque numa despesa, Dividir despesa, informe as
+- **Divisão de despesa**: toque numa despesa, Editar, Dividir com quem não usa o app, informe as
   pessoas; o texto e o link de cobrança ficam prontos nos Ajustes. Pix
   recebido compatível baixa a divisão; se houver mais de um candidato do
   mesmo valor, nada baixa sozinho e o app avisa a ambiguidade.
@@ -302,12 +302,12 @@ Em **Planejar**, e com cartões na tela inicial:
 Divida gastos com outra pessoa que também usa o Financeiro, tipo Splitwise,
 sem servidor central: os dois apps conversam direto um com o outro.
 
-1. Em **Planejar, Compartilhado**, escreva seu nome e toque em **Gerar
+1. Em **Dividir** (botão no Início), abra Pessoas, escreva seu nome e toque em **Gerar
    código para mandar**. Mande o código para a outra pessoa. Vale 24 horas
    e uma vez só.
-2. A outra pessoa cola o código no app dela, em Planejar, Compartilhado, e
+2. A outra pessoa cola o código no app dela, em Dividir, Pessoas, e
    toca em **Parear com esse código**. Pronto: os dois ficam ligados.
-3. Toque num gasto em **Movimentações** e use **Dividir com parceiro**.
+3. Toque num gasto em **Extrato** e escolha a pessoa em **Dividir com**.
    Divisão igual é o padrão; dá para ajustar a parte da outra pessoa.
    O app dela recebe o aviso sozinho e registra a parte dela.
 4. Os dois veem o **saldo líquido**, quem deve para quem, e o histórico.
