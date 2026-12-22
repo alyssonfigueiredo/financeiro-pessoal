@@ -8,8 +8,8 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - run: node testes.mjs
@@ -22,7 +22,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" financeiro-pessoal.zip \
-            --title "Financeiro Pessoal $GITHUB_REF_NAME" \
-            --notes "Baixe o arquivo financeiro-pessoal.zip abaixo, descompacte e siga o passo a passo do README." \
-            --latest
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME já existe; substituindo o ZIP pelo gerado aqui."
+            gh release upload "$GITHUB_REF_NAME" financeiro-pessoal.zip --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" financeiro-pessoal.zip \
+              --title "Financeiro Pessoal $GITHUB_REF_NAME" \
+              --notes "Baixe o arquivo financeiro-pessoal.zip abaixo, descompacte e siga o passo a passo do README." \
+              --latest
+          fi
