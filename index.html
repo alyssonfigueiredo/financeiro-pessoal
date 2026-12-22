@@ -200,8 +200,8 @@ details>summary::-webkit-details-marker{display:none}
 .grupo-dia{padding:4px 16px}
 .cartao{background:linear-gradient(140deg,rgba(76,195,221,.3),rgba(124,92,255,.25))}
 .cartao .val{font-size:34px;font-weight:700;margin:2px 0 10px}
-.saldo-par{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.saldo-par .val{font-size:26px;font-weight:700}
+.saldo-par{flex-wrap:wrap;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.saldo-par .val{white-space:nowrap;font-size:26px;font-weight:700}
 .saldo-par .chips{margin:0}
 .valorzao{display:flex;align-items:center;gap:8px;font-size:18px}
 .valorzao input{font-size:32px;font-weight:700;margin:0;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0}
@@ -212,6 +212,18 @@ dialog details.bloco{margin:10px 0}
 nav{left:12px;right:12px;max-width:520px;margin:0 auto;background:rgba(18,26,36,.82);backdrop-filter:blur(30px) saturate(180%);-webkit-backdrop-filter:blur(30px) saturate(180%);border-radius:32px;align-items:center}
 nav button.ativo{background:none;color:var(--cyan)}
 nav #novo-lanc{flex:0 0 56px;height:56px;padding:0;border-radius:28px;background:var(--cyan);color:#06202e;font-size:28px;box-shadow:0 6px 20px rgba(76,195,221,.45)}
+/* Botão de lançar sempre no centro, mesmo com aba a mais (ex.: Terceiros). */
+nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr)) 64px repeat(6,minmax(0,1fr))}
+nav button[data-view]{grid-column:span 3;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+nav:has(>button:nth-child(6)) #novo-lanc~button{grid-column:span 2;font-size:10px;padding-left:0;padding-right:0}
+nav #novo-lanc{width:56px;justify-self:center}
+/* No iPhone o campo de data estoura a largura da folha. */
+input,select,textarea{min-width:0;max-width:100%}
+input[type=date],input[type=month]{-webkit-appearance:none;appearance:none;display:block;min-height:50px;text-align:left}
+input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
+dialog{overflow-x:hidden}
+/* Descrição de banco sem espaço não empurra o valor para fora. */
+.mov>div:not(.valor):not(.mov-icone),.ficha-topo>div,.linha>*:first-child{min-width:0;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -774,7 +786,13 @@ function htmlSaldos() {
 
 function telaDividir() {
   const recentes = gastosRecentes();
-  return '<div class="card">' + (htmlSaldos() || '<p class="small">Pareie com alguém abaixo para dividir gastos. É uma vez só.</p>') + '</div>' +
+  const pareado = compAtivos().length > 0;
+  const pessoas = '<details class="card" id="pessoas" ' + (convidarAberto || !pareado ? 'open' : '') +
+    '><summary>' + (pareado ? 'Pessoas, convites e histórico' : 'Parear com alguém (uma vez só)') +
+    '</summary>' + htmlCompartilhadoAjustes() + '</details>';
+  // Sem ninguém pareado não há o que dividir ainda: parear é a tela.
+  if (!pareado) return pessoas;
+  return '<div class="card">' + htmlSaldos() + '</div>' +
     '<div class="card"><h2>O que dividir?</h2><div class="chips">' +
     recentes.map(m => '<button type="button" class="chip gasto' + (gastoEscolhido === String(m.id) ? ' on' : '') +
       '" data-id="' + esc(m.id) + '">' + esc((m.desc || 'Sem descrição').slice(0, 22)) + '</button>').join('') +
@@ -783,8 +801,7 @@ function telaDividir() {
     '<label class="valorzao"><span>R$</span><input id="div-valor" inputmode="decimal" aria-label="Valor" placeholder="0,00"></label>' +
     '<h2>Com quem?</h2><div id="div-escolha"></div>' +
     '<button class="btn" id="div-enviar">Dividir</button></div>' +
-    '<details class="card" id="pessoas" ' + (convidarAberto || !compAtivos().length ? 'open' : '') +
-    '><summary>Pessoas, convites e histórico</summary>' + htmlCompartilhadoAjustes() + '</details>';
+    pessoas;
 }
 
 function ligarTelaDividir() {
@@ -3694,7 +3711,7 @@ function cabecalho() {
     planejar: ['Planejar', 'Metas, contas e divisão'],
     dividir: ['Dividir', 'Quem deve para quem'],
     ajustes: ['Ajustes', 'Bancos, categorias e backup']
-  }[view] || ['Financeiro', ''];
+  }[view] || [document.querySelector('#nav button[data-view="' + view + '"]')?.lastChild?.textContent || 'Financeiro', ''];
   const h = $('#titulo'); if (h) h.textContent = titulo;
   $('#cabecalho-sub').textContent = sub;
 }

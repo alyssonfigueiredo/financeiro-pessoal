@@ -126,7 +126,13 @@ function htmlSaldos() {
 
 function telaDividir() {
   const recentes = gastosRecentes();
-  return '<div class="card">' + (htmlSaldos() || '<p class="small">Pareie com alguém abaixo para dividir gastos. É uma vez só.</p>') + '</div>' +
+  const pareado = compAtivos().length > 0;
+  const pessoas = '<details class="card" id="pessoas" ' + (convidarAberto || !pareado ? 'open' : '') +
+    '><summary>' + (pareado ? 'Pessoas, convites e histórico' : 'Parear com alguém (uma vez só)') +
+    '</summary>' + htmlCompartilhadoAjustes() + '</details>';
+  // Sem ninguém pareado não há o que dividir ainda: parear é a tela.
+  if (!pareado) return pessoas;
+  return '<div class="card">' + htmlSaldos() + '</div>' +
     '<div class="card"><h2>O que dividir?</h2><div class="chips">' +
     recentes.map(m => '<button type="button" class="chip gasto' + (gastoEscolhido === String(m.id) ? ' on' : '') +
       '" data-id="' + esc(m.id) + '">' + esc((m.desc || 'Sem descrição').slice(0, 22)) + '</button>').join('') +
@@ -135,8 +141,7 @@ function telaDividir() {
     '<label class="valorzao"><span>R$</span><input id="div-valor" inputmode="decimal" aria-label="Valor" placeholder="0,00"></label>' +
     '<h2>Com quem?</h2><div id="div-escolha"></div>' +
     '<button class="btn" id="div-enviar">Dividir</button></div>' +
-    '<details class="card" id="pessoas" ' + (convidarAberto || !compAtivos().length ? 'open' : '') +
-    '><summary>Pessoas, convites e histórico</summary>' + htmlCompartilhadoAjustes() + '</details>';
+    pessoas;
 }
 
 function ligarTelaDividir() {
