@@ -367,6 +367,12 @@ Compartilhado: o estado recarrega do servidor sem cache e o app confere o
 pareamento sozinho, recriando o registro que faltar sem código novo. O botão
 **Conferir pareamento** faz a mesma conferência na hora e mostra o resultado.
 
+### Ajustes de layout (v2.0.7)
+
+Botão de lançar centralizado mesmo com aba a mais, folha de lançamento
+alinhada no iPhone, tela Dividir começa pelo pareamento e descrições longas
+não quebram o layout.
+
 ### Novo layout e divisão na movimentação (v2.0.6)
 
 Visual novo, com o botão de lançar no centro da barra e Ajustes no topo, e a
