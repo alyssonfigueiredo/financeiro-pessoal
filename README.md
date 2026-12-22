@@ -326,5 +326,17 @@ da compra quando o Pluggy entrega. Compra parcelada nova, a parcela 1,
 conta uma vez no mês da compra. Crédito em conta corrente conta como
 receita por padrão, exceto transferência entre suas contas, pagamento de
 fatura, aplicação ou resgate e empréstimo. Na tela inicial, o cartão
-**Como o mês é composto** separa compras do mês, parcelas antigas neutras,
-fatura e transferências neutras e receitas, para conferir o total.
+**Como o mês é composto** abre a mesma conta do topo em linhas: receitas,
+saídas de despesa, menos estornos e créditos dentro das despesas, igual às
+despesas suas e ao saldo. Gasto de terceiro fica em linha própria, fora das
+suas despesas. Movimento neutro aparece separado em entradas, saídas e
+diferença, sem somar tudo como gasto, porque transferência entre contas e
+aplicação/resgate fazem o mesmo dinheiro girar várias vezes.
+
+### Totais e duplicatas (correção da v2.0.1)
+
+Duplicata provável só avisa com evidência forte: mesma cobrança em minutos
+próximos ou a mesma cobrança vinda de fontes diferentes, como banco e
+importação. Pedágio, Pix, recarga e compra repetida comum no mesmo dia, em
+horários diferentes, não avisam. Sem horário do banco, valor e data iguais
+não bastam. Tocar em Ignorar guarda o padrão daquela cobrança repetida.

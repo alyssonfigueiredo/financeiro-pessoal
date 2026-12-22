@@ -198,14 +198,14 @@ r = await worker.fetch(req('/api/atualizacao', { headers: cabecalhoDono }), env)
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.0' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.1' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
 r = await worker.fetch(req('/api/atualizacao'), envAtualizacao);
 confere('atualização sem Access recebe 403', r.status === 403);
 
-const chamadasJa = cenarioAtualizacao({ tag: 'v2.0.0' });
+const chamadasJa = cenarioAtualizacao({ tag: 'v2.0.1' });
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), envAtualizacao);
 infoAtualizacao = await r.json();
 confere('já atualizado: não chama o Cloudflare',
@@ -349,8 +349,8 @@ let dadosAuto = { config: { contas: [{ id: 'c6', name: 'C6', type: 'Conta corren
       { id: 'mercado', name: 'Mercado', color: '#111', budget: 100, kw: ['mercado'] },
       { id: 'outros', name: 'Outros', color: '#999', budget: 0, kw: [] } ], catRules: {} },
   movimentacoes: [
-    { id: 'a1', date: '2026-12-20', desc: 'MERCADO X', amount: -90, account: 'c6', category: 'mercado', kind: 'expense' },
-    { id: 'a2', date: '2026-12-21', desc: 'MERCADO X', amount: -90, account: 'c6', category: 'outros', kind: 'expense' },
+    { id: 'pluggy-a1', date: '2026-12-20', desc: 'MERCADO X', amount: -90, account: 'c6', category: 'mercado', kind: 'expense', origem: 'banco' },
+    { id: 'import-a2', date: '2026-12-21', desc: 'MERCADO X', amount: -90, account: 'c6', category: 'outros', kind: 'expense', origem: 'importacao' },
     { id: 'a3', date: '2026-12-10', desc: 'STREAMING Y', amount: -30, account: 'c6', category: 'outros', kind: 'expense' },
     { id: 'a4', date: '2026-11-10', desc: 'STREAMING Y', amount: -20, account: 'c6', category: 'outros', kind: 'expense' },
     { id: 'a5', date: '2026-10-10', desc: 'STREAMING Y', amount: -20, account: 'c6', category: 'outros', kind: 'expense' } ] };
@@ -377,7 +377,7 @@ const contextoAuto = `
 `;
 eval(contextoAuto + trechoAuto + `
   ;globalThis.auto = { extrairBoleto, detectarAvisos, previsaoMes, aplicarRetroativo,
-    desfazerRetroativo, criarCategoria, editarCategoria, excluirCategoria, pessoasPix };`);
+    desfazerRetroativo, criarCategoria, editarCategoria, excluirCategoria, pessoasPix, ehDuplicataProvavel };`);
 const boleto = globalThis.auto.extrairBoleto(
   'Energia Elétrica Exemplo\nValor do documento: R$ 1.234,56\nVencimento: 10/01/2027\nPague pelo Pix');
 confere('parser de boleto acha valor, vencimento e descrição',
@@ -579,8 +579,9 @@ confere('worker guarda paymentType, purchaseDate e billId do Pluggy',
   ['payment_type','purchase_date','bill_id','meta.paymentType','meta.purchaseDate','meta.billId',
    'INSERT OR IGNORE INTO movimentacoes'].every(t => fs.readFileSync('./_worker.js', 'utf8').includes(t)));
 confere('conferência didática da composição do mês na tela',
-  ['Como o mês é composto','Parcelas de compras antigas (neutras)',
-   'Fatura e transferências próprias (neutras)','reclassificadas']
+  ['Como o mês é composto','Despesas suas, igual ao topo',
+   'Menos estornos e créditos dentro das despesas','Entradas neutras','Saídas neutras',
+   'Diferença dos neutros','Gastos de terceiros, fora das suas despesas','reclassificadas']
     .every(t => html.includes(t)));
 const extratoItau = [
   { desc: 'TRANSFERENCIA ENTRE CONTAS', amount: -3000, account: 'conta_1', date: '2026-12-03' },
@@ -601,6 +602,62 @@ confere('extrato Itaú: nem tudo vira gasto, neutros separados',
 confere('heurística de transferência própria entre contas e lista de neutros',
   html.includes('parTransferenciaPropria') && html.includes('id="neutros-lista"') &&
   html.includes('Conferir os ') && html.includes('mov-neutro'));
+
+
+// v2.0.1: totais reconciliados e duplicata menos sensível.
+const trechoComp = script.slice(script.indexOf('function composicaoMesDados'),
+  script.indexOf('function classificar(m)'));
+const movsComp = [
+  { id: 'c1', date: '2026-12-05', desc: 'SALARIO', amount: 25771.24, account: 'c6', category: 'receita', kind: 'income' },
+  { id: 'c2', date: '2026-12-06', desc: 'CARTAO', amount: -13161.48, account: 'c6cc_1', category: 'outros', kind: 'expense' },
+  { id: 'c3', date: '2026-12-07', desc: 'OUTRAS', amount: -11869.49, account: 'c6', category: 'outros', kind: 'expense' },
+  { id: 'c4', date: '2026-12-08', desc: 'ESTORNO DENTRO DA DESPESA', amount: 1401.84, account: 'c6', category: 'outros', kind: 'expense' },
+  { id: 'c5', date: '2026-12-09', desc: 'GASTO DE TERCEIRO', amount: -2803.68, account: 'c6cc_1', category: 'a-receber', kind: 'neutral' },
+  { id: 'c6', date: '2026-12-10', desc: 'APLICACAO', amount: -100000, account: 'c6', category: 'investimentos', kind: 'neutral' },
+  { id: 'c7', date: '2026-12-11', desc: 'RESGATE', amount: 90000, account: 'c6', category: 'investimentos', kind: 'neutral' },
+  { id: 'c8', date: '2026-12-12', desc: 'LOJA PARC 03/10', amount: -2231.58, account: 'c6cc_1', category: 'cartao', kind: 'neutral', parc: '3/10' } ];
+globalThis.dadosCompTeste = { movimentacoes: movsComp };
+eval(`
+  var dados = globalThis.dadosCompTeste;
+  const movs = () => dados.movimentacoes;
+  const ehContaCartao = m => /cc/.test(m.account || '');
+  const motivoNeutro = m => m.kind !== 'neutral' ? null : (m.parc && !/^1\\//.test(m.parc) ? 'parcela-antiga' : 'transferencia');
+  let mesAtual = '2026-12';
+` + trechoComp + ';globalThis.compTeste = composicaoMesDados;');
+const comp = globalThis.compTeste('2026-12');
+confere('composição reconcilia com o topo: saídas menos créditos igual despesas suas',
+  Math.abs(comp.despesasSaidas - 25030.97) < 0.01 &&
+  Math.abs(comp.creditosDespesa - 1401.84) < 0.01 &&
+  Math.abs(comp.despesas - 23629.13) < 0.01 &&
+  Math.abs(comp.receitas - 25771.24) < 0.01 &&
+  Math.abs(comp.saldo - 2142.11) < 0.01 &&
+  Math.abs(comp.comprasCartao + comp.outrasDespesas - comp.despesas) < 0.01);
+confere('gasto de terceiro fica fora das despesas suas, em linha própria',
+  Math.abs(comp.terceirosSaidas - 2803.68) < 0.01 && comp.qtdTerceiros === 1);
+confere('neutros separados em entradas, saídas e diferença, sem soma bruta',
+  Math.abs(comp.neutrosEntradas - 90000) < 0.01 &&
+  Math.abs(comp.neutrosSaidas - 105035.26) < 0.01 &&
+  Math.abs(comp.neutrosLiquido + 15035.26) < 0.01 &&
+  Math.abs(comp.parcelasAntigasSaidas - 2231.58) < 0.01);
+const dup = globalThis.auto.ehDuplicataProvavel;
+confere('pedágios mesmo dia em horários diferentes não avisam',
+  dup({ id: 't1', date: '2026-12-20', time: '08:10', desc: 'C6TAG PEDAGIO', amount: -12.5, account: 'c6' },
+      { id: 't2', date: '2026-12-20', time: '18:40', desc: 'C6TAG PEDAGIO', amount: -12.5, account: 'c6' }) === false);
+confere('Pix mesmo valor em horários diferentes não avisa',
+  dup({ id: 'p1', date: '2026-12-20', time: '09:00', desc: 'PIX ENVIADO PARA MARIA', amount: -60, account: 'c6' },
+      { id: 'p2', date: '2026-12-20', time: '15:30', desc: 'PIX ENVIADO PARA MARIA', amount: -60, account: 'c6' }) === false);
+confere('pedágio e Pix sem horário do banco não avisam só por valor e data',
+  dup({ id: 't3', date: '2026-12-20', desc: 'C6TAG PEDAGIO', amount: -12.5, account: 'c6' },
+      { id: 't4', date: '2026-12-20', desc: 'C6TAG PEDAGIO', amount: -12.5, account: 'c6' }) === false &&
+  dup({ id: 'p3', date: '2026-12-20', desc: 'PIX ENVIADO PARA MARIA', amount: -60, account: 'c6' },
+      { id: 'p4', date: '2026-12-20', desc: 'PIX ENVIADO PARA MARIA', amount: -60, account: 'c6' }) === false);
+confere('duplicata real de importação, fontes diferentes, ainda avisa',
+  dup({ id: 'pluggy-1', date: '2026-12-20', desc: 'SUPERMERCADO X', amount: -120, account: 'c6', origem: 'banco' },
+      { id: 'import-1', date: '2026-12-21', desc: 'SUPERMERCADO X LOJA', amount: -120, account: 'c6', origem: 'importacao' }) === true);
+confere('mesma cobrança em minutos próximos avisa e ignorar guarda o padrão',
+  dup({ id: 'm1', date: '2026-12-20', time: '10:00', desc: 'LOJA Y', amount: -80, account: 'c6' },
+      { id: 'm2', date: '2026-12-20', time: '10:04', desc: 'LOJA Y', amount: -80, account: 'c6' }) === true &&
+  html.includes("add('dup-padrao-' + padrao"));
 
 // Compartilhado v2.0: dois lados pareando e dividindo, com mocks.
 function bancoComp() {
@@ -722,9 +779,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com parceiro',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.0 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.0'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.0'"));
+confere('versão 2.0.1 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.1'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.1'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.

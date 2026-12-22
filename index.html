@@ -743,47 +743,102 @@ async function reclassificarAutomaticas() {
   dados.versaoClassificacao = 3;
   return mudaram;
 }
+function composicaoMesDados(ym) {
+  ym = ym || mesAtual;
+  const doMes = movs().filter(m => String(m.date).startsWith(ym));
+  const valor = m => +m.amount || 0;
+  const somaSinal = f => doMes.filter(f).reduce((s, m) => s + valor(m), 0);
+  const saidas = f => doMes.filter(m => f(m) && valor(m) < 0)
+    .reduce((s, m) => s - valor(m), 0);
+  const entradas = f => doMes.filter(m => f(m) && valor(m) > 0)
+    .reduce((s, m) => s + valor(m), 0);
+  const qtd = f => doMes.filter(f).length;
+  const ehDespesa = m => m.kind === 'expense';
+  const ehReceita = m => m.kind === 'income';
+  const ehNeutro = m => m.kind === 'neutral';
+  const ehTerceiro = m => ehNeutro(m) && ['a-receber'].includes(m.category);
+  const receitas = somaSinal(ehReceita);
+  const despesasSaidas = saidas(ehDespesa);
+  const creditosDespesa = entradas(ehDespesa);
+  // O topo usa o líquido: saídas menos estornos/créditos lançados como
+  // despesa. Somar valor absoluto aqui fazia a composição divergir do topo.
+  const despesas = despesasSaidas - creditosDespesa;
+  const neutros = doMes.filter(ehNeutro)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const neutrosEntradas = entradas(ehNeutro);
+  const neutrosSaidas = saidas(ehNeutro);
+  const parcelasAntigasSaidas = saidas(m => motivoNeutro(m) === 'parcela-antiga');
+  const terceirosSaidas = saidas(ehTerceiro);
+  return {
+    doMes, receitas, receitasEntradas: entradas(ehReceita),
+    receitasSaidas: saidas(ehReceita), qtdReceitas: qtd(ehReceita),
+    despesasSaidas, creditosDespesa, despesas, qtdDespesas: qtd(ehDespesa),
+    saldo: receitas - despesas,
+    comprasCartao: -somaSinal(m => ehDespesa(m) && ehContaCartao(m)),
+    outrasDespesas: -somaSinal(m => ehDespesa(m) && !ehContaCartao(m)),
+    neutros, neutrosEntradas, neutrosSaidas,
+    neutrosLiquido: neutrosEntradas - neutrosSaidas,
+    parcelasAntigasSaidas, qtdParcelasAntigas: qtd(m => motivoNeutro(m) === 'parcela-antiga'),
+    terceirosSaidas, qtdTerceiros: qtd(ehTerceiro),
+    faturaTransferSaidas: Math.max(0, neutrosSaidas - parcelasAntigasSaidas - terceirosSaidas)
+  };
+}
 function htmlComposicaoMes() {
   if (!dados || !movs().length) return '';
-  const doMes = movs().filter(m => String(m.date).startsWith(mesAtual));
-  const soma = f => doMes.filter(f).reduce((s, m) => s + Math.abs(+m.amount || 0), 0);
-  const compras = soma(m => m.kind === 'expense' && ehContaCartao(m));
-  const outrasDespesas = soma(m => m.kind === 'expense' && !ehContaCartao(m));
-  const parcelasAntigas = soma(m => motivoNeutro(m) === 'parcela-antiga');
-  const faturaTransfer = soma(m => m.kind === 'neutral' && motivoNeutro(m) !== 'parcela-antiga');
-  const receitas = soma(m => m.kind === 'income');
+  const c = composicaoMesDados(mesAtual);
   const aviso = dados.avisoReclassificacao;
-  const qtd = f => doMes.filter(f).length;
-  const neutros = doMes.filter(m => m.kind === 'neutral')
-    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  return '<div class="card"><h2>Como o mês é composto</h2>' +
-    '<div class="linha"><span class="rot">Despesas (' + qtd(m => m.kind === 'expense') + ' movimentações)</span><strong>' + fmt(compras + outrasDespesas) + '</strong></div>' +
-    '<div class="linha"><span class="rot">Receitas (' + qtd(m => m.kind === 'income') + ' movimentações)</span><strong class="pos">' + fmt(receitas) + '</strong></div>' +
-    '<div class="linha"><span class="rot">Neutros, não entram no saldo (' + neutros.length + ' movimentações)</span><strong>' + fmt(parcelasAntigas + faturaTransfer) + '</strong></div>' +
-    '<div class="linha"><span class="rot">Compras e gastos do mês no cartão</span><span>' + fmt(compras) + '</span></div>' +
-    '<div class="linha"><span class="rot">Outras despesas do mês</span><span>' + fmt(outrasDespesas) + '</span></div>' +
-    '<div class="linha"><span class="rot">Receitas em conta</span><span class="pos">' + fmt(receitas) + '</span></div>' +
-    '<div class="linha"><span class="rot">Parcelas de compras antigas (neutras)</span><span>' + fmt(parcelasAntigas) + '</span></div>' +
-    '<div class="linha"><span class="rot">Fatura e transferências próprias (neutras)</span><span>' + fmt(faturaTransfer) + '</span></div>' +
-    '<p class="small">Parcela antiga não entra de novo na despesa: a compra já contou quando foi feita. ' +
-    'Compra parcelada nova, a parcela 1, conta uma vez no mês da compra. ' +
-    'Crédito em conta corrente conta como receita, exceto transferência entre suas contas, ' +
-    'aplicação ou resgate, empréstimo e pagamento de fatura.' +
+  const linha = (rotulo, valor, forte, classe) =>
+    '<div class="linha"><span class="rot">' + rotulo + '</span>' +
+    (forte ? '<strong class="' + (classe || '') + '">' : '<span class="' + (classe || '') + '">') +
+    fmt(valor) + (forte ? '</strong>' : '</span>') + '</div>';
+  let html = '<div class="card"><h2>Como o mês é composto</h2>' +
+    '<p class="small">É a mesma conta do topo, aberta em linhas.</p>' +
+    linha('Receitas suas (' + c.qtdReceitas + ' movimentações)', c.receitas, true, 'pos');
+  if (c.receitasSaidas > 0.005)
+    html += linha('Entradas de receita', c.receitasEntradas) +
+      linha('Menos saídas lançadas como receita', -c.receitasSaidas);
+  html += linha('Saídas lançadas como despesa (' + c.qtdDespesas + ' movimentações)', c.despesasSaidas);
+  if (c.creditosDespesa > 0.005)
+    html += linha('Menos estornos e créditos dentro das despesas', -c.creditosDespesa);
+  html += linha('Despesas suas, igual ao topo', c.despesas, true) +
+    linha('Saldo do mês: receitas menos despesas suas', c.saldo, true, c.saldo >= 0 ? 'pos' : '') +
+    linha('Dessas despesas, no cartão', c.comprasCartao) +
+    linha('Dessas despesas, fora do cartão', c.outrasDespesas);
+  if (c.terceirosSaidas > 0.005)
+    html += linha('Gastos de terceiros, fora das suas despesas (' + c.qtdTerceiros + ')',
+      c.terceirosSaidas) +
+      '<p class="small">Gasto de terceiro não entra nas suas despesas nem no saldo.</p>';
+  html += '<div class="linha"><span class="rot">Movimentos neutros (' + c.neutros.length +
+      ' movimentações)</span><span>não entram no saldo</span></div>' +
+    linha('Entradas neutras', c.neutrosEntradas) +
+    linha('Saídas neutras', c.neutrosSaidas) +
+    linha('Diferença dos neutros', c.neutrosLiquido) +
+    '<p class="small">Neutro é dinheiro girando: transferência entre suas contas, ' +
+    'aplicação e resgate, pagamento de fatura e parcela antiga. O mesmo dinheiro ' +
+    'pode passar várias vezes, por isso não somamos tudo como se fosse gasto do mês.</p>';
+  if (c.parcelasAntigasSaidas > 0.005)
+    html += linha('Saídas neutras de parcelas antigas (' + c.qtdParcelasAntigas + ')',
+      c.parcelasAntigasSaidas);
+  if (c.faturaTransferSaidas > 0.005)
+    html += linha('Saídas neutras de fatura, transferência e aplicação',
+      c.faturaTransferSaidas);
+  html += '<p class="small">Parcela antiga não conta de novo: a compra já contou quando foi feita. ' +
+    'Compra parcelada nova conta uma vez, no mês da compra.' +
     (aviso ? ' Na última correção automática, ' + aviso.qtd + ' movimentações foram ajustadas.' : '') +
-    '</p>' +
-    (neutros.length ? '<button class="btn sec" id="neutros-ver">Conferir os ' + neutros.length +
+    '</p>';
+  if (c.neutros.length)
+    html += '<button class="btn sec" id="neutros-ver">Conferir os ' + c.neutros.length +
       ' neutros do mês</button><div id="neutros-lista" hidden>' +
-      neutros.slice(0, 60).map(m => '<div class="mov mov-neutro" data-id="' + esc(m.id) + '">' +
+      c.neutros.slice(0, 60).map(m => '<div class="mov mov-neutro" data-id="' + esc(m.id) + '">' +
         '<div><div class="desc">' + esc(m.desc || '(sem descrição)') + '</div>' +
         '<div class="info">' + dataBR(m.date) + ' · ' + esc(nomeConta(m.account)) +
         ' · ' + (motivoNeutro(m) === 'parcela-antiga' ? 'parcela antiga' :
           motivoNeutro(m) === 'fatura' ? 'fatura' : 'transferência/aplicação') +
         '</div></div><div class="valor">' + fmt(+m.amount || 0) + '</div></div>').join('') +
       '<p class="small">Toque num neutro para corrigir se ele deveria ser despesa ou receita. ' +
-      'Correção sua não é desfeita pela reclassificação automática.</p></div>' : '') +
-    '</div>';
+      'Correção sua não é desfeita pela reclassificação automática.</p></div>';
+  return html + '</div>';
 }
-
 function classificar(m) {
   // Regras gerais, válidas para qualquer pessoa:
   // pagamento de fatura, transferência entre contas próprias e aplicação ou
@@ -1056,7 +1111,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.0';
+const VERSAO_APP = '2.0.1';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
@@ -1210,21 +1265,82 @@ function extrairBoleto(texto) {
   return { valor, vencimento, descricao };
 }
 
+
+function horarioMov(m) {
+  const bruto = [m.time, m.hora, m.horario, m.datetime, m.dateTime, m.date, m.desc]
+    .filter(Boolean).join(' ');
+  const achado = String(bruto).match(/(?:T|\b)([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?\b/);
+  return achado ? (+achado[1]) * 60 + (+achado[2]) : null;
+}
+function fonteMov(m) {
+  const f = m.origem || m.source || m.fonte || m._origem || m._fonte;
+  if (f) return normDesc(f);
+  const id = String(m.id || '');
+  if (/^pluggy[-_]/.test(id)) return 'banco';
+  if (/import|claude/.test(id)) return 'importacao';
+  if (m._manual) return 'manual';
+  if (m._autoKind) return 'banco';
+  return '';
+}
+function ehRepeticaoComum(m) {
+  return /pedagio|c6tag|\btag\b|pix|recarga|uber|99app|estacionamento|transporte|onibus|metro/.test(
+    normDesc(m.desc || '') + ' ' + normDesc(m.category || ''));
+}
+function descParecida(a, b) {
+  const x = normDesc(a).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const y = normDesc(b).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!x || !y) return false;
+  if (x === y || x.includes(y) || y.includes(x)) return true;
+  const tx = new Set(x.split(' ').filter(t => t.length > 2));
+  const ty = new Set(y.split(' ').filter(t => t.length > 2));
+  if (!tx.size || !ty.size) return false;
+  const comuns = [...tx].filter(t => ty.has(t)).length;
+  return comuns / Math.max(tx.size, ty.size) >= 0.7;
+}
+function padraoDuplicata(a, b) {
+  return [a.account || '', Math.abs(+a.amount || 0).toFixed(2),
+    normDesc(a.desc).replace(/\d+/g, '').trim()].join('|');
+}
+function ehDuplicataProvavel(a, b) {
+  if (String(a.id) === String(b.id)) return false;
+  if ((a.account || '') !== (b.account || '')) return false;
+  if (!+a.amount || Math.abs((+a.amount || 0) - (+b.amount || 0)) >= 0.01) return false;
+  if (Math.abs(diasEntre(a.date, b.date)) > 2) return false;
+  if (!descParecida(a.desc, b.desc)) return false;
+  const ha = horarioMov(a), hb = horarioMov(b);
+  if (ha !== null && hb !== null && a.date === b.date)
+    return Math.abs(ha - hb) <= 10;
+  const fa = fonteMov(a), fb = fonteMov(b);
+  // Importação duplicada: a mesma cobrança vinda de duas fontes.
+  if (fa && fb && fa !== fb) return true;
+  // Sem horário e sem fonte diferente, não avisar: pode ser pedágio, Pix
+  // ou compra repetida comum em outro horário do dia.
+  return false;
+}
 function detectarAvisos() {
   const avisos = [];
   const lista = [...movs()].sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const ignorados = new Set(prefsAuto().avisosIgnorados);
   const add = (id, titulo, detalhe) => { if (!ignorados.has(id)) avisos.push({ id, titulo, detalhe }); };
-  // Duplicata provável: mesmo valor e descrição parecida em até 2 dias.
+  // Duplicata provável só com evidência forte. Pedágio, Pix, recarga e
+  // compra repetida comum no mesmo dia, em horários diferentes, são rotina
+  // e não avisam. Sem horário do banco, valor e data iguais também não
+  // bastam: precisa vir de fontes diferentes ou ter horário bem próximo.
+  const padroesDupVistos = new Set();
   for (let i = 0; i < lista.length; i++) {
     for (let j = i + 1; j < lista.length; j++) {
       const a = lista[i], b = lista[j];
       if (diasEntre(a.date, b.date) > 2) break;
-      if (Math.abs((+a.amount || 0) - (+b.amount || 0)) < 0.01 && (+a.amount || 0) !== 0
-          && normDesc(a.desc) === normDesc(b.desc) && String(a.id) !== String(b.id)) {
-        add('dup-' + a.id + '-' + b.id, 'Duplicata provável',
-          (a.desc || '') + ' · ' + fmt(+a.amount || 0) + ' em ' + dataBR(a.date) + ' e ' + dataBR(b.date) + '. Confira se cobrou duas vezes.');
-      }
+      if (!ehDuplicataProvavel(a, b)) continue;
+      const padrao = padraoDuplicata(a, b);
+      if (padroesDupVistos.has(padrao)) continue;
+      padroesDupVistos.add(padrao);
+      // Ignorar guarda o padrão, não só este par: o mesmo tipo de cobrança
+      // repetida não volta a avisar.
+      add('dup-padrao-' + padrao, 'Duplicata provável',
+        (a.desc || '') + ' · ' + fmt(+a.amount || 0) + ' em ' + dataBR(a.date) +
+        ' e ' + dataBR(b.date) + '. Parece a mesma cobrança importada duas vezes. ' +
+        'Se foi cobrança repetida de verdade, toque em Ignorar que não aviso de novo neste padrão.');
     }
   }
   // Assinatura que aumentou: mesma descrição mensal, último valor maior.
@@ -1250,7 +1366,7 @@ function detectarAvisos() {
     }
     // Cobrança repetida: 3+ vezes em 7 dias, mesmo valor.
     for (let i = 0; i + 2 < g.length; i++) {
-      if (diasEntre(g[i].date, g[i + 2].date) <= 7
+      if (!ehRepeticaoComum(g[i]) && diasEntre(g[i].date, g[i + 2].date) <= 7
           && Math.abs((+g[i].amount || 0) - (+g[i + 2].amount || 0)) < 0.01) {
         add('rep-' + k + '-' + g[i].date, 'Cobrança repetida',
           g[i].desc + ' cobrou ' + fmt(Math.abs(+g[i].amount || 0)) + ' três vezes entre ' + dataBR(g[i].date) + ' e ' + dataBR(g[i + 2].date) + '.');
