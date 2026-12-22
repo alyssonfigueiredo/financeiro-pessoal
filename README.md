@@ -1,6 +1,6 @@
 # Financeiro Pessoal, sua cópia
 
-**[Baixar o arquivo do app (ZIP)](https://github.com/alyssonfigueiredo/financeiro-pessoal/archive/refs/heads/main.zip)**
+**[Baixar o arquivo do app (ZIP)](https://github.com/alyssonfigueiredo/financeiro-pessoal/releases/latest/download/financeiro-pessoal.zip)**
 
 Baixe, descompacte e siga o passo a passo abaixo. Quem preferir pode usar o
 botão verde **Code, Download ZIP** no topo desta página, que baixa o mesmo arquivo.
