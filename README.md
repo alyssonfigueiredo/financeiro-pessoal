@@ -81,6 +81,11 @@ previews), crie uma política **Allow** incluindo só o seu e-mail e ative o
 login por código enviado ao e-mail (One-time PIN). Sessão de 30 dias é um
 bom valor.
 
+O servidor confere sozinho o token assinado pelo Access: no primeiro acesso
+guarda a sua equipe e passa a exigi-lo. Se um dia trocar o nome da equipe no
+Cloudflare, crie as variáveis `ACCESS_DOMINIO` (novo-nome.cloudflareaccess.com)
+e `ACCESS_AUD` (o *Application Audience* da aplicação).
+
 ### 3. Crie o banco de dados da sincronização
 
 **Workers & Pages, D1, Create database**, nome `financeiro-pessoal-db`.
@@ -201,6 +206,13 @@ mês", "o que caiu em Outros e deveria ter categoria?", "cria uma regra:
 compra nesse cartão é do meu irmão, marca como neutro", "me avisa de manhã
 se alguma categoria estourar o orçamento".
 
+## Vários aparelhos
+
+O que você lança, corrige, apaga ou planeja passa para os outros aparelhos
+logados com o seu e-mail, pelo seu próprio banco D1. Sincroniza ao abrir, ao
+voltar para o app e logo depois de cada alteração. Se o mesmo item for mudado
+nos dois ao mesmo tempo, vale a alteração sincronizada por último.
+
 ## Automações e categorias (v1.8)
 
 - **Categorias suas**: em Ajustes, Categorias, crie categoria com nome, cor
@@ -250,7 +262,7 @@ se alguma categoria estourar o orçamento".
 
 ## Planejamento (v1.9)
 
-Em **Ajustes, Planejamento**, e com cartões na tela inicial:
+Em **Planejar**, e com cartões na tela inicial:
 
 - **Metas**: nome, valor alvo, prazo e já guardado; o app calcula o aporte
   mensal, mostra progresso e previsão de conclusão. Aporte manual nos
@@ -280,7 +292,7 @@ Em **Ajustes, Planejamento**, e com cartões na tela inicial:
 - **Modo viagem**: destino, datas e teto total/diário; gasto por dia,
   restante e dias acima do teto na tela inicial. Câmbio é manual, informado
   por você; o app não busca cotação externa.
-- **Divisão de despesa**: toque numa despesa, Dividir despesa, informe as
+- **Divisão de despesa**: toque numa despesa, Editar, Dividir com quem não usa o app, informe as
   pessoas; o texto e o link de cobrança ficam prontos nos Ajustes. Pix
   recebido compatível baixa a divisão; se houver mais de um candidato do
   mesmo valor, nada baixa sozinho e o app avisa a ambiguidade.
@@ -290,12 +302,12 @@ Em **Ajustes, Planejamento**, e com cartões na tela inicial:
 Divida gastos com outra pessoa que também usa o Financeiro, tipo Splitwise,
 sem servidor central: os dois apps conversam direto um com o outro.
 
-1. Em **Ajustes, Compartilhado**, escreva seu nome e toque em **Gerar
+1. Em **Dividir** (botão no Início), abra Pessoas, escreva seu nome e toque em **Gerar
    código para mandar**. Mande o código para a outra pessoa. Vale 24 horas
    e uma vez só.
-2. A outra pessoa cola o código no app dela, em Ajustes, Compartilhado, e
+2. A outra pessoa cola o código no app dela, em Dividir, Pessoas, e
    toca em **Parear com esse código**. Pronto: os dois ficam ligados.
-3. Toque num gasto em **Movimentações** e use **Dividir com parceiro**.
+3. Toque num gasto em **Extrato** e escolha a pessoa em **Dividir com**.
    Divisão igual é o padrão; dá para ajustar a parte da outra pessoa.
    O app dela recebe o aviso sozinho e registra a parte dela.
 4. Os dois veem o **saldo líquido**, quem deve para quem, e o histórico.
@@ -354,6 +366,13 @@ Se um lado mostrar a pessoa pareada e o outro não, abra Ajustes,
 Compartilhado: o estado recarrega do servidor sem cache e o app confere o
 pareamento sozinho, recriando o registro que faltar sem código novo. O botão
 **Conferir pareamento** faz a mesma conferência na hora e mostra o resultado.
+
+### Novo layout e divisão na movimentação (v2.0.5)
+
+Visual novo, com o botão de lançar no centro da barra e Ajustes no topo, e a
+aba **Planejar**. Toque num gasto para dividir ali mesmo; a tela **Dividir**
+mostra quem deve para quem. Lançamentos e planejamento passam a sincronizar
+entre seus aparelhos, e o app passa a conferir o login do Cloudflare Access.
 
 ### Valores e atualização (correção da v2.0.3)
 

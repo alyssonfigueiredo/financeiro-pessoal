@@ -36,6 +36,9 @@ async function garantirTabelas(db) {
       kind TEXT, created_at TEXT)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS comp_estado (
       id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT, updated_at TEXT)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS nuvem (
+      id TEXT PRIMARY KEY, json TEXT, alt INTEGER, seq INTEGER)`),
+    db.prepare('CREATE INDEX IF NOT EXISTS nuvem_seq ON nuvem (seq)'),
     db.prepare(`CREATE TABLE IF NOT EXISTS backups (
       id INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT, movimentacoes INTEGER,
       created_at TEXT)`)
@@ -74,7 +77,7 @@ function mapearConta(conta, instituicao) {
   if (/c6/.test(nome)) return cartao ? ('c6cc' + (ultimos4 ? '_' + ultimos4 : '')) : 'c6';
   if (/brasil|ourocard/.test(nome)) return cartao ? ('bbcc' + (ultimos4 ? '_' + ultimos4 : '')) : 'bb';
   if (/santander|unique/.test(nome)) return cartao ? ('santcc' + (ultimos4 ? '_' + ultimos4 : '')) : 'sant';
-  if (/rico|\\bxp\\b/.test(nome)) return 'rico';
+  if (/rico|\bxp\b/.test(nome)) return 'rico';
   if (/mercado pago/.test(nome)) return 'mpcc';
   return (cartao ? 'cartao_' : 'conta_') + (ultimos4 || String(conta.id).slice(0, 6));
 }
@@ -97,13 +100,15 @@ async function sincronizar(env, dias, origem = 'app') {
   const desde = new Date(Date.now() - dias * 86400000).toISOString().slice(0, 10);
   let novas = 0, lidas = 0;
   const contasVistas = [];
-  await Promise.all(itens.map(async (item) => {
+  const lidasPorConta = new Map(); // conta do painel -> contas do Pluggy lidas
+  const buscas = await Promise.allSettled(itens.map(async (item) => {
     const itemInfo = await pluggyGet(apiKey, '/items/' + encodeURIComponent(item.item_id)).catch(() => ({}));
     const instituicao = itemInfo.connector?.name || item.nome || '';
     const contas = await pluggyGet(apiKey, '/accounts?itemId=' + encodeURIComponent(item.item_id));
     for (const conta of (contas.results || [])) {
       const contaId = mapearConta(conta, instituicao);
       contasVistas.push(contaId);
+      const txsDaConta = [];
       let cursor = null;
       for (let pagina = 0; pagina < 10; pagina++) {
         const qs = new URLSearchParams({ accountId: conta.id, dateFrom: desde, dateTo: hoje });
@@ -113,48 +118,81 @@ async function sincronizar(env, dias, origem = 'app') {
           return pluggyGet(apiKey, '/transactions?' + qs2.toString());
         });
         const txs = lote.results || [];
-        const comandos = [];
-        for (const t of txs) {
-          lidas++;
-          const data = dataSP(t.date);
-          if (data > hoje) continue; // parcela futura entra quando vencer
-          const valor = t.type === 'DEBIT' ? -Math.abs(+t.amount || 0) : Math.abs(+t.amount || 0);
-          const desc = String(t.description || t.descriptionRaw || '(sem descrição)').trim();
-          const meta = t.creditCardMetadata || {};
-          const parc = meta.installmentNumber && meta.totalInstallments && meta.totalInstallments > 1
-            ? meta.installmentNumber + '/' + meta.totalInstallments : null;
-          const paymentType = meta.paymentType || t.paymentType || null;
-          const purchaseDate = meta.purchaseDate || t.purchaseDate || null;
-          const billId = meta.billId || t.billId || null;
-          const dedupe = [data, norm(desc), valor.toFixed(2), contaId].join('|');
+        txsDaConta.push(...txs);
+        cursor = lote.next || null;
+        if (!cursor || !txs.length) break;
+      }
+      if (!lidasPorConta.has(contaId)) lidasPorConta.set(contaId, []);
+      lidasPorConta.get(contaId).push({ nome: conta.name || instituicao || contaId, txs: txsDaConta });
+    }
+  }));
+  // Folga de 2 dias: a data em São Paulo pode cair antes do corte em UTC.
+  const corte = new Date(Date.parse(desde) - 2 * 86400000).toISOString().slice(0, 10);
+  for (const [contaId, fontes] of lidasPorConta) {
+    const { results: gravadas } = await db.prepare(
+      'SELECT id, dedupe FROM movimentacoes WHERE account = ? AND date >= ?').bind(contaId, corte).all();
+    const idsGravados = new Set((gravadas || []).map(g => g.id));
+    const chaves = new Set((gravadas || []).map(g => g.dedupe));
+    const porChave = new Map();
+    for (const g of (gravadas || [])) {
+      const base = String(g.dedupe).replace(/\|#\d+$/, '');
+      porChave.set(base, (porChave.get(base) || 0) + 1);
+    }
+    const comandos = [], insercoes = new Set();
+    for (const { nome, txs } of fontes) {
+      // Compras iguais no mesmo dia contam todas. A mesma conexão vinculada
+      // duas vezes (ou id trocado pelo banco) não duplica: cada fonte só
+      // acrescenta o que passa do que já está gravado.
+      const vistos = new Map();
+      for (const t of txs) {
+        lidas++;
+        const data = dataSP(t.date);
+        if (data > hoje) continue; // parcela futura entra quando vencer
+        const valor = t.type === 'DEBIT' ? -Math.abs(+t.amount || 0) : Math.abs(+t.amount || 0);
+        const desc = String(t.description || t.descriptionRaw || '(sem descrição)').trim();
+        const meta = t.creditCardMetadata || {};
+        const parc = meta.installmentNumber && meta.totalInstallments && meta.totalInstallments > 1
+          ? meta.installmentNumber + '/' + meta.totalInstallments : null;
+        const paymentType = meta.paymentType || t.paymentType || null;
+        const purchaseDate = meta.purchaseDate || t.purchaseDate || null;
+        const billId = meta.billId || t.billId || null;
+        const id = 'pluggy-' + t.id;
+        const base = [data, norm(desc), valor.toFixed(2), contaId].join('|');
+        vistos.set(base, (vistos.get(base) || 0) + 1);
+        if (!idsGravados.has(id) && vistos.get(base) > (porChave.get(base) || 0)) {
+          let dedupe = base;
+          for (let n = 2; chaves.has(dedupe); n++) dedupe = base + '|#' + n;
+          chaves.add(dedupe); idsGravados.add(id);
+          porChave.set(base, (porChave.get(base) || 0) + 1);
+          insercoes.add(comandos.length);
           comandos.push(db.prepare(
             `INSERT OR IGNORE INTO movimentacoes
              (id, dedupe, date, desc, amount, account, account_name, category, kind, parc, origem, created_at, payment_type, purchase_date, bill_id)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pluggy', ?, ?, ?, ?)`
           ).bind(
-            'pluggy-' + t.id, dedupe, data, desc, valor, contaId,
-            conta.name || instituicao || contaId,
+            id, dedupe, data, desc, valor, contaId, nome,
             t.category || null, t.type || null, parc, new Date().toISOString(),
             paymentType, purchaseDate, billId
           ));
-          comandos.push(db.prepare(
-            `UPDATE movimentacoes SET parc = COALESCE(?, parc),
-             payment_type = COALESCE(?, payment_type),
-             purchase_date = COALESCE(?, purchase_date),
-             bill_id = COALESCE(?, bill_id)
-             WHERE id = ? OR dedupe = ?`
-          ).bind(parc, paymentType, purchaseDate, billId, 'pluggy-' + t.id, dedupe));
         }
-        // Grava em lotes: um insert por vez deixava a sincronização lenta.
-        for (let i = 0; i < comandos.length; i += 100) {
-          const resultados = await db.batch(comandos.slice(i, i + 100));
-          resultados.forEach((r, idx) => { if (idx % 2 === 0 && r.meta && r.meta.changes) novas++; });
-        }
-        cursor = lote.next || null;
-        if (!cursor || !txs.length) break;
+        comandos.push(db.prepare(
+          `UPDATE movimentacoes SET parc = COALESCE(?, parc),
+           payment_type = COALESCE(?, payment_type),
+           purchase_date = COALESCE(?, purchase_date),
+           bill_id = COALESCE(?, bill_id)
+           WHERE id = ?`
+        ).bind(parc, paymentType, purchaseDate, billId, id));
       }
     }
-  }));
+    // Grava em lotes: um insert por vez deixava a sincronização lenta.
+    for (let i = 0; i < comandos.length; i += 100) {
+      const resultados = await db.batch(comandos.slice(i, i + 100));
+      resultados.forEach((r, idx) => { if (insercoes.has(i + idx) && r.meta && r.meta.changes) novas++; });
+    }
+  }
+  // O que deu para ler já foi gravado; o erro de uma conexão aparece depois.
+  const falhou = buscas.find(b => b.status === 'rejected');
+  if (falhou) throw falhou.reason;
   await db.prepare('INSERT INTO sync_log (at, novas, detalhe) VALUES (?, ?, ?)')
     .bind(new Date().toISOString(), novas, origem + ': ' + contasVistas.join(',')).run();
   return { novas, lidas, contas: [...new Set(contasVistas)], desde, ate: hoje };
@@ -170,7 +208,7 @@ async function sincronizar(env, dias, origem = 'app') {
    não mexe em variáveis, secrets, bindings nem no banco D1: só troca os
    arquivos do app. Nada atualiza sem o toque: conferir é leitura, publicar
    é só pelo botão nos Ajustes, atrás do Access e do e-mail permitido. */
-const VERSAO_ATUAL = '2.0.4';
+const VERSAO_ATUAL = '2.0.5';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],
@@ -451,7 +489,7 @@ async function rotaMuse(request, env, url) {
     const estado = linha ? JSON.parse(linha.json) : null;
     const movs = estado?.movimentacoes || [];
     if (url.pathname === '/api/muse/resumo' && request.method === 'GET') {
-      const mes = url.searchParams.get('mes') || new Date().toISOString().slice(0, 7);
+      const mes = url.searchParams.get('mes') || dataSP(new Date().toISOString()).slice(0, 7);
       const doMes = movs.filter(m => String(m.date).startsWith(mes));
       const receitas = doMes.filter(m => m.kind === 'income').reduce((s, m) => s + (+m.amount || 0), 0);
       const despesas = -doMes.filter(m => m.kind === 'expense').reduce((s, m) => s + (+m.amount || 0), 0);
@@ -481,8 +519,8 @@ async function rotaMuse(request, env, url) {
       return json({ ok: true, movimentacoes: lista });
     }
     if (url.pathname === '/api/muse/resumo-semanal' && request.method === 'GET') {
-      const ate = new Date().toISOString().slice(0, 10);
-      const desde = new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10);
+      const ate = dataSP(new Date().toISOString());
+      const desde = dataSP(new Date(Date.now() - 6 * 86400000).toISOString());
       const semana = movs.filter(m => m.date >= desde && m.date <= ate);
       const receitas = semana.filter(m => m.kind === 'income').reduce((x, m) => x + (+m.amount || 0), 0);
       const despesas = -semana.filter(m => m.kind === 'expense').reduce((x, m) => x + (+m.amount || 0), 0);
@@ -513,7 +551,7 @@ async function rotaMuse(request, env, url) {
     }
 
     if (url.pathname === '/api/muse/relatorio-mensal' && request.method === 'GET') {
-      const mes = url.searchParams.get('mes') || new Date().toISOString().slice(0, 7);
+      const mes = url.searchParams.get('mes') || dataSP(new Date().toISOString()).slice(0, 7);
       const anteriorMes = (() => { const [a, m] = mes.split('-').map(Number);
         const d = new Date(a, m - 2, 1);
         return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); })();
@@ -630,13 +668,15 @@ function compResumo(e) {
     pendentes: e.eventos.filter(ev => ev.parceiroId === p.id && ev.tipo === 'gasto' && ev.status === 'pendente').length }));
   const grupos = e.grupos.map(g => {
     const evs = e.eventos.filter(ev => ev.grupoId === g.id && ev.tipo === 'gasto');
+    const unicos = [...new Map(evs.map(ev => [ev.gastoId || ev.id, ev])).values()];
+    const soma = unicos.reduce((s, ev) => s + ev.total, 0);
     const porDia = {};
-    for (const ev of evs) porDia[ev.data] = (porDia[ev.data] || 0) + ev.total;
-    return { ...g, totalGasto: evs.reduce((s, ev) => s + ev.total, 0),
+    for (const ev of unicos) porDia[ev.data] = (porDia[ev.data] || 0) + ev.total;
+    return { ...g, totalGasto: soma,
       porDia, dias: Object.keys(porDia).length,
-      mediaDia: Object.keys(porDia).length ? evs.reduce((s, ev) => s + ev.total, 0) / Object.keys(porDia).length : 0,
+      mediaDia: Object.keys(porDia).length ? soma / Object.keys(porDia).length : 0,
       saldo: g.parceiroIds.reduce((s, id) => s + compSaldoParceiro(e, id, g.id), 0),
-      eventos: evs.length };
+      eventos: unicos.length };
   });
   return { ok: true, parceiros, grupos,
     eventos: [...e.eventos].sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm))).slice(0, 80)
@@ -732,7 +772,8 @@ async function rotaCompartilhadoPeer(request, env, url) {
     const existente = e.parceiros.find(p => p.id === corpo.parId);
     if (existente && !existente.ativo)
       return json({ ok: false, erro: 'pareamento desfeito neste app' }, 401);
-    const convite = e.convites.find(c => c.parId === corpo.parId && !c.revogado);
+    const convite = e.convites.find(c => c.parId === corpo.parId && !c.revogado
+      && (c.usado || c.expiraEm > new Date().toISOString()));
     const segredo = existente?.segredo || convite?.segredo;
     if (!segredo)
       return json({ ok: false, erro: 'pareamento não encontrado neste app' }, 401);
@@ -925,11 +966,12 @@ async function rotaCompartilhadoDono(request, env, url) {
     const parteMinha = corpo.parteMinha != null && !grupo
       ? Math.round(+corpo.parteMinha * 100) / 100 : parteIgual;
     const criados = [];
+    const gastoId = compId('rateio');
     for (const parceiro of alvos) {
       const parteOutro = grupo ? parteIgual
         : Math.round((total - parteMinha) * 100) / 100;
       if (!(parteOutro > 0)) return json({ ok: false, erro: 'a parte da outra pessoa precisa ser maior que zero' }, 400);
-      const ev = { id: compId('gasto'), parceiroId: parceiro.id,
+      const ev = { id: compId('gasto'), gastoId, parceiroId: parceiro.id,
         grupoId: grupo?.id || null, grupoNome: grupo?.nome || null, tipo: 'gasto',
         descricao: String(corpo.descricao || 'Gasto dividido').slice(0, 120),
         data: String(corpo.data || new Date().toISOString().slice(0, 10)).slice(0, 10),
@@ -991,6 +1033,76 @@ async function rotaCompartilhadoDono(request, env, url) {
   return json({ ok: false, erro: 'rota compartilhada não encontrada' }, 404);
 }
 
+/* ---------- prova do Cloudflare Access ----------
+   O cabeçalho de e-mail sozinho pode ser forjado se o Access estiver
+   desligado. No primeiro acesso com token válido do Access e o e-mail do
+   dono, o servidor guarda no D1 a equipe (nome.cloudflareaccess.com) que
+   assinou e passa a exigir o token dela. Nada para configurar. As variáveis
+   ACCESS_DOMINIO e ACCESS_AUD, se existirem, mandam (é a saída para quem
+   trocar de equipe no Cloudflare). */
+let cacheCerts = null;
+async function chavesAccess(dominio, forcar) {
+  if (!forcar && cacheCerts?.dominio === dominio && Date.now() - cacheCerts.quando < 3600000) return cacheCerts.keys;
+  const res = await fetch('https://' + dominio + '/cdn-cgi/access/certs');
+  const dados = await res.json();
+  cacheCerts = { dominio, keys: dados.keys || [], quando: Date.now() };
+  return cacheCerts.keys;
+}
+function lerToken(request) {
+  const partes = (request.headers.get('cf-access-jwt-assertion') || '').split('.');
+  if (partes.length !== 3) return null;
+  const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  try {
+    const [cab, corpo] = partes.slice(0, 2).map(p => JSON.parse(new TextDecoder().decode(bytes(p))));
+    return { cab, corpo, assinado: partes[0] + '.' + partes[1], assinatura: bytes(partes[2]) };
+  } catch { return null; }
+}
+async function emailDoAccess(token, dominio, auds) {
+  if (!token) return '';
+  const { cab, corpo } = token;
+  if (cab.alg !== 'RS256' || corpo.iss !== 'https://' + dominio || !(corpo.exp * 1000 > Date.now())) return '';
+  if (auds && ![].concat(corpo.aud || []).some(a => auds.includes(a))) return '';
+  try {
+    let jwk = (await chavesAccess(dominio)).find(k => k.kid === cab.kid);
+    if (!jwk) jwk = (await chavesAccess(dominio, true)).find(k => k.kid === cab.kid);
+    if (!jwk) return '';
+    const chave = await crypto.subtle.importKey('jwk', jwk,
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', chave, token.assinatura,
+      new TextEncoder().encode(token.assinado));
+    return ok ? String(corpo.email || '') : '';
+  } catch { return ''; }
+}
+const equipeGuardada = new WeakMap();
+async function conferirAcesso(request, env) {
+  const cabecalho = request.headers.get('cf-access-authenticated-user-email') || '';
+  const token = lerToken(request);
+  if (env.ACCESS_DOMINIO && env.ACCESS_AUD) {
+    const dominio = String(env.ACCESS_DOMINIO).replace(/^https:\/\//, '').replace(/\/.*$/, '');
+    const auds = String(env.ACCESS_AUD).split(',').map(s => s.trim()).filter(Boolean);
+    return { email: await emailDoAccess(token, dominio, auds), protegido: true };
+  }
+  if (!env.DB) return { email: cabecalho, protegido: false };
+  let dominio = equipeGuardada.get(env.DB);
+  if (!dominio) {
+    // Erro de leitura que não seja tabela ausente não pode abrir a porta.
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS protecao (id INTEGER PRIMARY KEY, dominio TEXT)').run();
+    dominio = (await env.DB.prepare('SELECT dominio FROM protecao WHERE id = 1').first())?.dominio;
+    if (dominio) equipeGuardada.set(env.DB, dominio);
+  }
+  if (dominio) return { email: await emailDoAccess(token, dominio), protegido: true };
+  const emissor = String(token?.corpo?.iss || '').match(/^https:\/\/([a-z0-9-]+\.cloudflareaccess\.com)$/)?.[1];
+  if (emissor) {
+    const email = await emailDoAccess(token, emissor);
+    if (email && email.toLowerCase() === String(env.EMAIL_PERMITIDO || '').toLowerCase()) {
+      await env.DB.prepare('INSERT OR IGNORE INTO protecao (id, dominio) VALUES (1, ?)').bind(emissor).run();
+      equipeGuardada.set(env.DB, emissor);
+      return { email, protegido: true };
+    }
+  }
+  return { email: cabecalho, protegido: false };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -1032,7 +1144,7 @@ export default {
         return json({ ok: false, erro: erroLegivel(e) }, 502);
       }
     }
-    const email = request.headers.get('cf-access-authenticated-user-email') || '';
+    const { email, protegido } = await conferirAcesso(request, env);
     if (!env.EMAIL_PERMITIDO || email.toLowerCase() !== String(env.EMAIL_PERMITIDO).toLowerCase()) {
       return json({ ok: false, erro: 'acesso restrito' }, 403);
     }
@@ -1055,7 +1167,7 @@ export default {
     try {
       await garantirTabelas(env.DB);
       if (url.pathname.startsWith('/api/compartilhado/')) {
-        return rotaCompartilhadoDono(request, env, url);
+        return await rotaCompartilhadoDono(request, env, url);
       }
       if (url.pathname === '/api/status' && request.method === 'GET') {
         const itens = await env.DB.prepare('SELECT COUNT(*) AS n FROM itens').first();
@@ -1063,6 +1175,7 @@ export default {
         const ultimo = await env.DB.prepare('SELECT at, novas FROM sync_log ORDER BY id DESC LIMIT 1').first();
         return json({
           ok: true,
+          protecaoAccess: protegido,
           pluggyConfigurado: Boolean(env.PLUGGY_CLIENT_ID && env.PLUGGY_CLIENT_SECRET),
           conexoes: itens?.n || 0,
           movimentacoesSincronizadas: movs?.n || 0,
@@ -1109,6 +1222,28 @@ export default {
         }
         await env.DB.prepare('INSERT OR REPLACE INTO estado (id, json, updated_at) VALUES (1, ?, ?)')
           .bind(JSON.stringify(corpo), new Date().toISOString()).run();
+        return json({ ok: true });
+      }
+      if (url.pathname === '/api/nuvem' && request.method === 'GET') {
+        const desde = Math.max(0, +url.searchParams.get('desde') || 0);
+        const { results } = await env.DB.prepare(
+          'SELECT id, json, alt, seq FROM nuvem WHERE seq > ? ORDER BY seq LIMIT 500').bind(desde).all();
+        const linhas = results || [];
+        return json({ ok: true, seq: linhas.length ? linhas[linhas.length - 1].seq : desde,
+          mais: linhas.length === 500,
+          itens: linhas.map(l => ({ id: l.id, alt: l.alt, valor: JSON.parse(l.json) })) });
+      }
+      if (url.pathname === '/api/nuvem' && request.method === 'POST') {
+        const corpo = await request.json().catch(() => null);
+        if (!Array.isArray(corpo?.itens) || corpo.itens.length > 500)
+          return json({ ok: false, erro: 'sincronização inválida' }, 400);
+        const comandos = corpo.itens.filter(i => i && typeof i.id === 'string').map(i =>
+          env.DB.prepare(`INSERT INTO nuvem (id, json, alt, seq)
+            VALUES (?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM nuvem))
+            ON CONFLICT(id) DO UPDATE SET json = excluded.json, alt = excluded.alt, seq = excluded.seq
+            WHERE excluded.alt > nuvem.alt`)
+            .bind(i.id, JSON.stringify(i.valor ?? null), +i.alt || 0));
+        if (comandos.length) await env.DB.batch(comandos);
         return json({ ok: true });
       }
       if (url.pathname === '/api/backups' && request.method === 'POST') {

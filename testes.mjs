@@ -139,8 +139,8 @@ confere('bypass só na aplicação separada, destino só api/muse',
   appsAccess[1].destinations.length === 1 &&
   appsAccess[1].destinations[0].uri === 'app.pages.dev/api/muse');
 
-confere('layout fintech: hero, curva SVG, carrossel, folha e navegação em pílula',
-  ['class="hero"','graficoCurvaMes(mesAtual)','contas-carrossel','class="folha"','border-radius:99px;background:rgba(18,41,58,.97)']
+confere('layout: hero, curva SVG, carrossel, folha e botão de lançar na barra',
+  ['class="hero"','graficoCurvaMes(mesAtual)','contas-carrossel','class="folha"','id="novo-lanc" aria-label="Novo lançamento"']
     .every(trecho => html.includes(trecho)));
 confere('layout fintech: receitas, despesas, categorias e contas seguem clicáveis',
   ['hero-kpi clicavel','catrow clicavel','conta-card clicavel','mov-recente']
@@ -200,7 +200,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.4' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.5' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -778,12 +778,12 @@ estadoAna = (await r.json()).resumo;
 confere('após desparear, aviso não atravessa e fica na fila com erro',
   estadoAna.fila.length === 1 && /desfeito|não encontrado/.test(estadoAna.fila[0].erro || ''));
 confere('interface compartilhada didática e tour atualizado',
-  ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com parceiro',
+  ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.4 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.4'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.4'"));
+confere('versão 2.0.5 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.5'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.5'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
@@ -800,9 +800,9 @@ function bancoSync() {
         return { meta: { changes: 1 } };
       }
       if (sql.includes('UPDATE movimentacoes SET parc')) {
-        const [parc, pt, pd, bill, id, dedupe] = this.args;
+        const [parc, pt, pd, bill, id] = this.args;
         let n = 0;
-        for (const l of linhasMov) if (l.id === id || l.dedupe === dedupe) {
+        for (const l of linhasMov) if (l.id === id) {
           l.parc = parc ?? l.parc; l.payment_type = pt ?? l.payment_type;
           l.purchase_date = pd ?? l.purchase_date; l.bill_id = bill ?? l.bill_id; n++;
         }
@@ -845,13 +845,13 @@ globalThis.fetch = async (url) => {
 const donoSync = { 'cf-access-authenticated-user-email': 'dono@exemplo.com', 'content-type': 'application/json' };
 r = await worker.fetch(req('/api/sync', { method: 'POST', headers: donoSync, body: '{"dias":60}' }), envSync);
 const sync1 = await r.json();
-confere('sincronizar lote com dedupe repetido não quebra e conta novas certo',
-  r.status === 200 && sync1.novas === 2 && linhasMov.length === 2 &&
+confere('duas compras idênticas no mesmo dia contam as duas',
+  r.status === 200 && sync1.novas === 3 && linhasMov.length === 3 &&
   linhasMov[0].payment_type === 'INSTALLMENT' && linhasMov[0].bill_id === 'bill1');
 r = await worker.fetch(req('/api/sync', { method: 'POST', headers: donoSync, body: '{"dias":60}' }), envSync);
 const sync2 = await r.json();
 confere('sincronizar o mesmo lote de novo: zero novas, sem duplicar, sem erro cru',
-  r.status === 200 && sync2.novas === 0 && linhasMov.length === 2 &&
+  r.status === 200 && sync2.novas === 0 && linhasMov.length === 3 &&
   !/D1_ERROR|UNIQUE|SQLITE/.test(JSON.stringify(sync2)));
 confere('erro de banco nunca aparece cru na tela',
   html.includes('movimentação repetida ao sincronizar') &&
@@ -1037,6 +1037,86 @@ confere('Ajustes em seções recolhíveis fechadas, uma aberta por vez, com busc
    'Automações e alertas','Backup e exportação','Atualização do app','Tour e ajuda',
    'id="ajustes-busca"','secao-corpo','data-abrir-secao','organizarAjustes()']
     .every(x => html.includes(x)));
+
+// Prova do Access: com as variáveis, cabeçalho forjado não entra.
+const par = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048,
+  publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+const jwk = { ...await crypto.subtle.exportKey('jwk', par.publicKey), kid: 'k1' };
+const b64 = v => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
+const token = async corpo => { const base = b64({ alg: 'RS256', kid: 'k1' }) + '.' + b64(corpo);
+  return base + '.' + Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', par.privateKey, Buffer.from(base))).toString('base64url'); };
+globalThis.fetch = async () => new Response(JSON.stringify({ keys: [jwk] }));
+const envAccess = { ...env, ACCESS_DOMINIO: 'eq.cloudflareaccess.com', ACCESS_AUD: 'aud1' };
+const pedir = async headers => (await worker.fetch(req('/api/regras', { headers }), envAccess)).status;
+const valido = { iss: 'https://eq.cloudflareaccess.com', aud: ['aud1'], email: 'dono@exemplo.com', exp: Date.now() / 1000 + 60 };
+confere('com Access configurado, cabeçalho de e-mail forjado não entra',
+  await pedir({ 'cf-access-authenticated-user-email': 'dono@exemplo.com' }) === 403);
+confere('token do Access válido entra', await pedir({ 'cf-access-jwt-assertion': await token(valido) }) === 200);
+confere('token vencido ou de outra aplicação não entra',
+  await pedir({ 'cf-access-jwt-assertion': await token({ ...valido, exp: 1 }) }) === 403 &&
+  await pedir({ 'cf-access-jwt-assertion': await token({ ...valido, aud: ['outra'] }) }) === 403);
+
+// Cálculos de verdade: o código de src/ rodando isolado, sem tela.
+const { montar } = await import('./montar.mjs');
+confere('index.html está em dia com src/ (rode: node montar.mjs)', montar() === html);
+const vm = await import('node:vm');
+function carregarApp(extra = {}) {
+  const codigo = montar().match(/<script>([\s\S]*)<\/script>/)[1];
+  const ctx = vm.createContext({ console, Intl, URL, URLSearchParams, setTimeout, clearTimeout,
+    document: { querySelector: () => null, querySelectorAll: () => [] },
+    window: {}, navigator: { onLine: false }, localStorage: { getItem: () => null, setItem() {} },
+    location: { origin: 'https://app.exemplo.com', protocol: 'https:' }, ...extra });
+  vm.runInContext(codigo.slice(0, codigo.indexOf("document.querySelectorAll('#nav button').forEach(b =>\n  b.addEventListener")), ctx);
+  return expr => vm.runInContext(expr, ctx);
+}
+const app = carregarApp();
+app(`dados = dadosPadrao(); dados.config.contas.push({ id: 'cc', name: 'Cartão', type: 'Cartão de crédito', fechamentoDia: 31 });
+  dados.movimentacoes = [
+    { id: '1', date: '2026-12-02', amount: 1000, kind: 'income', category: 'receita', desc: 'SALARIO', account: 'manual' },
+    { id: '2', date: '2026-12-03', amount: -300, kind: 'expense', category: 'mercado', desc: 'MERCADO', account: 'manual' }]`);
+confere('resumo do mês: saldo 700', app(`resumoMes('2026-12').saldo`) === 700);
+const fatura = app(`previsaoFatura('cc')`);
+confere('fechamento no dia 31 gera ciclo com datas válidas',
+  !Number.isNaN(Date.parse(fatura.inicioCiclo)) && !Number.isNaN(Date.parse(fatura.fimCiclo)) && Number.isFinite(fatura.projecao));
+confere('"05/12" em conta corrente não é parcela',
+  app(`extrairParcela({ desc: 'PIX TRANSF JOAO 05/12', account: 'manual' })`) === null &&
+  app(`extrairParcela({ desc: 'LOJA 05/12', account: 'cc' })`) === '5/12');
+confere('regra com acento casa', app(`dados.config.catRules = { 'padaria são joão': 'alimentacao' };
+  autocat('PADARIA SÃO JOÃO')`) === 'alimentacao');
+
+// Dois aparelhos contra o servidor de verdade, com SQLite.
+const { DatabaseSync } = await import('node:sqlite');
+const sqlite = new DatabaseSync(':memory:');
+const d1 = { prepare: sql => { const s = { args: [], bind(...a) { s.args = a; return s; },
+    async run() { return { meta: { changes: Number(sqlite.prepare(sql).run(...s.args).changes) } }; },
+    async all() { return { results: sqlite.prepare(sql).all(...s.args) }; },
+    async first() { return sqlite.prepare(sql).get(...s.args) || null; } }; return s; },
+  batch: async ss => { const out = []; for (const s of ss) out.push(await s.run()); return out; } };
+const envNuvem = { DB: d1, EMAIL_PERMITIDO: 'dono@exemplo.com' };
+const aparelho = () => carregarApp({ navigator: { onLine: true }, setTimeout: () => 0,
+  fetch: (rota, o = {}) => worker.fetch(req(rota, { ...o,
+    headers: { ...o.headers, 'cf-access-authenticated-user-email': 'dono@exemplo.com' } }), envNuvem) });
+const cel = aparelho(), pc = aparelho();
+cel(`dados = dadosPadrao(); dados.movimentacoes.push(
+  { id: 'a', date: '2026-12-01', desc: 'X', amount: -10, account: 'manual', category: 'outros', kind: 'expense' },
+  { id: 'b', date: '2026-12-02', desc: 'Y', amount: -20, account: 'manual', category: 'outros', kind: 'expense' })`);
+pc('dados = dadosPadrao()');
+await cel('sincronizarNuvem()'); await pc('sincronizarNuvem()');
+confere('segundo aparelho recebe as movimentações', pc('movs().length') === 2);
+pc(`Object.assign(movs()[0], { category: 'mercado', _manual: true }); planejamento().metas.push({ id: 'm1', nome: 'Reserva' })`);
+cel(`dados.apagadas = ['b']; dados.movimentacoes = movs().filter(m => m.id !== 'b')`);
+await pc('sincronizarNuvem()'); await cel('sincronizarNuvem()'); await pc('sincronizarNuvem()');
+confere('correção, meta e exclusão valem nos dois',
+  [cel, pc].every(a => a('movs().length') === 1 && a('movs()[0].category') === 'mercado' && a('planejamento().metas.length') === 1));
+
+// Sem configurar nada: o primeiro token válido do dono liga a proteção.
+const envAuto = { DB: d1, EMAIL_PERMITIDO: 'dono@exemplo.com' };
+const pedirAuto = async headers => (await worker.fetch(req('/api/regras', { headers }), envAuto)).status;
+const donoSemToken = { 'cf-access-authenticated-user-email': 'dono@exemplo.com' };
+confere('antes do primeiro token vale o cabeçalho', await pedirAuto(donoSemToken) === 200);
+confere('token válido do dono entra',
+  await pedirAuto({ 'cf-access-jwt-assertion': await token(valido) }) === 200);
+confere('depois disso, cabeçalho forjado não entra mais', await pedirAuto(donoSemToken) === 403);
 
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);

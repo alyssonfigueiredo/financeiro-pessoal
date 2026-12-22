@@ -34,7 +34,8 @@ main{max-width:720px;margin:0 auto;padding:16px 14px 24px}
 .monthbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
 .monthbar button{background:var(--card);color:var(--text);border:1px solid var(--line);
   width:40px;height:40px;border-radius:12px;font-size:18px;cursor:pointer}
-.monthbar .mes{font-size:17px;font-weight:600;text-transform:capitalize}
+.monthbar .mes{font-size:17px;font-weight:600}
+.monthbar .mes::first-letter{text-transform:uppercase}
 .kpis{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
 .kpi{background:var(--bg2);border-radius:12px;padding:12px 10px;text-align:center}
 .kpi .rot{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
@@ -62,6 +63,13 @@ label{font-size:13px;color:var(--muted);display:block;margin:6px 0 4px}
 .btn.sec{background:var(--card2);color:var(--text);border:1px solid var(--line)}
 .btn.danger{background:transparent;color:var(--red);border:1px solid rgba(240,138,128,.4)}
 .btn+.btn{margin-top:10px}
+details.bloco{border-top:1px solid var(--line);padding:4px 0}
+details.bloco>summary{font-weight:600;padding:10px 0;cursor:pointer}
+details.mais>summary{list-style:none;text-align:center;margin-bottom:12px;cursor:pointer}
+details.mais>summary::-webkit-details-marker{display:none}
+.fab{position:fixed;right:max(18px,calc(50vw - 242px));bottom:calc(88px + env(safe-area-inset-bottom));
+  width:56px;height:56px;border:0;border-radius:50%;background:var(--cyan);color:#06202e;font-size:26px;
+  z-index:5;box-shadow:0 6px 18px rgba(0,0,0,.45);cursor:pointer}
 .filtros{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .mov{display:flex;justify-content:space-between;gap:12px;padding:12px 2px;
   border-bottom:1px solid var(--line);cursor:pointer}
@@ -151,20 +159,75 @@ nav button .ic{font-size:17px}
 .mov-recente .valor.pos{color:var(--teal)}
 .mov-recente .valor.neutro{color:var(--muted)}
 .secao-titulo{font-size:15px;font-weight:700;margin:18px 2px 8px;color:var(--text)}
+
+/* Vidro escuro (v2.1) */
+:root{--bg:#05090f;--bg2:#101a26;--card:rgba(255,255,255,.07);--card2:rgba(255,255,255,.1);--text:#f5f7fa;--muted:#9db4c2;--teal:#63d3a6;--cyan:#4cc3dd;--amber:#f2c46d;--red:#f5978c;--line:rgba(255,255,255,.12);--radius:24px}
+html{background:var(--bg)}
+body{background:radial-gradient(120% 60% at 0% 0%,rgba(76,195,221,.3),transparent 60%),radial-gradient(90% 50% at 100% 45%,rgba(124,92,255,.24),transparent 60%),radial-gradient(100% 50% at 20% 100%,rgba(99,211,166,.18),transparent 60%),var(--bg) fixed;min-height:100vh;font-family:-apple-system,BlinkMacSystemFont,Inter,"Segoe UI",sans-serif}
+header{position:static;background:none;border:0;backdrop-filter:none;display:flex;justify-content:space-between;align-items:center;max-width:720px;margin:0 auto;padding-bottom:0}
+header h1{font-size:30px}
+header h1::first-letter{text-transform:uppercase}
+#ir-ajustes{width:44px;height:44px;border-radius:22px;border:1px solid var(--line);background:var(--card2);color:var(--text);font-size:20px;cursor:pointer}
+.card,.folha,.hero-kpi{background:var(--card);border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 10px 30px rgba(0,0,0,.25)}
+.card{display:block;width:100%;border-radius:var(--radius);color:var(--text);font:inherit;text-align:left}
+.card h2,.folha h2{color:var(--text);font-size:15px}
+.folha:before{display:none}
+.folha{padding:16px}
+.hero{background:none;border:0;border-radius:0;padding:4px 4px 0;margin:0}
+.monthbar button{background:var(--card2);border-radius:20px}
+input,select,textarea{background:var(--card2)}
+select option{background:var(--bg2)}
+.btn{min-height:52px;border-radius:26px}
+.btn[hidden],input[hidden]{display:none}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.chip{min-height:44px;padding:0 16px;display:inline-flex;align-items:center;border-radius:22px;border:1px solid var(--line);background:var(--card2);color:var(--text);font:600 13px inherit;font-family:inherit;cursor:pointer}
+.chip.on{background:var(--cyan);border-color:var(--cyan);color:#06202e}
+.faixa{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 10px 10px 16px;cursor:pointer;font-size:14px;line-height:1.5}
+details.avisos>summary,details.cat>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none}
+details.avisos>summary{justify-content:space-between;font-size:13px}
+details.cat{border-top:1px solid var(--line);padding:0}
+details.cat>summary{min-height:48px;font-size:14px}
+details.cat>summary .nome{flex:1}
+details>summary::-webkit-details-marker{display:none}
+#pessoas>summary{cursor:pointer;font-weight:600}
+.catrow.chip{margin:8px 0}
+.rosca{position:relative;width:150px;height:150px;margin:0 auto 12px}
+.rosca svg{width:100%;height:100%}
+.rosca div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.rosca strong{font-size:14px}
+.rosca span{font-size:11px;color:var(--muted)}
+.dia{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin:0 6px 6px}
+.grupo-dia{padding:4px 16px}
+.cartao{background:linear-gradient(140deg,rgba(76,195,221,.3),rgba(124,92,255,.25))}
+.cartao .val{font-size:34px;font-weight:700;margin:2px 0 10px}
+.saldo-par{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.saldo-par .val{font-size:26px;font-weight:700}
+.saldo-par .chips{margin:0}
+.valorzao{display:flex;align-items:center;gap:8px;font-size:18px}
+.valorzao input{font-size:32px;font-weight:700;margin:0;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0}
+.ficha-topo{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.ficha-topo strong{font-size:20px;white-space:nowrap}
+dialog{background:#111b28;margin:auto auto 0;width:min(100%,520px);max-width:100%;border-radius:28px 28px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom))}
+dialog details.bloco{margin:10px 0}
+nav{left:12px;right:12px;max-width:520px;margin:0 auto;background:rgba(18,26,36,.82);backdrop-filter:blur(30px) saturate(180%);-webkit-backdrop-filter:blur(30px) saturate(180%);border-radius:32px;align-items:center}
+nav button.ativo{background:none;color:var(--cyan)}
+nav #novo-lanc{flex:0 0 56px;height:56px;padding:0;border-radius:28px;background:var(--cyan);color:#06202e;font-size:28px;box-shadow:0 6px 20px rgba(76,195,221,.45)}
 </style>
 </head>
 <body>
 <header>
-  <h1>Financeiro</h1>
-  <div class="sub" id="cabecalho-sub">seu painel pessoal</div>
+  <div><h1 id="titulo">Financeiro</h1>
+  <div class="sub" id="cabecalho-sub">seu painel pessoal</div></div>
+  <button id="ir-ajustes" aria-label="Ajustes">⚙</button>
 </header>
 <main id="app"></main>
 <div id="toast" role="status" aria-live="polite"></div>
 <nav id="nav">
   <button data-view="inicio" class="ativo"><span class="ic">⌂</span>Início</button>
-  <button data-view="movs"><span class="ic">≣</span>Movimentações</button>
+  <button data-view="movs"><span class="ic">≣</span>Extrato</button>
+  <button id="novo-lanc" aria-label="Novo lançamento">＋</button>
   <button data-view="cartoes"><span class="ic">▭</span>Cartões</button>
-  <button data-view="ajustes"><span class="ic">⚙</span>Ajustes</button>
+  <button data-view="planejar"><span class="ic">◎</span>Planejar</button>
 </nav>
 <dialog id="dlg"></dialog>
 <script>
@@ -257,6 +320,9 @@ function normalizarImportado(json) {
       movimentacoes: json.movimentacoes.map(m => (m.bid || m._doc || m._importado)
         ? { ...m, _importado: true, _autoKind: false } : m),
       terceiros: json.terceiros || {},
+      ...(json.planejamento ? { planejamento: json.planejamento } : {}),
+      ...(json.automacoes ? { automacoes: json.automacoes } : {}),
+      apagadas: json.apagadas || [],
       importadoEm: new Date().toISOString(),
       origem: json.origem?.artefato || 'backup do Financeiro Pessoal'
     };
@@ -269,12 +335,23 @@ async function importarArquivo(file) {
   // Mescla com o que já existe, deduplicando por data+descrição+valor+conta.
   if (dados && movs().length) {
     const chave = m => [m.date, String(m.desc||'').toLowerCase().trim(), (+m.amount||0).toFixed(2), m.account].join('|');
-    const existentes = new Set(movs().map(chave));
+    const existentes = new Map();
+    for (const m of movs()) existentes.set(chave(m), (existentes.get(chave(m)) || 0) + 1);
+    const ids = new Set(movs().map(m => String(m.id)));
     let novas = 0;
     for (const m of novo.movimentacoes) {
-      if (!existentes.has(chave(m))) { dados.movimentacoes.push(m); existentes.add(chave(m)); novas++; }
+      const k = chave(m), resta = existentes.get(k) || 0;
+      if (resta) existentes.set(k, resta - 1);
+      if (resta || (m.id && ids.has(String(m.id)))) continue;
+      dados.movimentacoes.push(m); novas++;
     }
-    dados.config = novo.config;
+    const unir = (a = [], b = []) => [...new Map([...a, ...b].map(x => [x.id, x])).values()];
+    dados.config = { ...dados.config, ...novo.config,
+      contas: unir(contas(), novo.config.contas),
+      categorias_e_orcamentos: unir(categorias(), novo.config.categorias_e_orcamentos),
+      catRules: { ...dados.config.catRules, ...novo.config.catRules } };
+    if (novo.planejamento && !dados.planejamento) dados.planejamento = novo.planejamento;
+    if (novo.automacoes && !dados.automacoes) dados.automacoes = novo.automacoes;
     if (Object.keys(novo.terceiros||{}).length) dados.terceiros = novo.terceiros;
     dados.importadoEm = novo.importadoEm;
     await salvar();
@@ -284,18 +361,19 @@ async function importarArquivo(file) {
   await salvar();
   return novo.movimentacoes.length + ' movimentações importadas.';
 }
-async function salvar() { await store.set('dados', dados); }
+async function salvar() { await store.set('dados', dados); agendarNuvem(); }
 function exportarBackup() {
   const blob = new Blob([JSON.stringify({
     exportado_em: new Date().toISOString(),
     origem: { artefato: 'Financeiro Pessoal (PWA)' },
-    config: dados.config, movimentacoes: dados.movimentacoes, terceiros: dados.terceiros
+    config: dados.config, movimentacoes: dados.movimentacoes, terceiros: dados.terceiros,
+    planejamento: dados.planejamento, automacoes: dados.automacoes, apagadas: dados.apagadas
   }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'financeiro-backup-' + new Date().toISOString().slice(0,10) + '.json';
   a.click();
-  URL.revokeObjectURL(a.href);
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 /* ---------- telas ---------- */
@@ -370,6 +448,33 @@ function linhaMovRecente(m) {
     <div class="valor ${cls}">${fmt(v)}${m.parc ? `<span class="parc">parcela ${esc(m.parc)}</span>` : ''}</div>
   </div>`;
 }
+let maisAberto = false;
+function htmlAvisosInicio() {
+  if (!dados || !movs().length) return '';
+  const avisos = [...detectarAvisos(), ...detectarForaPadrao()];
+  if (!avisos.length) return '';
+  return '<details class="card avisos"><summary><span class="amb">' + esc(avisos[0].titulo) + '</span><span class="small">' +
+    avisos.length + (avisos.length > 1 ? ' avisos' : ' aviso') + '</span></summary>' + avisos.map(a =>
+    '<div class="linha" style="align-items:flex-start"><div style="flex:1"><strong>' + esc(a.titulo) +
+    '</strong><div class="small">' + esc(a.detalhe) + '</div></div>' +
+    '<button class="btn sec auto-ignorar" data-aviso="' + esc(a.id) + '" style="width:auto;padding:6px 10px">Ignorar</button></div>'
+  ).join('') + '</details>';
+}
+function htmlRosca(cats, total) {
+  const partes = cats.slice(0, 4).map(([id, v]) => [corCat(id), v]);
+  const resto = cats.slice(4).reduce((s, [, v]) => s + v, 0);
+  if (resto) partes.push(['#5b7285', resto]);
+  let ini = 0;
+  const fatias = partes.map(([cor, v]) => {
+    const pct = v / total * 100;
+    const c = `<circle r="15.915" cx="20" cy="20" fill="none" stroke="${esc(cor)}" stroke-width="4" ` +
+      `stroke-dasharray="${Math.max(0, pct - .8).toFixed(2)} ${(100 - Math.max(0, pct - .8)).toFixed(2)}" stroke-dashoffset="${(25 - ini).toFixed(2)}"/>`;
+    ini += pct;
+    return c;
+  }).join('');
+  return `<div class="rosca"><svg viewBox="0 0 40 40" aria-hidden="true">${fatias}</svg>
+    <div><strong>${fmt(total)}</strong><span>saiu</span></div></div>`;
+}
 function telaInicio() {
   const r = resumoMes(mesAtual);
   const porCat = {};
@@ -378,19 +483,17 @@ function telaInicio() {
     porCat[m.category] = (porCat[m.category] || 0) - (+m.amount||0);
   }
   const cats = Object.entries(porCat).filter(([,v]) => v > 0).sort((a,b) => b[1]-a[1]);
-  const maior = cats[0]?.[1] || 1;
-  const catsHtml = cats.length ? cats.map(([id, v]) => {
+  const totalCats = cats.reduce((s, [, v]) => s + v, 0);
+  const catsHtml = cats.length ? htmlRosca(cats, totalCats) + cats.map(([id, v]) => {
     const orc = catPorId(id)?.budget || 0;
-    const pct = orc > 0 ? Math.min(100, v/orc*100) : v/maior*100;
-    const meta = orc > 0
-      ? `${fmt(v)} de ${fmt(orc)} de orçamento (${Math.round(v/orc*100)}%)`
-      : fmt(v);
-    return `<div class="catrow clicavel" data-cat="${esc(id)}" role="button" aria-label="Ver detalhe de ${esc(nomeCat(id))}">
-      <div class="top"><span class="nome"><span class="dot" style="background:${corCat(id)}"></span>${esc(nomeCat(id))}</span>
-      <span>${fmt(v)} <span class="seta">›</span></span></div>
-      <div class="bar"><i class="${orc>0 && v>orc ? 'over':''}" style="width:${pct}%;background:${orc>0 && v>orc ? '' : corCat(id)}"></i></div>
-      <div class="meta">${meta}</div>
-    </div>`;
+    const itens = r.doMes.filter(m => m.kind === 'expense' && m.category === id)
+      .sort((a,b) => String(b.date).localeCompare(String(a.date))).slice(0, 4);
+    return `<details class="cat" name="cat"><summary><span class="dot" style="background:${corCat(id)}"></span>
+      <span class="nome">${esc(nomeCat(id))}</span><span class="${orc>0 && v>orc ? 'amb' : ''}">${fmt(v)}</span></summary>
+      ${orc>0 ? `<div class="bar"><i class="${v>orc ? 'over':''}" style="width:${Math.min(100, v/orc*100)}%;background:${v>orc ? '' : corCat(id)}"></i></div>
+        <div class="linha"><span class="rot">Limite ${fmt(orc)}</span><span>${Math.round(v/orc*100)}%</span></div>` : ''}
+      ${itens.map(m => `<div class="linha mov-recente" data-id="${esc(m.id)}"><span class="rot">${esc(m.desc || '(sem descrição)')}</span><span>${fmt(-(+m.amount||0))}</span></div>`).join('')}
+      <button type="button" class="chip catrow clicavel" data-cat="${esc(id)}">Ver no extrato</button></details>`;
   }).join('') : '<p class="small">Sem despesas neste mês.</p>';
 
   const evoMeses = [];
@@ -424,29 +527,32 @@ function telaInicio() {
   }).join('');
   const recentes = [...r.doMes]
     .sort((a,b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)))
-    .slice(0, 6);
+    .slice(0, 3);
   const recentesHtml = recentes.length ? recentes.map(linhaMovRecente).join('')
     : '<p class="small">Nenhuma movimentação neste mês.</p>';
 
   return barraMes() + `
   <section class="hero">
-    <div class="rotulo">Saldo de ${esc(rotuloMes(mesAtual))}</div>
-    <div class="saldo-grande ${r.saldo>=0?'pos':'neg'}">${fmt(r.saldo)}</div>
+    <div class="rotulo">Sobrou em ${esc(MESES[+mesAtual.slice(5)-1])}</div>
+    <div class="saldo-grande ${r.saldo>=0?'':'neg'}">${fmt(r.saldo)}</div>
     ${deltaHtml}
-    ${graficoCurvaMes(mesAtual)}
     <div class="hero-kpis">
-      <div class="kpi hero-kpi clicavel" data-kind="income" role="button" aria-label="Ver receitas do mês"><div class="rot">Receitas ›</div><div class="val pos">${fmt(r.receitas)}</div></div>
-      <div class="kpi hero-kpi clicavel" data-kind="expense" role="button" aria-label="Ver despesas do mês"><div class="rot">Despesas ›</div><div class="val neg">${fmt(r.despesas)}</div></div>
+      <div class="kpi hero-kpi clicavel" data-kind="income" role="button" aria-label="Ver receitas do mês"><div class="rot">Entrou</div><div class="val pos">${fmt(r.receitas)}</div></div>
+      <div class="kpi hero-kpi clicavel" data-kind="expense" role="button" aria-label="Ver despesas do mês"><div class="rot">Saiu</div><div class="val neg">${fmt(r.despesas)}</div></div>
     </div>
-    <p class="small" style="margin:0 0 14px">${r.qtd} movimentações no mês. Pagamento de fatura e transferência entre suas contas não entram como despesa.</p>
   </section>
-  ${htmlCompartilhadoInicio()}${htmlComposicaoMes()}${htmlAutomacoesInicio()}${htmlPlanejamentoInicio()}
-  ${contasHtml ? `<div class="secao-titulo">Contas</div><div class="contas-carrossel">${contasHtml}</div>` : ''}
-  <section class="folha"><h2>Movimentações recentes</h2>${recentesHtml}</section>
-  <div class="card"><h2>Gastos por categoria</h2>${catsHtml}</div>
-  <div class="card"><h2>Últimos 6 meses</h2><div class="evo">${evoHtml}</div>
-  <p class="small"><span class="pos">■</span> receitas &nbsp; <span class="amb">■</span> despesas</p></div>
-  <button class="btn" id="novo-lanc">＋ Novo lançamento</button>`;
+  ${htmlCompartilhadoInicio()}${htmlAvisosInicio()}
+  <section class="card"><h2>Para onde foi</h2>${catsHtml}</section>
+  <section class="folha"><h2>Últimos lançamentos</h2>${recentesHtml}</section>
+  <details class="mais" id="mais-inicio" ${maisAberto ? 'open' : ''}>
+    <summary class="btn sec">Mais: contas, previsão, metas e evolução</summary>
+    ${contasHtml ? `<div class="secao-titulo">Contas</div><div class="contas-carrossel">${contasHtml}</div>` : ''}
+    <div class="card"><h2>Saldo dia a dia</h2>${graficoCurvaMes(mesAtual)}
+    <p class="small">${r.qtd} movimentações no mês. Pagamento de fatura e transferência entre suas contas não entram como despesa.</p></div>
+    ${htmlAutomacoesInicio()}${htmlPlanejamentoInicio()}${htmlComposicaoMes()}
+    <div class="card"><h2>Últimos 6 meses</h2><div class="evo">${evoHtml}</div>
+    <p class="small"><span class="pos">■</span> receitas &nbsp; <span class="amb">■</span> despesas</p></div>
+  </details>`;
 }
 
 function movsFiltradas() {
@@ -462,12 +568,21 @@ function movsFiltradas() {
 function linhaMov(m) {
   const v = +m.amount || 0;
   const cls = m.kind === 'income' ? 'pos' : (m.kind === 'neutral' ? '' : (v < 0 ? '' : 'pos'));
-  const data = String(m.date).slice(8,10) + '/' + String(m.date).slice(5,7);
   return `<div class="mov" data-id="${esc(m.id)}">
     <div><div class="desc">${esc(m.desc || '(sem descrição)')}</div>
-    <div class="info">${data} · ${esc(nomeConta(m.account))}<span class="tag">${esc(nomeCat(m.category))}</span>${m.kind==='neutral'?'<span class="tag">neutro</span>':''}</div></div>
+    <div class="info">${esc(nomeCat(m.category))} · ${esc(nomeConta(m.account))}${m.kind==='neutral'?' · neutro':''}${m._dividido?` · <span class="pos">dividido com ${esc(m._dividido)}</span>`:''}</div></div>
     <div class="valor ${cls}">${fmt(v)}${m.parc ? `<span class="parc">parcela ${esc(m.parc)}</span>` : ''}</div>
   </div>`;
+}
+let filtrosAbertos = false;
+function htmlDias(lista) {
+  const dias = new Map();
+  for (const m of lista) dias.set(m.date, [...(dias.get(m.date) || []), m]);
+  return [...dias].map(([data, itens]) => {
+    const soma = itens.reduce((s, m) => s + (m.kind === 'neutral' ? 0 : (+m.amount || 0)), 0);
+    return `<div class="dia"><span>${String(data).slice(8,10)} ${MESES[+String(data).slice(5,7)-1].slice(0,3)}</span><span>${fmt(soma)}</span></div>
+      <div class="card grupo-dia">${itens.map(linhaMov).join('')}</div>`;
+  }).join('');
 }
 function telaMovs() {
   const lista = movsFiltradas();
@@ -475,24 +590,24 @@ function telaMovs() {
     .concat(categorias().map(c => `<option value="${esc(c.id)}" ${filtros.category===c.id?'selected':''}>${esc(c.name)}</option>`)).join('');
   const optsConta = ['<option value="">Todas as contas</option>']
     .concat(contas().map(c => `<option value="${esc(c.id)}" ${filtros.account===c.id?'selected':''}>${esc(c.name)}</option>`)).join('');
+  const chip = (kind, nome) => `<button type="button" class="chip kind${filtros.kind===kind?' on':''}" data-kind="${kind}">${nome}</button>`;
+  const abertos = filtrosAbertos || filtros.category || filtros.account || filtros.kind === 'neutral';
   return barraMes() + `
-  <div class="card">
-    <input id="f-busca" type="search" placeholder="Buscar descrição..." value="${esc(filtros.busca)}">
-    <div class="filtros">
-      <select id="f-kind">
-        <option value="">Receitas e despesas</option>
-        <option value="expense" ${filtros.kind==='expense'?'selected':''}>Só despesas</option>
-        <option value="income" ${filtros.kind==='income'?'selected':''}>Só receitas</option>
-        <option value="neutral" ${filtros.kind==='neutral'?'selected':''}>Só neutros</option>
-      </select>
-      <select id="f-cat">${optsCat}</select>
-    </div>
-    <select id="f-conta">${optsConta}</select>
-    <p class="small">${lista.length} movimentações. Toque numa para corrigir categoria ou tipo.</p>
-    <div id="lista-movs">${lista.slice(0, limiteMovs).map(linhaMov).join('') || '<p class="small">Nada por aqui com esses filtros.</p>'}</div>
-    ${lista.length > limiteMovs ? '<button class="btn sec" id="mais-movs">Mostrar mais</button>' : ''}
+  <input id="f-busca" type="search" placeholder="Buscar descrição..." value="${esc(filtros.busca)}">
+  <div class="chips">${chip('', 'Tudo')}${chip('expense', 'Saídas')}${chip('income', 'Entradas')}
+    <button type="button" class="chip${abertos?' on':''}" id="f-mais">Filtros</button></div>
+  <div id="f-extra" ${abertos ? '' : 'hidden'}>
+    <select id="f-kind">
+      <option value="">Receitas e despesas</option>
+      <option value="expense" ${filtros.kind==='expense'?'selected':''}>Só despesas</option>
+      <option value="income" ${filtros.kind==='income'?'selected':''}>Só receitas</option>
+      <option value="neutral" ${filtros.kind==='neutral'?'selected':''}>Só neutros</option>
+    </select>
+    <div class="filtros"><select id="f-cat">${optsCat}</select><select id="f-conta">${optsConta}</select></div>
   </div>
-  <button class="btn" id="novo-lanc">＋ Novo lançamento</button>`;
+  <p class="small">${lista.length} movimentações. Toque numa para dividir ou corrigir.</p>
+  <div id="lista-movs">${htmlDias(lista.slice(0, limiteMovs)) || '<p class="small">Nada por aqui com esses filtros.</p>'}</div>
+  ${lista.length > limiteMovs ? '<button class="btn sec" id="mais-movs">Mostrar mais</button>' : ''}`;
 }
 
 function telaCartoes() {
@@ -502,27 +617,227 @@ function telaCartoes() {
     const total = -doMes.filter(m => (+m.amount||0) < 0).reduce((s,m) => s + (+m.amount||0), 0);
     // Parcelas futuras estimadas a partir das parcelas já vistas (x/y).
     let futuras = 0, qtdFuturas = 0;
-    for (const m of movs()) {
-      if (m.account !== c.id || !m.parc) continue;
-      const partes = String(m.parc).match(/^(\d+)\/(\d+)$/);
+    const proximas = [0, 0, 0];
+    for (const m of doMes) {
+      const partes = String(m.parc || '').match(/^(\d+)\/(\d+)$/);
       if (!partes) continue;
-      const atual = +partes[1], totalP = +partes[2];
-      if (String(m.date).startsWith(mesAtual) && atual < totalP) {
-        futuras += Math.abs(+m.amount||0) * (totalP - atual);
-        qtdFuturas += (totalP - atual);
-      }
+      const restam = +partes[2] - +partes[1], valor = Math.abs(+m.amount||0);
+      if (restam <= 0) continue;
+      futuras += valor * restam;
+      qtdFuturas += restam;
+      for (let i = 0; i < Math.min(3, restam); i++) proximas[i] += valor;
     }
-    if (!doMes.length && !futuras) return '';
-    return `<div class="card"><h2 style="color:${esc(c.color||'#5ecfb0')}">${esc(c.name)}</h2>
-      <div class="linha"><span class="rot">Compras no mês</span><strong>${fmt(total)}</strong></div>
-      <div class="linha"><span class="rot">Lançamentos</span><span>${doMes.length}</span></div>
-      ${futuras ? `<div class="linha"><span class="rot">Parcelas futuras estimadas</span><span class="amb">${fmt(futuras)} em ${qtdFuturas}</span></div>` : ''}
-      ${c.limit ? `<div class="linha"><span class="rot">Limite informado</span><span>${fmt(c.limit)}</span></div>` : ''}
-    </div>`;
+    if (!doMes.length) return '';
+    const faturas = [total, ...proximas];
+    const maior = Math.max(1, ...faturas);
+    const itens = [...doMes].sort((a,b) => String(b.date).localeCompare(String(a.date))).slice(0, 5);
+    return `<div class="card cartao"><h2>${esc(c.name)}</h2>
+      <div class="small">Compras no mês</div><div class="val">${fmt(total)}</div>
+      ${c.limit ? `<div class="bar"><i style="width:${Math.min(100, total/c.limit*100)}%"></i></div>
+        <div class="linha"><span class="rot">${Math.round(total/c.limit*100)}% do limite</span><span>livre ${fmt(c.limit - total)}</span></div>` : ''}
+    </div>
+    ${futuras ? `<div class="card"><h2>Próximas faturas</h2><div class="evo">${faturas.map((v, i) => `<div class="col">
+        <span class="small">${fmt(v).replace(/,\d\d$/, '')}</span>
+        <div class="bars"><div class="b rec" style="height:${Math.max(3, v/maior*70)}px;width:22px"></div></div>
+        <div class="rot">${MESES[+somarMes(mesAtual, i).slice(5)-1].slice(0,3)}</div></div>`).join('')}</div>
+      <div class="linha"><span class="rot">Parcelas futuras estimadas</span><span class="amb">${fmt(futuras)} em ${qtdFuturas}</span></div></div>` : ''}
+    <div class="card grupo-dia">${itens.map(linhaMov).join('')}</div>`;
   }).join('');
   return barraMes() + (html || '<div class="card"><p class="small">Nenhuma compra de cartão neste mês.</p></div>');
 }
 
+/* ---------- dividir: seletor, ficha da movimentação e tela própria ---------- */
+const compAtivos = () => (dados?.compartilhadoResumo?.parceiros || []).filter(p => p.ativo);
+const compGrupos = () => dados?.compartilhadoResumo?.grupos || [];
+const centavos = v => Math.round(v * 100) / 100;
+const lerValor = t => {
+  const s = String(t || '').trim();
+  return parseFloat(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s) || 0;
+};
+const escolhaNova = () => ({ pessoas: new Set(), grupo: '', modo: 'igual', valor: '' });
+
+// Quanto cada pessoa escolhida paga. "tudo" e "valor" só com uma pessoa.
+function partesDivisao(total, esc_) {
+  const grupo = compGrupos().find(g => g.id === esc_.grupo);
+  const n = grupo ? grupo.parceiroIds.length : esc_.pessoas.size;
+  if (!n) return { n: 0, cada: 0 };
+  if (n === 1 && !grupo && esc_.modo === 'tudo') return { n, cada: total };
+  if (n === 1 && !grupo && esc_.modo === 'valor') return { n, cada: centavos(lerValor(esc_.valor)) };
+  return { n, cada: centavos(total / (n + 1)) };
+}
+
+function htmlEscolha(esc_, total) {
+  const ativos = compAtivos();
+  const chip = (attr, id, nome, on) => '<button type="button" class="chip' + (on ? ' on' : '') +
+    '" ' + attr + '="' + esc(id) + '" aria-pressed="' + on + '">' + esc(nome) + '</button>';
+  const p = partesDivisao(total, esc_);
+  const uma = p.n === 1 && !esc_.grupo;
+  const nomes = ativos.filter(x => esc_.pessoas.has(x.id)).map(x => x.nome);
+  return '<div class="chips">' +
+    ativos.map(x => chip('data-pessoa', x.id, x.nome, esc_.pessoas.has(x.id))).join('') +
+    compGrupos().map(g => chip('data-grupo', g.id, 'Grupo ' + g.nome, esc_.grupo === g.id)).join('') +
+    '<button type="button" class="chip" data-convidar>+ Convidar</button></div>' +
+    (uma ? '<div class="chips">' + chip('data-modo', 'igual', 'Partes iguais', esc_.modo === 'igual') +
+      chip('data-modo', 'tudo', 'Devolve tudo', esc_.modo === 'tudo') +
+      chip('data-modo', 'valor', 'Outro valor', esc_.modo === 'valor') + '</div>' : '') +
+    (uma && esc_.modo === 'valor' ? '<input class="valor-parte" inputmode="decimal" aria-label="Parte da outra pessoa" ' +
+      'placeholder="Parte de ' + esc(nomes[0] || '') + ' (R$)" value="' + esc(esc_.valor) + '">' : '') +
+    (p.n ? '<div class="linha"><span class="rot">' + esc(uma ? (nomes[0] || '') + ' te paga' : 'Cada pessoa te paga') +
+      '</span><strong class="parte">' + fmt(p.cada) + '</strong></div>' : '');
+}
+
+// Desenha o seletor dentro da caixa e redesenha a cada toque.
+function ligarEscolha(caixa, esc_, total, mudou) {
+  const desenhar = () => {
+    caixa.innerHTML = htmlEscolha(esc_, total());
+    const toque = (sel, fn) => caixa.querySelectorAll(sel).forEach(b => b.addEventListener('click', () => { fn(b); desenhar(); }));
+    toque('[data-pessoa]', b => {
+      const id = b.dataset.pessoa;
+      esc_.grupo = '';
+      esc_.pessoas.has(id) ? esc_.pessoas.delete(id) : esc_.pessoas.add(id);
+    });
+    toque('[data-grupo]', b => {
+      esc_.pessoas.clear();
+      esc_.grupo = esc_.grupo === b.dataset.grupo ? '' : b.dataset.grupo;
+    });
+    toque('[data-modo]', b => { esc_.modo = b.dataset.modo; });
+    caixa.querySelector('[data-convidar]')?.addEventListener('click', () => {
+      fecharDlg(); view = 'dividir'; convidarAberto = true; render();
+      $('#pessoas')?.scrollIntoView();
+    });
+    caixa.querySelector('.valor-parte')?.addEventListener('input', ev => {
+      esc_.valor = ev.target.value;
+      const alvo = caixa.querySelector('.parte');
+      if (alvo) alvo.textContent = fmt(partesDivisao(total(), esc_).cada);
+      mudou?.();
+    });
+    mudou?.();
+  };
+  desenhar();
+  return desenhar;
+}
+
+// Envia a divisão. Várias pessoas soltas viram um grupo (reaproveitado depois).
+async function enviarDivisao({ desc, data, total }, esc_) {
+  const p = partesDivisao(total, esc_);
+  if (!(total > 0)) throw new Error('Digite o valor do gasto.');
+  if (!p.n) throw new Error('Escolha com quem dividir.');
+  const corpo = { descricao: desc || 'Gasto dividido', data, total };
+  let grupoId = esc_.grupo;
+  if (!grupoId && p.n > 1) {
+    const ids = [...esc_.pessoas].sort();
+    const igual = compGrupos().find(g => [...g.parceiroIds].sort().join() === ids.join());
+    if (igual) grupoId = igual.id;
+    else {
+      const nome = compAtivos().filter(x => esc_.pessoas.has(x.id)).map(x => x.nome).join(' e ');
+      const r = await apiSync('/api/compartilhado/grupo', { method: 'POST',
+        body: JSON.stringify({ nome, teto: 0, parceiroIds: ids }) });
+      grupoId = r.grupo.id;
+    }
+  }
+  if (grupoId) corpo.grupoId = grupoId;
+  else {
+    if (!(p.cada > 0) || p.cada > total) throw new Error('A parte da outra pessoa precisa ser maior que zero e não passar do total.');
+    corpo.parceiroId = [...esc_.pessoas][0];
+    corpo.parteMinha = centavos(total - p.cada);
+  }
+  const r2 = await apiSync('/api/compartilhado/dividir', { method: 'POST', body: JSON.stringify(corpo) });
+  dados.compartilhadoResumo = r2.resumo;
+  await salvar();
+  return (r2.resumo.fila || []).length
+    ? 'Dividido. O aviso ficou na fila e reenvia sozinho.'
+    : 'Dividido e avisado.';
+}
+function nomesDaEscolha(esc_) {
+  const g = compGrupos().find(x => x.id === esc_.grupo);
+  return g ? 'grupo ' + g.nome
+    : compAtivos().filter(x => esc_.pessoas.has(x.id)).map(x => x.nome).join(' e ');
+}
+
+/* ---------- tela Dividir ---------- */
+let convidarAberto = false;
+let gastoEscolhido = '';
+let escolhaTela = escolhaNova();
+const gastosRecentes = () => movs().filter(m => m.kind === 'expense' && (+m.amount || 0) < 0)
+  .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 4);
+
+function htmlSaldos() {
+  const pend = compAtivos().filter(p => p.saldo !== 0);
+  if (!pend.length) return compAtivos().length ? '<p class="pos">Ninguém deve nada.</p>' : '';
+  return pend.map(p => '<div class="saldo-par"><div><div class="small">' +
+    (p.saldo > 0 ? esc(p.nome) + ' deve para você' : 'Você deve para ' + esc(p.nome)) +
+    '</div><div class="val ' + (p.saldo > 0 ? 'pos' : 'neg') + '">' + fmt(Math.abs(p.saldo)) + '</div></div>' +
+    '<div class="chips"><button type="button" class="chip saldo-texto" data-par="' + esc(p.id) + '">Cobrar</button>' +
+    '<button type="button" class="chip saldo-quitar" data-par="' + esc(p.id) + '">' +
+    (p.saldo > 0 ? 'Recebi' : 'Já paguei') + '</button></div></div>').join('');
+}
+
+function telaDividir() {
+  const recentes = gastosRecentes();
+  return '<div class="card">' + (htmlSaldos() || '<p class="small">Pareie com alguém abaixo para dividir gastos. É uma vez só.</p>') + '</div>' +
+    '<div class="card"><h2>O que dividir?</h2><div class="chips">' +
+    recentes.map(m => '<button type="button" class="chip gasto' + (gastoEscolhido === String(m.id) ? ' on' : '') +
+      '" data-id="' + esc(m.id) + '">' + esc((m.desc || 'Sem descrição').slice(0, 22)) + '</button>').join('') +
+    '<button type="button" class="chip gasto' + (gastoEscolhido ? '' : ' on') + '" data-id="">Outro</button></div>' +
+    '<input id="div-desc" placeholder="Descrição (ex.: jantar)">' +
+    '<label class="valorzao"><span>R$</span><input id="div-valor" inputmode="decimal" aria-label="Valor" placeholder="0,00"></label>' +
+    '<h2>Com quem?</h2><div id="div-escolha"></div>' +
+    '<button class="btn" id="div-enviar">Dividir</button></div>' +
+    '<details class="card" id="pessoas" ' + (convidarAberto || !compAtivos().length ? 'open' : '') +
+    '><summary>Pessoas, convites e histórico</summary>' + htmlCompartilhadoAjustes() + '</details>';
+}
+
+function ligarTelaDividir() {
+  $('#pessoas')?.addEventListener('toggle', ev => { convidarAberto = ev.target.open; });
+  const desc = $('#div-desc'), valor = $('#div-valor'), botao = $('#div-enviar');
+  if (!botao) return;
+  const gasto = () => movs().find(m => String(m.id) === gastoEscolhido);
+  const rotular = () => { const t = lerValor(valor.value); botao.textContent = t ? 'Dividir ' + fmt(t) : 'Dividir'; };
+  const redesenhar = ligarEscolha($('#div-escolha'), escolhaTela, () => lerValor(valor.value));
+  const preencher = () => {
+    const m = gasto();
+    desc.value = m?.desc || '';
+    valor.value = m ? Math.abs(+m.amount).toFixed(2).replace('.', ',') : '';
+    desc.hidden = Boolean(m);
+    document.querySelectorAll('.chip.gasto').forEach(b => b.classList.toggle('on', b.dataset.id === gastoEscolhido));
+    rotular(); redesenhar();
+  };
+  preencher();
+  document.querySelectorAll('.chip.gasto').forEach(b => b.addEventListener('click', () => {
+    gastoEscolhido = b.dataset.id; preencher();
+  }));
+  valor.addEventListener('input', () => { rotular(); redesenhar(); });
+  botao.addEventListener('click', async () => {
+    const m = gasto();
+    if (m?._dividido && !confirm('Este gasto já foi dividido com ' + m._dividido + '. Dividir de novo?')) return;
+    botao.disabled = true;
+    try {
+      const nomes = nomesDaEscolha(escolhaTela);
+      const aviso = await enviarDivisao({ desc: desc.value.trim(), data: m?.date || hojeISO(),
+        total: lerValor(valor.value) }, escolhaTela);
+      if (m) { m._dividido = nomes; await salvar(); }
+      gastoEscolhido = ''; escolhaTela = escolhaNova(); render();
+      mostrarToast(aviso); setTimeout(esconderToast, 6000);
+    } catch (e) { botao.disabled = false; alert(e.message); }
+  });
+  document.querySelectorAll('.saldo-texto').forEach(b => b.addEventListener('click', async () => {
+    const texto = textoAcertoCompartilhado(compAtivos().find(p => p.id === b.dataset.par));
+    try { await navigator.clipboard.writeText(texto); mostrarToast('Texto copiado.'); setTimeout(esconderToast, 4000); }
+    catch { prompt('Copie o texto:', texto); }
+  }));
+  document.querySelectorAll('.saldo-quitar').forEach(b => b.addEventListener('click', async () => {
+    const p = compAtivos().find(x => x.id === b.dataset.par);
+    const recebi = p.saldo > 0;
+    if (!confirm((recebi ? 'Registrar que ' + p.nome + ' te pagou ' : 'Registrar que você pagou ') +
+        fmt(Math.abs(p.saldo)) + (recebi ? '?' : ' para ' + p.nome + '?'))) return;
+    b.disabled = true;
+    try {
+      const r = await apiSync(recebi ? '/api/compartilhado/acerto-pix' : '/api/compartilhado/acerto',
+        { method: 'POST', body: JSON.stringify({ parceiroId: p.id, valor: Math.abs(p.saldo), data: hojeISO() }) });
+      dados.compartilhadoResumo = r.resumo; await salvar(); render();
+    } catch (e) { b.disabled = false; alert('Não consegui registrar: ' + e.message); }
+  }));
+}
 /* ---------- diálogos: corrigir e lançar ---------- */
 function abrirDlg(html) {
   const dlg = $('#dlg');
@@ -538,8 +853,13 @@ function editarMov(id) {
   const optsCat = categorias().map(c =>
     `<option value="${esc(c.id)}" ${m.category===c.id?'selected':''}>${esc(c.name)}</option>`).join('');
   const dlg = abrirDlg(`
-    <h3>${esc(m.desc || '(sem descrição)')}</h3>
-    <div class="sub">${esc(String(m.date).split('-').reverse().join('/'))} · ${esc(nomeConta(m.account))} · ${fmt(+m.amount||0)}</div>
+    <div class="ficha-topo"><div><h3>${esc(m.desc || '(sem descrição)')}</h3>
+      <div class="sub">${esc(String(m.date).split('-').reverse().join('/'))} · ${esc(nomeConta(m.account))} · ${esc(nomeCat(m.category))}</div></div>
+      <strong>${fmt(+m.amount||0)}</strong></div>
+    ${m._dividido ? `<p class="small pos">Dividido com ${esc(m._dividido)}</p>` : ''}
+    ${m.kind === 'expense' ? `<h4>Dividir com</h4><div id="e-escolha"></div>
+      <button class="btn" id="e-enviar" hidden>Dividir</button>` : ''}
+    <details class="bloco" ${m.kind === 'expense' ? '' : 'open'}><summary>Editar categoria, meta ou apagar</summary>
     <label>Categoria</label>
     <select id="e-cat">${optsCat}</select>
     <label>Tipo</label>
@@ -550,10 +870,26 @@ function editarMov(id) {
     </select>
     <button class="btn" id="e-salvar">Salvar correção</button>
     <button class="btn sec" id="e-meta">Marcar como aporte de meta</button>
-    <button class="btn sec" id="e-dividir">Dividir despesa</button>
-    <button class="btn sec" id="e-dividir-parceiro">Dividir com parceiro (avisa o app dele)</button>
+    <button class="btn sec" id="e-dividir">Dividir com quem não usa o app</button>
     <button class="btn danger" id="e-apagar">Apagar movimentação</button>
+    </details>
     <button class="btn sec" id="e-fechar">Fechar</button>`);
+  const caixa = $('#e-escolha', dlg);
+  if (caixa) {
+    const escolha = escolhaNova(), total = Math.abs(+m.amount || 0), enviar = $('#e-enviar', dlg);
+    ligarEscolha(caixa, escolha, () => total, () => { enviar.hidden = !partesDivisao(total, escolha).n; });
+    enviar.textContent = 'Dividir ' + fmt(total);
+    enviar.onclick = async () => {
+      if (m._dividido && !confirm('Este gasto já foi dividido com ' + m._dividido + '. Dividir de novo?')) return;
+      enviar.disabled = true;
+      try {
+        const nomes = nomesDaEscolha(escolha);
+        const aviso = await enviarDivisao({ desc: m.desc, data: m.date, total }, escolha);
+        m._dividido = nomes; await salvar(); fecharDlg(); render();
+        mostrarToast(aviso); setTimeout(esconderToast, 6000);
+      } catch (e) { enviar.disabled = false; alert(e.message); }
+    };
+  }
   $('#e-fechar', dlg).onclick = fecharDlg;
   $('#e-salvar', dlg).onclick = async () => {
     m.category = $('#e-cat', dlg).value;
@@ -561,7 +897,7 @@ function editarMov(id) {
     m._manual = true; m._autoKind = false;
     // Aprende a regra para descrições iguais, como no painel original.
     dados.config.catRules = dados.config.catRules || {};
-    dados.config.catRules[String(m.desc||'').toLowerCase().trim()] = m.category;
+    dados.config.catRules[normDesc(m.desc)] = m.category;
     await salvar(); fecharDlg();
     const semelhantes = parecidasCom(m).filter(x => x.category !== m.category || x.kind !== m.kind);
     if (semelhantes.length && confirm('Aplicar esta correção também às ' + semelhantes.length +
@@ -573,7 +909,7 @@ function editarMov(id) {
   };
   $('#e-meta', dlg).onclick = async () => {
     const metas = planejamento().metas;
-    if (!metas.length) { alert('Crie uma meta primeiro em Ajustes, Planejamento.'); return; }
+    if (!metas.length) { alert('Crie uma meta primeiro em Planejar.'); return; }
     const escolha = prompt('Aporte para qual meta?\n' + metas.map((x, i) => (i + 1) + '. ' + x.nome).join('\n'));
     const meta = metas[(+escolha || 1) - 1];
     if (!meta) return;
@@ -588,20 +924,20 @@ function editarMov(id) {
     if (!nomes) return;
     try {
       const divisao = dividirDespesa(m, nomes.split(','));
-      await salvar(); fecharDlg(); view = 'ajustes'; render();
-      alert('Despesa dividida: cota de ' + fmt(divisao.cota) + ' por pessoa. Texto de cobrança pronto em Ajustes, Planejamento.');
+      await salvar(); fecharDlg(); view = 'planejar'; render();
+      alert('Despesa dividida: cota de ' + fmt(divisao.cota) + ' por pessoa. Texto de cobrança pronto em Planejar.');
     } catch (e) { alert(e.message); }
   };
-  $('#e-dividir-parceiro', dlg).onclick = () => dividirComParceiro(m);
   $('#e-apagar', dlg).onclick = async () => {
     if (!confirm('Apagar esta movimentação?')) return;
+    dados.apagadas = [...(dados.apagadas || []), String(id)];
     dados.movimentacoes = movs().filter(x => String(x.id) !== String(id));
     await salvar(); fecharDlg(); render();
   };
 }
 
 function novoLancamento() {
-  const hoje = new Date().toISOString().slice(0,10);
+  const hoje = hojeISO();
   const optsConta = contas().map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
   const optsCat = categorias().map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
   const dlg = abrirDlg(`
@@ -663,7 +999,8 @@ const ehAutomaticaPluggy = m => !!(m && m._autoKind && !ehImportada(m) && !ehMan
 
 function autocat(desc) {
   const d = normDesc(desc);
-  const rules = dados?.config?.catRules || {};
+  const rules = Object.fromEntries(Object.entries(dados?.config?.catRules || {})
+    .map(([k, v]) => [normDesc(k), v]));
   if (rules[d]) return rules[d];
   const chaves = Object.keys(rules).sort((a, b) => b.length - a.length);
   for (const k of chaves) { if (k.length >= 4 && d.includes(k)) return rules[k]; }
@@ -679,7 +1016,7 @@ function extrairParcela(m) {
   if (m.parc && /^\d+\/\d+$/.test(String(m.parc))) return String(m.parc);
   const d = normDesc(m.desc || '');
   let achado = d.match(/\b(?:parc(?:ela)?\.?|prestacao)\s*0*(\d{1,2})\s*(?:\/|de)\s*0*(\d{1,2})\b/);
-  if (!achado) achado = d.match(/(?:^|\s)0*(\d{1,2})\/0*(\d{1,2})\s*$/);
+  if (!achado && ehContaCartao(m)) achado = d.match(/(?:^|\s)0*(\d{1,2})\/0*(\d{1,2})\s*$/);
   if (!achado) return null;
   const atual = +achado[1], total = +achado[2];
   if (!(atual >= 1 && total >= 2 && atual <= total && total <= 60)) return null;
@@ -970,12 +1307,19 @@ async function baixarRegrasMuse() {
 }
 async function mesclarSincronizadas(lista) {
   const chave = m => [m.date, normDesc(m.desc), (+m.amount || 0).toFixed(2), m.account].join('|');
-  const existentes = new Set(movs().map(chave));
-  const ids = new Set(movs().map(m => String(m.id)));
+  // Uma movimentação local cujo id o servidor não manda (importada ou lançada
+  // na mão) cobre uma só linha igual do servidor, não todas as repetidas.
+  const doServidor = new Set(lista.map(m => String(m.id)));
+  const semPar = new Map();
+  for (const m of movs()) if (!doServidor.has(String(m.id)))
+    semPar.set(chave(m), (semPar.get(chave(m)) || 0) + 1);
+  const ids = new Set([...movs().map(m => String(m.id)), ...(dados.apagadas || [])]);
+  const usadas = new Set();
   let novas = 0;
   for (const bruta of lista) {
     const m = { ...bruta, amount: +bruta.amount || 0 };
-    if (ids.has(String(m.id)) || existentes.has(chave(m))) continue;
+    if (ids.has(String(m.id))) continue;
+    if (semPar.get(chave(m))) { semPar.set(chave(m), semPar.get(chave(m)) - 1); continue; }
     // Não duplicar o histórico importado: o Pluggy traz de novo os últimos
     // 60 dias com descrição levemente diferente. Dentro do período já
     // importado, mesmo valor, data próxima e palavra em comum é a mesma
@@ -985,11 +1329,11 @@ async function mesclarSincronizadas(lista) {
     if (corteHistorico && String(m.date) <= corteHistorico) {
       const tokens = s => new Set(normDesc(s).split(/[^a-z0-9]+/).filter(x => x.length >= 2 && !['banco','pix','ted','doc','de','da','do','para'].includes(x)));
       const tm = tokens(m.desc);
-      const duplicada = historico.some(s =>
+      const duplicada = historico.find(s => !usadas.has(s) &&
         Math.abs((+s.amount || 0) - m.amount) < 0.01 &&
         Math.abs(new Date(s.date) - new Date(m.date)) <= 3 * 86400000 &&
         [...tokens(s.desc)].some(x => tm.has(x)));
-      if (duplicada) continue;
+      if (duplicada) { usadas.add(duplicada); continue; }
     }
     if (!contas().some(c => c.id === m.account)) {
       dados.config.contas.push({
@@ -1006,7 +1350,7 @@ async function mesclarSincronizadas(lista) {
       purchaseDate: m.purchaseDate || m.purchase_date || null,
       billId: m.billId || m.bill_id || null, account_name: m.account_name || null
     });
-    existentes.add(chave(m)); ids.add(String(m.id)); novas++;
+    ids.add(String(m.id)); novas++;
   }
   if (novas) await salvar();
   return novas;
@@ -1015,7 +1359,7 @@ let sincronizando = false;
 function mostrarToast(texto) {
   const t = $('#toast');
   if (!t) return;
-  t.innerHTML = '<span class="girando"></span>' + texto;
+  t.innerHTML = '<span class="girando"></span>' + esc(texto);
   t.classList.add('on');
 }
 function esconderToast() { $('#toast')?.classList.remove('on'); }
@@ -1096,6 +1440,9 @@ async function mostrarStatusSync() {
   if (!el) return;
   try {
     const s = await apiSync('/api/status');
+    if (s.protecaoAccess === false) el.insertAdjacentHTML('afterend',
+      '<p class="small amb">Seu app não está recebendo a confirmação do Cloudflare Access. ' +
+      'Confira em Zero Trust, Access, Applications se o endereço do app está protegido.</p>');
     if (!s.pluggyConfigurado) {
       el.textContent = 'Falta configurar as credenciais do Pluggy no Cloudflare (PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET). Sem elas o servidor não fala com os bancos.';
     } else if (!s.conexoes) {
@@ -1143,7 +1490,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.4';
+const VERSAO_APP = '2.0.5';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
@@ -1466,7 +1813,7 @@ function previsaoMes(ym) {
   }
   let recorrentes = 0;
   for (const v of Object.values(vistos)) {
-    if (v.meses.size >= 3 && !v.meses.has(ym)) {
+    if (v.meses.size >= 3 && !v.meses.has(ym) && [...v.meses].some(x => x >= somarMes(ym, -2) && x < ym)) {
       const ordenados = [...v.valores].sort((a, b) => a - b);
       recorrentes += ordenados[Math.floor(ordenados.length / 2)];
     }
@@ -1522,8 +1869,9 @@ async function aplicarRetroativo(m, categoria, kind) {
   if (!alvos.length) return 0;
   prefsAuto().ultimaAplicacao = {
     quando: new Date().toISOString(), descricao: m.desc,
-    antes: alvos.map(x => ({ id: x.id, category: x.category, kind: x.kind })) };
-  for (const x of alvos) { x.category = categoria; x.kind = kind; }
+    antes: alvos.map(x => ({ id: x.id, category: x.category, kind: x.kind,
+      _manual: x._manual, _autoKind: x._autoKind })) };
+  for (const x of alvos) { x.category = categoria; x.kind = kind; x._manual = true; x._autoKind = false; }
   await salvar();
   return alvos.length;
 }
@@ -1533,7 +1881,7 @@ async function desfazerRetroativo() {
   let n = 0;
   for (const a of u.antes) {
     const m = movs().find(x => String(x.id) === String(a.id));
-    if (m) { m.category = a.category; m.kind = a.kind; n++; }
+    if (m) { Object.assign(m, a, { id: m.id }); n++; }
   }
   prefsAuto().ultimaAplicacao = null;
   await salvar();
@@ -1542,18 +1890,10 @@ async function desfazerRetroativo() {
 
 function htmlAutomacoesInicio() {
   if (!dados || !movs().length) return '';
-  const avisos = detectarAvisos();
   const p = previsaoMes();
   const s = resumoSemanal();
   const pessoas = pessoasPix();
   let html = '';
-  if (avisos.length) {
-    html += '<div class="card"><h2>Avisos</h2>' + avisos.map(a =>
-      '<div class="linha" style="align-items:flex-start"><div style="flex:1"><strong>' + esc(a.titulo) +
-      '</strong><div class="small">' + esc(a.detalhe) + '</div></div>' +
-      '<button class="btn sec auto-ignorar" data-aviso="' + esc(a.id) + '" style="width:auto;padding:6px 10px">Ignorar</button></div>'
-    ).join('') + '</div>';
-  }
   html += '<div class="card"><h2>Previsão até o fim do mês</h2>' +
     '<div class="linha"><span class="rot">Saldo previsto</span><strong class="' + (p.previsto >= 0 ? 'pos' : 'neg') + '">' + fmt(p.previsto) + '</strong></div>' +
     '<p class="small">Faixa provável entre ' + fmt(p.faixaBaixa) + ' e ' + fmt(p.faixaAlta) +
@@ -1617,6 +1957,8 @@ function excluirCategoria(id) {
   let movidas = 0;
   for (const m of movs()) if (m.category === id) { m.category = 'outros'; movidas++; }
   dados.config.categorias_e_orcamentos.splice(indice, 1);
+  for (const [k, v] of Object.entries(dados.config.catRules || {}))
+    if (v === id) delete dados.config.catRules[k];
   return movidas;
 }
 function htmlCategoriasAjustes() {
@@ -1689,11 +2031,10 @@ function ligarCategorias() {
 }
 
 function htmlAutomacoesAjustes() {
-  const planejamentoHtml = htmlPlanejamentoAjustes();
   const p = prefsAuto();
   const contas = p.contasPagar.filter(c => !c.paga)
     .sort((a, b) => String(a.vencimento).localeCompare(String(b.vencimento)));
-  return htmlCompartilhadoAjustes() + htmlCategoriasAjustes() + '<div class="card"><h2>Automações</h2>' +
+  return htmlCategoriasAjustes() + '<div class="card"><h2>Automações</h2>' +
     (typeof verificarAtualizacao === 'function'
       ? '<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="auto-atualizacao" style="width:auto" ' +
         (p.atualizacaoAutomatica ? 'checked' : '') + '> Atualizar o app sozinho ao abrir, quando houver versão nova</label>' +
@@ -1724,7 +2065,7 @@ function htmlAutomacoesAjustes() {
     '<input id="webhook-url" readonly value="' + esc(location.origin + '/api/webhook/pluggy') + '">' +
     '<button class="btn sec" id="webhook-copiar">Copiar URL do webhook</button>' +
     '<p class="small" id="webhook-msg"></p>' +
-    '<button class="btn sec" id="ver-tour">Ver tour de novo</button></div>' + planejamentoHtml;
+    '<button class="btn sec" id="ver-tour">Ver tour de novo</button></div>';
 }
 
 async function listarBackups() {
@@ -1744,7 +2085,10 @@ async function listarBackups() {
         botao.disabled = true; botao.textContent = 'Aguarde...';
         try {
           const r2 = await apiSync('/api/backups/' + botao.dataset.backup);
-          dados = r2.dados;
+          // Mantém as marcas para a restauração valer nos outros aparelhos.
+          dados = { ...r2.dados, nuvem: dados.nuvem,
+            planejamento: r2.dados.planejamento || dados.planejamento,
+            automacoes: r2.dados.automacoes || dados.automacoes };
           await salvar();
           alert('Backup restaurado com ' + movs().length + ' movimentações.');
           mesAtual = null; view = 'inicio'; render();
@@ -1763,7 +2107,8 @@ async function guardarBackupServidor(forcar) {
   if (!forcar && Date.now() - ultimo < 7 * 86400000) return null;
   const r = await apiSync('/api/backups', { method: 'POST', body: JSON.stringify({
     dados: { config: dados.config, movimentacoes: dados.movimentacoes, terceiros: dados.terceiros || {},
-      automacoes: { ...p, ultimaAplicacao: undefined } } }) });
+      automacoes: { ...p, ultimaAplicacao: undefined },
+      planejamento: dados.planejamento, apagadas: dados.apagadas } }) });
   p.ultimoBackupSemanal = new Date().toISOString();
   await salvar();
   return r;
@@ -1776,9 +2121,7 @@ function organizarAjustes() {
   if (!app || app.querySelector('.secao-ajustes')) return;
   const definicoes = [
     ['bancos', 'Bancos e sincronização', 'Contas conectadas e atualização pelos bancos', ['Sincronização com os bancos']],
-    ['compartilhado', 'Compartilhado', 'Parear, dividir gastos e acertar com outra pessoa', ['Compartilhado']],
     ['categorias', 'Categorias', 'Criar, renomear, cor e orçamento das categorias', ['Categorias']],
-    ['planejamento', 'Planejamento', 'Metas, calendário, relatório, viagem e divisão', ['Planejamento']],
     ['automacoes', 'Automações e alertas', 'Avisos, contas a pagar, boleto e webhook', ['Automações']],
     ['backup', 'Backup e exportação', 'Seus dados, importar histórico e exportar backup', ['Seus dados']],
     ['atualizacao', 'Atualização do app', 'Versão instalada e atualização automática', ['Atualização do app']],
@@ -1851,8 +2194,29 @@ function organizarAjustes() {
   });
 }
 
+const secoesPlanejar = new Set(['Metas']);
+// Cada bloco do Planejamento vira uma seção recolhível; lembra o que está aberto.
+function organizarPlanejar() {
+  if (view !== 'planejar') return;
+  const card = $('#meta-criar')?.closest('.card');
+  if (!card || card.querySelector('details')) return;
+  for (const h of [...card.querySelectorAll(':scope > h3')]) {
+    const titulo = h.textContent.trim();
+    const bloco = document.createElement('details');
+    bloco.className = 'bloco';
+    bloco.open = secoesPlanejar.has(titulo);
+    const cabecalho = document.createElement('summary');
+    cabecalho.textContent = titulo;
+    bloco.appendChild(cabecalho);
+    while (h.nextSibling && h.nextSibling.nodeName !== 'H3') bloco.appendChild(h.nextSibling);
+    h.replaceWith(bloco);
+    bloco.addEventListener('toggle', () =>
+      bloco.open ? secoesPlanejar.add(titulo) : secoesPlanejar.delete(titulo));
+  }
+}
 function ligarAutomacoes() {
   organizarAjustes();
+  organizarPlanejar();
   $('#composicao-detalhes-btn')?.addEventListener('click', (ev) => {
     const det = $('#composicao-detalhes');
     if (!det) return;
@@ -1886,14 +2250,17 @@ function ligarAutomacoes() {
       : 'Atualização automática desligada. Volta a ser só pelo botão.');
   });
   $('#voltar-versao')?.addEventListener('click', async (ev) => {
+    const botao = ev.currentTarget;
     const versao = prefsAuto().versaoAnterior;
     if (!versao || !confirm('Voltar para a versão ' + versao + '? Dados e conexões ficam.')) return;
-    ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde, voltando...';
+    botao.disabled = true; botao.textContent = 'Aguarde, voltando...';
     try {
       const r = await apiSync('/api/voltar', { method: 'POST', body: JSON.stringify({ versao }) });
-      alert('Versão ' + r.para + ' publicada de volta. Feche e reabra o app.');
+      prefsAuto().atualizacaoAutomatica = false; prefsAuto().versaoAnterior = null;
+      await salvar();
+      alert('Versão ' + r.para + ' publicada de volta. A atualização automática foi desligada. Feche e reabra o app.');
     } catch (e) {
-      ev.currentTarget.disabled = false;
+      botao.disabled = false;
       alert('Não consegui voltar: ' + e.message);
     }
   });
@@ -1942,8 +2309,9 @@ function ligarAutomacoes() {
       await salvar(); render();
     }));
   $('#backup-agora')?.addEventListener('click', async (ev) => {
+    const botao = ev.currentTarget;
     const msg = $('#backup-msg');
-    ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde, guardando...';
+    botao.disabled = true; botao.textContent = 'Aguarde, guardando...';
     try {
       await guardarBackupServidor(true);
       if (msg) msg.textContent = 'Backup guardado no servidor agora.';
@@ -1951,7 +2319,7 @@ function ligarAutomacoes() {
     } catch (e) {
       if (msg) msg.textContent = 'Não consegui guardar o backup: ' + e.message;
     } finally {
-      ev.currentTarget.disabled = false; ev.currentTarget.textContent = 'Guardar backup no servidor agora';
+      botao.disabled = false; botao.textContent = 'Guardar backup no servidor agora';
     }
   });
   if ($('#backups-lista')) listarBackups();
@@ -2108,7 +2476,7 @@ function eventosCalendario(ym) {
     grupos[k].valores.push(Math.abs(+m.amount || 0));
   }
   for (const g of Object.values(grupos)) {
-    if (g.meses.size >= 3 && !g.meses.has(ym)) {
+    if (g.meses.size >= 3 && !g.meses.has(ym) && [...g.meses].some(x => x >= somarMes(ym, -2) && x < ym)) {
       const dias = [...g.dias].sort((a, b) => a - b);
       const valores = [...g.valores].sort((a, b) => a - b);
       add(Math.min(ultimoDia, dias[Math.floor(dias.length / 2)]),
@@ -2200,12 +2568,13 @@ function previsaoFatura(contaId) {
   const fechamentoDia = +conta.fechamentoDia || 0;
   const hoje = hojeISO(), diaHoje = +hoje.slice(8, 10), ym = hoje.slice(0, 7);
   let inicioCiclo, fimCiclo;
-  if (fechamentoDia && diaHoje > fechamentoDia) {
-    inicioCiclo = ym + '-' + String(fechamentoDia + 1).padStart(2, '0');
-    fimCiclo = somarMes(ym, 1) + '-' + String(fechamentoDia).padStart(2, '0');
-  } else if (fechamentoDia) {
-    inicioCiclo = somarMes(ym, -1) + '-' + String(fechamentoDia + 1).padStart(2, '0');
-    fimCiclo = ym + '-' + String(fechamentoDia).padStart(2, '0');
+  if (fechamentoDia) {
+    // Mês curto fecha no último dia; o ciclo começa no dia seguinte ao anterior.
+    const fecha = mes => { const [a, n] = mes.split('-').map(Number);
+      return mes + '-' + String(Math.min(fechamentoDia, new Date(a, n, 0).getDate())).padStart(2, '0'); };
+    const atual = hoje > fecha(ym) ? somarMes(ym, 1) : ym;
+    fimCiclo = fecha(atual);
+    inicioCiclo = new Date(Date.parse(fecha(somarMes(atual, -1))) + 86400000).toISOString().slice(0, 10);
   } else { inicioCiclo = ym + '-01'; fimCiclo = ym + '-31'; }
   const doCiclo = movs().filter(m => m.account === contaId && m.date >= inicioCiclo && m.date <= hoje
     && (+m.amount || 0) < 0 && m.kind === 'expense');
@@ -2262,7 +2631,7 @@ function fechamentoMes(ym) {
 function gerarCSV(ym) {
   ym = ym || mesAtual || hojeISO().slice(0, 7);
   const r = resumoMes(ym);
-  const campo = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const campo = v => '"' + String(v ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""') + '"';
   const numero = v => (+v || 0).toFixed(2).replace('.', ',');
   const linhas = [['Data', 'Descrição', 'Conta', 'Categoria', 'Tipo', 'Valor', 'Parcela'].join(';')];
   for (const m of [...r.doMes].sort((a, b) => String(a.date).localeCompare(String(b.date))))
@@ -2355,13 +2724,6 @@ function htmlPlanejamentoInicio() {
   if (!dados) return '';
   const p = planejamento();
   let html = '';
-  const fora = detectarForaPadrao();
-  if (fora.length)
-    html += '<div class="card"><h2>Gasto fora do padrão</h2>' + fora.map(a =>
-      '<div class="linha" style="align-items:flex-start"><div style="flex:1"><strong>' + esc(a.titulo) +
-      '</strong><div class="small">' + esc(a.detalhe) + '</div></div>' +
-      '<button class="btn sec auto-ignorar" data-aviso="' + esc(a.id) + '" style="width:auto;padding:6px 10px">Ignorar</button></div>'
-    ).join('') + '</div>';
   if (p.metas.length)
     html += '<div class="card"><h2>Metas</h2>' + p.metas.map(meta => {
       const pr = progressoMeta(meta);
@@ -2652,7 +3014,8 @@ function ligarPlanejamento() {
       '. Use esse valor no lançamento manual e anote o câmbio na descrição.';
   });
   $('#divisoes-baixar')?.addEventListener('click', async (ev) => {
-    ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde, conferindo Pix...';
+    const botao = ev.currentTarget;
+    botao.disabled = true; botao.textContent = 'Aguarde, conferindo Pix...';
     const r = baixarDivisoesPix();
     await salvar();
     const msg = $('#divisoes-msg');
@@ -2664,7 +3027,7 @@ function ligarPlanejamento() {
       texto += ' Ambíguas, sem baixa automática: ' + r.ambiguas.map(a =>
         a.pessoa + ' tem ' + a.candidatos + ' Pix do mesmo valor; confira e baixe na mão se for o caso').join('; ') + '.';
     if (msg) msg.textContent = texto;
-    ev.currentTarget.disabled = false; ev.currentTarget.textContent = 'Conferir Pix recebidos e baixar divisões';
+    botao.disabled = false; botao.textContent = 'Conferir Pix recebidos e baixar divisões';
     if (r.baixadas.length) setTimeout(render, 1200);
   });
 }
@@ -2675,28 +3038,18 @@ function ligarPlanejamento() {
    Pareamento por código, aviso automático entre os apps e saldo
    líquido de quem deve para quem. Só o gasto marcado atravessa. */
 function htmlCompartilhadoInicio() {
-  const c = dados?.compartilhadoResumo;
-  if (!c || !c.parceiros?.length) return '';
-  const pend = c.parceiros.filter(p => p.ativo && p.saldo !== 0);
-  const fila = (c.fila || []).length;
-  if (!pend.length && !fila) return '';
-  return '<div class="card"><h2>Compartilhado</h2>' +
-    pend.map(p => '<div class="linha"><div style="flex:1"><strong>' + esc(p.nome) + '</strong>' +
-      '<div class="small">' + (p.saldo > 0
-        ? 'deve para você ' + fmt(p.saldo)
-        : 'você deve ' + fmt(-p.saldo) + ' para ' + esc(p.nome)) +
-      (p.pendentes ? ' · ' + p.pendentes + ' gasto(s) em aberto' : '') + '</div></div></div>').join('') +
-    (fila ? '<p class="small amb">' + fila + ' aviso(s) aguardando envio para o outro app. ' +
-      'Ele reenvia sozinho; em Ajustes, Compartilhado, dá para tentar agora.</p>' : '') +
-    '<p class="small">Detalhes, histórico e acerto em Ajustes, Compartilhado.</p></div>';
+  const pend = compAtivos().filter(p => p.saldo !== 0);
+  const fila = (dados?.compartilhadoResumo?.fila || []).length;
+  const linha = pend.length ? pend.map(p => p.saldo > 0
+      ? esc(p.nome) + ' deve <b class="pos">' + fmt(p.saldo) + '</b>'
+      : 'Você deve <b class="neg">' + fmt(-p.saldo) + '</b> a ' + esc(p.nome)).join('<br>')
+    : 'Dividir um gasto';
+  return '<button type="button" class="card faixa ir-dividir"><span>' + linha +
+    (fila ? '<br><span class="small amb">' + fila + ' aviso(s) na fila de envio</span>' : '') +
+    '</span><span class="chip on">Dividir</span></button>';
 }
 function htmlCompartilhadoAjustes() {
-  return '<div class="card" id="comp-card"><h2>Compartilhado</h2>' +
-    '<p class="small">Divida gastos com outra pessoa que também usa o Financeiro, ' +
-    'tipo Splitwise: você marca o gasto como dividido, o app dela recebe o aviso sozinho ' +
-    'e os dois veem quem deve para quem. Só atravessa o gasto que você marcar: ' +
-    'descrição, valor, data e as partes. Nada de extrato, conta ou cartão.</p>' +
-    '<div id="comp-conteudo"><p class="small">Carregando compartilhado...</p></div></div>';
+  return '<div id="comp-conteudo"><p class="small">Carregando compartilhado...</p></div>';
 }
 async function atualizarCompartilhado(reRender) {
   try {
@@ -2714,9 +3067,13 @@ async function conferirPixCompartilhado(resumo) {
   const baixados = new Set(dados.compartilhadoPixBaixados || []);
   for (const p of (resumo.parceiros || []).filter(x => x.ativo && x.saldo > 0)) {
     const nomeNorm = normDesc(p.nome);
+    const partes = nomeNorm.split(' ').filter(t => t.length > 2);
+    const desde = (resumo.eventos || []).filter(e => e.parceiroId === p.id && e.tipo === 'gasto'
+      && e.status === 'pendente').map(e => e.data).sort()[0] || '';
+    if (!partes.length) continue;
     const candidatos = movs().filter(m => (+m.amount || 0) > 0 && !baixados.has(String(m.id))
-      && /pix/i.test(m.desc || '')
-      && nomeNorm.split(' ').filter(t => t.length > 2).every(t => normDesc(m.desc).includes(t))
+      && /pix/i.test(m.desc || '') && m.date >= desde
+      && partes.every(t => normDesc(m.desc).includes(t))
       && Math.abs((+m.amount || 0) - p.saldo) < 0.01);
     if (candidatos.length !== 1) continue;
     const m = candidatos[0];
@@ -2724,7 +3081,8 @@ async function conferirPixCompartilhado(resumo) {
       const r = await apiSync('/api/compartilhado/acerto-pix', { method: 'POST',
         body: JSON.stringify({ parceiroId: p.id, valor: +m.amount, data: m.date,
           origemMovId: String(m.id) }) });
-      dados.compartilhadoPixBaixados = [...baixados, String(m.id)];
+      baixados.add(String(m.id));
+      dados.compartilhadoPixBaixados = [...baixados];
       dados.compartilhadoResumo = r.resumo;
       await salvar();
       mostrarToast('Pix de ' + p.nome + ' baixou o compartilhado: ' + fmt(+m.amount) + '.');
@@ -2752,7 +3110,7 @@ async function ligarCompartilhado() {
   if (!caixa) return;
   const r = await atualizarCompartilhado(false);
   if (!r) { caixa.innerHTML = '<p class="small">Não consegui carregar o compartilhado agora. ' +
-    'Confira a internet e reabra os Ajustes.</p>'; return; }
+    'Confira a internet e reabra a tela.</p>'; return; }
   const ativos = r.parceiros.filter(p => p.ativo);
   caixa.innerHTML =
     '<h3>1. Parear com alguém</h3>' +
@@ -2779,8 +3137,7 @@ async function ligarCompartilhado() {
       '<button class="btn sec comp-desparear" data-par="' + esc(p.id) + '" style="width:auto;padding:6px 10px">Desparear</button></div>'
     ).join('')
       : '<p class="small">Ninguém pareado ainda. Gere um código acima e mande para a pessoa, ' +
-        'ou cole o código que ela te mandou. Depois, toque num gasto em Movimentações e use ' +
-        'Dividir com parceiro.</p>') +
+        'ou cole o código que ela te mandou. Depois é só tocar num gasto no Extrato.</p>') +
     (ativos.length ? '<button class="btn sec" id="comp-conferir">Conferir pareamento</button>' +
       '<p class="small">Se você aparece no app da outra pessoa mas ela não aparece aqui, ' +
       'ou o contrário, toque para conferir: o app repara o registro que faltar, ' +
@@ -2816,8 +3173,7 @@ async function ligarCompartilhado() {
         ' · ' + (ev.status === 'pago' ? 'baixado' : 'em aberto') +
         (ev.envio && ev.envio !== 'recebido' ? ' · aviso ' + esc(ev.envio) : '') +
         '</div></div></div>';
-    }).join('') : '<p class="small">Nenhum gasto dividido ainda. Toque num gasto em Movimentações ' +
-      'e use Dividir com parceiro: a outra pessoa recebe o aviso sozinha.</p>');
+    }).join('') : '<p class="small">Nenhum gasto dividido ainda.</p>');
   const msg = t => { const el = $('#comp-msg'); if (el) el.textContent = t; };
   const meuNome = () => $('#comp-meu-nome').value.trim();
   const destacarCampo = (el) => {
@@ -2834,19 +3190,20 @@ async function ligarCompartilhado() {
     setTimeout(esconderToast, 9000);
   };
   $('#comp-gerar')?.addEventListener('click', async (ev) => {
+    const botao = ev.currentTarget;
     if (!meuNome()) {
       avisarPareamento('Falta seu nome: escreva no campo destacado, ' +
         'para a outra pessoa saber quem está pareando. Depois toque em Gerar de novo.');
       destacarCampo($('#comp-meu-nome'));
       return;
     }
-    ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde, gerando...';
+    botao.disabled = true; botao.textContent = 'Aguarde, gerando...';
     try {
       dados.compartilhadoNome = meuNome(); await salvar();
       const r2 = await apiSync('/api/compartilhado/convite', { method: 'POST',
         body: JSON.stringify({ nome: meuNome() }) });
       $('#comp-codigo').innerHTML =
-        '<p class="small">Mande este código para a outra pessoa colar em Ajustes, Compartilhado. ' +
+        '<p class="small">Mande este código para a outra pessoa colar em Dividir, Pessoas. ' +
         'Vale 24 horas e uma vez só.</p>' +
         '<textarea id="comp-codigo-texto" rows="3" readonly>' + esc(r2.codigo) + '</textarea>' +
         '<button class="btn sec" id="comp-copiar">Copiar código</button>';
@@ -2856,7 +3213,7 @@ async function ligarCompartilhado() {
       };
       msg('Código gerado. Assim que a pessoa colar no app dela, vocês ficam pareados.');
     } catch (e) { msg('Não consegui gerar: ' + e.message); }
-    ev.currentTarget.disabled = false; ev.currentTarget.textContent = 'Gerar código para mandar';
+    botao.disabled = false; botao.textContent = 'Gerar código para mandar';
   });
   $('#comp-aceitar')?.addEventListener('click', async (ev) => {
     const botao = ev.currentTarget;
@@ -2878,8 +3235,8 @@ async function ligarCompartilhado() {
       dados.compartilhadoNome = meuNome(); await salvar();
       const r2 = await apiSync('/api/compartilhado/aceitar', { method: 'POST',
         body: JSON.stringify({ codigo, nome: meuNome() }) });
-      const sucesso = 'Pareado com ' + r2.nome + '. Agora toque num gasto em ' +
-        'Movimentações e use Dividir com parceiro: o aviso vai sozinho para o app dele(a).';
+      const sucesso = 'Pareado com ' + r2.nome + '. Agora toque num gasto no ' +
+        'Extrato e divida: o aviso vai sozinho para o app dele(a).';
       avisarPareamento(sucesso);
       alert(sucesso);
       render();
@@ -2970,69 +3327,155 @@ async function ligarCompartilhado() {
     conferirPareamento(true).catch(e => msg('Não consegui conferir o pareamento agora: ' + e.message + ' Toque em Conferir pareamento para tentar de novo.'));
   }
   $('#comp-reenviar')?.addEventListener('click', async (ev) => {
-    ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde, enviando...';
+    const botao = ev.currentTarget;
+    botao.disabled = true; botao.textContent = 'Aguarde, enviando...';
     try { await apiSync('/api/compartilhado/reenviar', { method: 'POST', body: '{}' });
       await atualizarCompartilhado(false); render(); }
-    catch (e) { ev.currentTarget.disabled = false; msg('Não consegui reenviar: ' + e.message); }
+    catch (e) { botao.disabled = false; msg('Não consegui reenviar: ' + e.message); }
   });
   $('#comp-grupo-criar')?.addEventListener('click', async (ev) => {
+    const botao = ev.currentTarget;
     const nome = $('#comp-grupo-nome').value.trim();
     const ids = [...document.querySelectorAll('.comp-grupo-membro:checked')].map(x => x.value);
     if (!nome || !ids.length) { msg('Dê um nome ao grupo e marque pelo menos uma pessoa pareada.'); return; }
-    ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde, criando...';
+    botao.disabled = true; botao.textContent = 'Aguarde, criando...';
     try {
       await apiSync('/api/compartilhado/grupo', { method: 'POST',
         body: JSON.stringify({ nome, teto: parseFloat($('#comp-grupo-teto').value) || 0,
           parceiroIds: ids }) });
       await atualizarCompartilhado(false); render();
       alert('Grupo "' + nome + '" criado. Ao dividir um gasto, escolha o grupo e entra igual para todos.');
-    } catch (e) { ev.currentTarget.disabled = false; msg('Não consegui criar o grupo: ' + e.message); }
+    } catch (e) { botao.disabled = false; msg('Não consegui criar o grupo: ' + e.message); }
   });
 }
-async function dividirComParceiro(m) {
-  const r = dados.compartilhadoResumo || await atualizarCompartilhado(false);
-  const ativos = (r?.parceiros || []).filter(p => p.ativo);
-  if (!ativos.length) {
-    alert('Você ainda não pareou com ninguém. Vá em Ajustes, Compartilhado, gere um código ' +
-      'e mande para a pessoa, ou cole o código que ela te mandou. Depois volte aqui.');
-    view = 'ajustes'; render(); return;
+/* ---------- sincronização entre aparelhos ----------
+   Cada coisa do app vira um item (movimentação, conta, categoria, regra,
+   bloco do planejamento) guardado no D1 do próprio dono. O aparelho percebe o
+   que mudou comparando com a última marca, puxa o que veio de fora e manda o
+   que é seu. Vale a alteração mais recente por item; correção manual nunca
+   perde para classificação automática. */
+function marcaDe(texto) {
+  let h = 2166136261;
+  for (let i = 0; i < texto.length; i++) h = Math.imul(h ^ texto.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36) + '.' + texto.length;
+}
+const GRUPOS_NUVEM = {
+  p: { campo: 'planejamento', chaves: ['metas', 'viagens', 'divisoes', 'fechamentos', 'salario', 'limiteFatura'] },
+  a: { campo: 'automacoes', chaves: ['contasPagar', 'avisosIgnorados'] },
+  g: { campo: null, chaves: ['terceiros', 'compartilhadoNome'] }
+};
+function itensLocais() {
+  // Importada sem id ganha um id que sai igual em qualquer aparelho.
+  const vezes = new Map();
+  for (const m of movs()) {
+    if (m.id) continue;
+    const k = marcaDe([m.date, normDesc(m.desc), (+m.amount || 0).toFixed(2), m.account].join('|'));
+    vezes.set(k, (vezes.get(k) || 0) + 1);
+    m.id = 'imp-' + k + '-' + vezes.get(k);
   }
-  const total = Math.abs(+m.amount || 0);
-  const opcoes = ativos.map((p, i) => (i + 1) + '. ' + p.nome)
-    .concat((r.grupos || []).map((g, i) => (ativos.length + i + 1) + '. Grupo ' + g.nome));
-  const escolha = prompt('Dividir "' + m.desc + '" (' + fmt(total) + ') com quem?\n' +
-    opcoes.join('\n') + '\n\nDivisão igual é o padrão.', '1');
-  if (!escolha) return;
-  const indice = (+escolha || 1) - 1;
-  let corpo;
-  if (indice < ativos.length) {
-    const parceiro = ativos[indice];
-    const igual = Math.round(total / 2 * 100) / 100;
-    const parteDele = prompt('Parte de ' + parceiro.nome + ' (R$). Igual seria ' + fmt(igual) +
-      '. Mude só se a divisão for diferente.', String(igual).replace('.', ','));
-    if (!parteDele) return;
-    const valorDele = parseFloat(String(parteDele).replace(',', '.'));
-    if (!(valorDele > 0) || valorDele >= total) { alert('A parte dele(a) precisa ser maior que zero e menor que o total.'); return; }
-    corpo = { parceiroId: parceiro.id, descricao: m.desc, data: m.date, total,
-      parteMinha: Math.round((total - valorDele) * 100) / 100 };
-  } else {
-    const grupo = (r.grupos || [])[indice - ativos.length];
-    if (!grupo) { alert('Escolha um número da lista.'); return; }
-    corpo = { grupoId: grupo.id, descricao: m.desc, data: m.date, total };
+  const itens = new Map();
+  for (const m of movs()) itens.set('m:' + m.id, m);
+  for (const c of contas()) itens.set('c:' + c.id, c);
+  for (const c of categorias()) itens.set('k:' + c.id, c);
+  for (const [k, v] of Object.entries(dados.config?.catRules || {})) itens.set('r:' + k, v);
+  for (const [tipo, g] of Object.entries(GRUPOS_NUVEM)) {
+    const origem = g.campo ? dados[g.campo] : dados;
+    for (const chave of g.chaves)
+      if (origem?.[chave] !== undefined) itens.set(tipo + ':' + chave, origem[chave]);
   }
-  mostrarToast('Dividindo e avisando o outro app...');
+  return itens;
+}
+function marcarMudancas() {
+  dados.nuvem = dados.nuvem || { seq: 0, marcas: {}, iniciada: false };
+  const marcas = dados.nuvem.marcas;
+  // No primeiro contato tudo vale 1: o que já está no servidor prevalece.
+  const agora = dados.nuvem.iniciada ? Date.now() : 1;
+  const itens = itensLocais();
+  for (const [id, valor] of itens) {
+    const h = marcaDe(JSON.stringify(valor));
+    if (marcas[id]?.h !== h) marcas[id] = { h, alt: Math.max(agora, (marcas[id]?.alt || 0) + 1), novo: true };
+  }
+  for (const id of Object.keys(marcas))
+    if (!itens.has(id) && marcas[id].h) marcas[id] = { h: '', alt: Math.max(agora, marcas[id].alt + 1), novo: true };
+  return itens;
+}
+function aplicarItem(id, valor) {
+  const tipo = id.slice(0, 1), chave = id.slice(2);
+  const porId = lista => {
+    const i = lista.findIndex(x => String(x.id) === chave);
+    if (valor === null) { if (i >= 0) lista.splice(i, 1); }
+    else if (i >= 0) lista[i] = valor;
+    else lista.push(valor);
+  };
+  if (tipo === 'm') {
+    const apagadas = new Set(dados.apagadas || []);
+    if (valor === null) apagadas.add(chave); else apagadas.delete(chave);
+    dados.apagadas = [...apagadas];
+    porId(dados.movimentacoes);
+  } else if (tipo === 'c') porId(dados.config.contas);
+  else if (tipo === 'k') porId(dados.config.categorias_e_orcamentos);
+  else if (tipo === 'r') {
+    dados.config.catRules = dados.config.catRules || {};
+    if (valor === null) delete dados.config.catRules[chave]; else dados.config.catRules[chave] = valor;
+  } else if (GRUPOS_NUVEM[tipo]) {
+    const campo = GRUPOS_NUVEM[tipo].campo;
+    const destino = campo ? (dados[campo] = dados[campo] || {}) : dados;
+    if (valor === null) delete destino[chave]; else destino[chave] = valor;
+  }
+}
+let nuvemOcupada = false, nuvemDeNovo = false, nuvemRelogio = null;
+function agendarNuvem() {
+  if (!navigator.onLine) return;
+  clearTimeout(nuvemRelogio);
+  nuvemRelogio = setTimeout(sincronizarNuvem, 3000);
+}
+async function sincronizarNuvem() {
+  if (!dados || !dados.config || !navigator.onLine) return 0;
+  if (nuvemOcupada) { nuvemDeNovo = true; return 0; }
+  nuvemOcupada = true;
+  let recebidos = 0;
   try {
-    const r2 = await apiSync('/api/compartilhado/dividir', { method: 'POST',
-      body: JSON.stringify(corpo) });
-    dados.compartilhadoResumo = r2.resumo; await salvar(); esconderToast(); fecharDlg(); render();
-    const fila = (r2.resumo.fila || []).length;
-    alert(fila
-      ? 'Gasto dividido e guardado. O aviso ficou na fila e reenvia sozinho quando o outro app responder.'
-      : 'Gasto dividido e aviso enviado. O outro app já registrou a parte dele(a) e o saldo atualizou dos dois lados.');
+    dados.movimentacoes = dados.movimentacoes || [];
+    let locais = marcarMudancas();
+    const nuvem = dados.nuvem;
+    for (;;) {
+      const r = await apiSync('/api/nuvem?desde=' + nuvem.seq);
+      if (!Array.isArray(r.itens)) throw new Error('resposta inválida');
+      for (const item of r.itens) {
+        const meu = nuvem.marcas[item.id];
+        const h = item.valor === null ? '' : marcaDe(JSON.stringify(item.valor));
+        const atual = locais.get(item.id);
+        const manualDeFora = item.id.startsWith('m:') && item.valor?._manual && atual && !atual._manual;
+        if (meu && item.alt < meu.alt && !manualDeFora) continue;
+        if (!meu || meu.h !== h) { aplicarItem(item.id, item.valor); recebidos++; }
+        nuvem.marcas[item.id] = { h, alt: item.alt, novo: false };
+      }
+      nuvem.seq = r.seq;
+      if (!r.mais) break;
+    }
+    nuvem.iniciada = true;
+    locais = itensLocais();
+    const fila = Object.entries(nuvem.marcas).filter(([, v]) => v.novo);
+    for (let i = 0; i < fila.length; i += 100) {
+      const lote = fila.slice(i, i + 100);
+      await apiSync('/api/nuvem', { method: 'POST', body: JSON.stringify({ itens:
+        lote.map(([id, v]) => ({ id, alt: v.alt, valor: v.h ? locais.get(id) ?? null : null })) }) });
+      for (const [, v] of lote) v.novo = false;
+    }
+    nuvem.em = new Date().toISOString();
+    await store.set('dados', dados);
   } catch (e) {
-    esconderToast();
-    alert('Não consegui dividir: ' + e.message);
+    console.warn('sincronização entre aparelhos:', e.message);
+  } finally {
+    nuvemOcupada = false;
+    if (nuvemDeNovo) { nuvemDeNovo = false; agendarNuvem(); }
   }
+  return recebidos;
+}
+async function nuvemERedesenhar() {
+  const n = await sincronizarNuvem();
+  // Não redesenha por cima de formulário ou diálogo aberto.
+  if (n && view !== 'ajustes' && view !== 'planejar' && !$('#dlg')?.open) render();
 }
 
 /* ---------- tour guiado do primeiro acesso ---------- */
@@ -3056,8 +3499,8 @@ function passosTour() {
       texto: 'Aqui fica o saldo do mês com a curva dia a dia. Use as setas do mês para navegar entre os meses.' },
     { view: 'inicio', seletor: '.hero-kpis', titulo: 'Receitas e despesas tocáveis',
       texto: 'Toque em Receitas ou Despesas para abrir o detalhe filtrado. Categorias e contas também abrem o detalhe ao tocar.' },
-    { view: 'inicio', seletor: '.card', titulo: 'Avisos, previsão e semana',
-      texto: 'Na tela inicial aparecem avisos de duplicata, orçamento e contas a vencer, a previsão até o fim do mês e o resumo da semana.' },
+    { view: 'inicio', seletor: '#mais-inicio', titulo: 'Avisos, previsão e semana',
+      texto: 'Avisos de duplicata, orçamento e contas a vencer aparecem no alto da tela inicial. A previsão até o fim do mês e o resumo da semana ficam aqui em Mais.' },
     { view: 'movs', seletor: '#lista-movs', titulo: 'Corrigir classificação',
       texto: 'Toque numa movimentação para corrigir categoria e tipo. O app aprende a regra e oferece aplicar às parecidas, com desfazer nos Ajustes.' },
     { view: 'ajustes', seletor: '#cat-criar', titulo: 'Suas categorias',
@@ -3081,10 +3524,10 @@ function passosTour() {
       { view: 'ajustes', seletor: null, titulo: 'Modo Muse',
         texto: 'Se você usa o Muse, dá para ligar seu assistente ao Financeiro para ler resumos, sugerir categorias e criar regras com sua aprovação. O passo a passo está no README do projeto.' });
   }
-  passos.push({ view: 'ajustes', seletor: '#comp-card', titulo: 'Compartilhado',
-    texto: 'Divida gastos com outra pessoa que usa o Financeiro: pareie uma vez por código, marque o gasto como dividido e o app dela recebe o aviso sozinho, com saldo de quem deve para quem.' });
-  passos.push({ view: 'ajustes', seletor: '#meta-criar', titulo: 'Planejamento',
-    texto: 'Metas com aporte calculado, simulador de compra parcelada, calendário financeiro, relatório mensal, previsão de fatura, orçamento sugerido, fechamento do mês, exportação, modo viagem e divisão de despesa ficam em Ajustes, Planejamento.' });
+  passos.push({ view: 'planejar', seletor: '#comp-card', titulo: 'Compartilhado',
+    texto: 'Toque em Dividir, ou num gasto do Extrato. Pareie uma vez por código; o app da outra pessoa recebe o aviso sozinho e os dois veem quem deve para quem.' });
+  passos.push({ view: 'planejar', seletor: '#meta-criar', titulo: 'Planejamento',
+    texto: 'Metas com aporte calculado, simulador de compra parcelada, calendário financeiro, relatório mensal, previsão de fatura, orçamento sugerido, fechamento do mês, exportação, modo viagem e divisão de despesa ficam na aba Planejar.' });
   passos.push({ view: 'inicio', seletor: '#novo-lanc', titulo: 'Pronto',
     texto: 'Para gasto em dinheiro ou Pix fora do extrato, use Novo lançamento, com foto do comprovante se quiser. Bom uso.' });
   return passos;
@@ -3098,7 +3541,7 @@ function mostrarPassoTour() {
   const passos = passosTour();
   const passo = passos[tourPasso];
   if (!passo) { fecharTour(true); return; }
-  if (dados && movs().length || passo.view === 'ajustes') {
+  if (dados && movs().length || passo.view === 'ajustes' || (dados && passo.view === 'planejar')) {
     if (view !== passo.view) { view = passo.view; render(); }
   }
   requestAnimationFrame(() => {
@@ -3150,7 +3593,7 @@ function render() {
   document.querySelectorAll('#nav button').forEach(b =>
     b.classList.toggle('ativo', b.dataset.view === view));
   const app = $('#app');
-  if ((!dados || !movs().length) && view !== 'ajustes') {
+  if ((!dados || !movs().length) && view !== 'ajustes' && !((view === 'planejar' || view === 'dividir') && dados)) {
     app.innerHTML = telaVazia();
     ligarImportacao();
     $('#comecar-zero')?.addEventListener('click', async () => {
@@ -3161,17 +3604,25 @@ function render() {
   }
   if (!mesAtual) {
     const meses = mesesDisponiveis();
-    mesAtual = meses[meses.length-1] || new Date().toISOString().slice(0,7);
+    mesAtual = meses[meses.length-1] || hojeISO().slice(0,7);
   }
-  $('#cabecalho-sub').textContent = movs().length + ' movimentações neste aparelho';
+  cabecalho();
   app.innerHTML =
     view === 'inicio' ? telaInicio() :
     view === 'movs' ? telaMovs() :
     view === 'cartoes' ? telaCartoes() :
+    view === 'planejar' ? barraMes() + htmlResumoPlanejar() + htmlPlanejamentoAjustes() :
+    view === 'dividir' ? telaDividir() :
     telaAjustes();
   ligarBarraMes();
   ligarAutomacoes();
-  $('#novo-lanc')?.addEventListener('click', novoLancamento);
+  if (view === 'dividir') ligarTelaDividir();
+  document.querySelectorAll('.ir-dividir').forEach(el =>
+    el.addEventListener('click', () => { view = 'dividir'; render(); }));
+  document.querySelectorAll('.mov-recente, #app .grupo-dia .mov').forEach(el => {
+    if (view !== 'movs') el.addEventListener('click', () => editarMov(el.dataset.id));
+  });
+  $('#mais-inicio')?.addEventListener('toggle', ev => { maisAberto = ev.target.open; });
   if (view === 'inicio') {
     const abrirDetalhe = (kind, category) => {
       filtros = { busca:'', kind: kind || '', category: category || '', account:'' };
@@ -3187,10 +3638,14 @@ function render() {
         filtros = { busca:'', kind:'', category:'', account: el.dataset.conta };
         limiteMovs = 80; view = 'movs'; render(); window.scrollTo({ top: 0 });
       }));
-    document.querySelectorAll('.mov-recente').forEach(el =>
-      el.addEventListener('click', () => editarMov(el.dataset.id)));
   }
   if (view === 'movs') {
+    document.querySelectorAll('.chip.kind').forEach(b => b.addEventListener('click', () => {
+      filtros = { ...filtros, kind: b.dataset.kind }; limiteMovs = 80; render();
+    }));
+    $('#f-mais')?.addEventListener('click', () => {
+      filtrosAbertos = $('#f-extra').hidden; $('#f-extra').hidden = !filtrosAbertos;
+    });
     const aplicar = () => {
       filtros = {
         busca: $('#f-busca').value, kind: $('#f-kind').value,
@@ -3230,6 +3685,33 @@ function render() {
   }
   window.scrollTo({ top: 0 });
 }
+function cabecalho() {
+  const mes = MESES[+mesAtual.slice(5) - 1];
+  const [titulo, sub] = {
+    inicio: [mes, mesAtual.slice(0, 4) + ' · ' + resumoMes(mesAtual).qtd + ' lançamentos'],
+    movs: ['Extrato', movs().length + ' movimentações neste aparelho'],
+    cartoes: ['Cartões', 'Faturas e parcelas'],
+    planejar: ['Planejar', 'Metas, contas e divisão'],
+    dividir: ['Dividir', 'Quem deve para quem'],
+    ajustes: ['Ajustes', 'Bancos, categorias e backup']
+  }[view] || ['Financeiro', ''];
+  const h = $('#titulo'); if (h) h.textContent = titulo;
+  $('#cabecalho-sub').textContent = sub;
+}
+function htmlResumoPlanejar() {
+  const metas = planejamento().metas.slice(0, 3);
+  const hoje = hojeISO();
+  const vencem = eventosCalendario(mesAtual).filter(e => e.valor < 0 && e.data >= hoje).slice(0, 3);
+  return (metas.length ? '<div class="card"><h2>Metas</h2>' + metas.map(m => {
+      const pr = progressoMeta(m);
+      return '<div class="linha"><span>' + esc(m.nome) + '</span><span>' + fmt(pr.guardado) + ' de ' + fmt(m.alvo) +
+        '</span></div><div class="bar"><i style="width:' + Math.min(100, pr.pct) + '%"></i></div>';
+    }).join('') + '</div>' : '') +
+    (vencem.length ? '<div class="card"><h2>A vencer</h2>' + vencem.map(e =>
+      '<div class="linha"><span>' + esc(e.titulo) + ' <span class="small">' + dataBR(e.data).slice(0, 5) +
+      '</span></span><span>' + fmt(-e.valor) + '</span></div>').join('') + '</div>' : '') +
+    '<div id="comp-card">' + htmlCompartilhadoInicio() + '</div>';
+}
 function ligarImportacao() {
   const input = $('#arquivo');
   if (!input) return;
@@ -3251,17 +3733,30 @@ function ligarImportacao() {
 }
 
 document.querySelectorAll('#nav button').forEach(b =>
-  b.addEventListener('click', () => { view = b.dataset.view; limiteMovs = 80; render(); }));
+  b.addEventListener('click', () => {
+    if (b.dataset.view) { view = b.dataset.view; limiteMovs = 80; render(); }
+    else if (dados) novoLancamento();
+  }));
+$('#ir-ajustes')?.addEventListener('click', () => { view = 'ajustes'; render(); });
 
 (async function iniciar() {
   await store.open();
   dados = await store.get('dados');
+  // Aparelho novo: se o dono já usa o app em outro, traz tudo direto.
+  if (!dados && navigator.onLine) {
+    const r = await apiSync('/api/nuvem?desde=0').catch(() => null);
+    if (r?.itens?.length) { dados = dadosPadrao(); await sincronizarNuvem(); }
+  }
   render();
   setTimeout(() => iniciarTour(false), 600);
+  // Primeiro o que veio dos outros aparelhos, depois o que mexe nos dados.
+  await nuvemERedesenhar();
   baixarRegrasMuse().then(mudou => { if (mudou) render(); enviarEstado(); });
   atualizacaoAutomaticaAoAbrir();
   atualizarCompartilhado(true);
   reclassificarAutomaticas().then(n => { if (n) render(); });
+  document.addEventListener?.('visibilitychange', () => { if (!document.hidden) nuvemERedesenhar(); });
+  window.addEventListener?.('online', nuvemERedesenhar);
   // Atualização automática ao abrir, no máximo a cada 12 horas.
   if (navigator.onLine) {
     const ultima = dados?.ultimaSync ? new Date(dados.ultimaSync).getTime() : 0;
