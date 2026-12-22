@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Financeiro Pessoal</title>
+<meta name="description" content="Painel financeiro pessoal: movimentações, categorias e cartões.">
+<meta name="theme-color" content="#0a1a26">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Financeiro">
+<style>
+:root{
+  --bg:#0d1f1a; --bg2:#122a22; --card:#17342a; --card2:#1c4033;
+  --text:#eef6f2; --muted:#9db8ad; --teal:#5ecfb0; --amber:#d6a456;
+  --red:#f08a80; --line:rgba(94,207,176,.16); --radius:16px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:10;background:rgba(13,31,26,.92);
+  backdrop-filter:blur(10px);padding:calc(14px + env(safe-area-inset-top)) 18px 10px;
+  border-bottom:1px solid var(--line)}
+header h1{margin:0;font-size:20px;letter-spacing:.2px}
+header .sub{color:var(--muted);font-size:13px;margin-top:2px}
+main{max-width:720px;margin:0 auto;padding:16px 14px 24px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  padding:16px;margin-bottom:12px}
+.card h2{margin:0 0 12px;font-size:15px;color:var(--teal);font-weight:600}
+.monthbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.monthbar button{background:var(--card);color:var(--text);border:1px solid var(--line);
+  width:40px;height:40px;border-radius:12px;font-size:18px;cursor:pointer}
+.monthbar .mes{font-size:17px;font-weight:600;text-transform:capitalize}
+.kpis{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.kpi{background:var(--bg2);border-radius:12px;padding:12px 10px;text-align:center}
+.kpi .rot{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+.kpi .val{font-size:16px;font-weight:700;margin-top:4px;word-break:break-word}
+.pos{color:var(--teal)} .neg{color:var(--red)} .amb{color:var(--amber)}
+.catrow{margin-bottom:12px}
+.catrow .top{display:flex;justify-content:space-between;font-size:14px;margin-bottom:5px}
+.catrow .top .nome{display:flex;align-items:center;gap:8px}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.bar{height:8px;background:var(--bg2);border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:99px;background:var(--teal)}
+.bar i.over{background:var(--red)}
+.catrow .meta{font-size:12px;color:var(--muted);margin-top:4px}
+.evo{display:flex;align-items:flex-end;gap:8px;height:110px;padding-top:8px}
+.evo .col{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end}
+.evo .bars{display:flex;align-items:flex-end;gap:3px;height:78px}
+.evo .b{width:12px;border-radius:4px 4px 0 0}
+.evo .b.rec{background:var(--teal)} .evo .b.desp{background:var(--amber)}
+.evo .rot{font-size:11px;color:var(--muted);text-transform:capitalize}
+input,select,textarea{width:100%;background:var(--bg2);color:var(--text);
+  border:1px solid var(--line);border-radius:12px;padding:12px;font-size:16px;margin-bottom:10px}
+label{font-size:13px;color:var(--muted);display:block;margin:6px 0 4px}
+.btn{display:block;width:100%;background:var(--teal);color:#0d1f1a;border:0;border-radius:12px;
+  padding:14px;font-size:16px;font-weight:700;cursor:pointer;text-align:center}
+.btn.sec{background:var(--card2);color:var(--text);border:1px solid var(--line)}
+.btn.danger{background:transparent;color:var(--red);border:1px solid rgba(240,138,128,.4)}
+.btn+.btn{margin-top:10px}
+.filtros{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mov{display:flex;justify-content:space-between;gap:12px;padding:12px 2px;
+  border-bottom:1px solid var(--line);cursor:pointer}
+.mov:last-child{border-bottom:0}
+.mov .desc{font-size:14px;line-height:1.35}
+.mov .info{font-size:12px;color:var(--muted);margin-top:3px}
+.mov .valor{font-size:15px;font-weight:700;white-space:nowrap;text-align:right}
+.mov .valor .parc{display:block;font-size:11px;color:var(--muted);font-weight:400}
+.tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:99px;
+  background:var(--bg2);color:var(--muted);margin-left:6px;vertical-align:1px}
+.linha{display:flex;justify-content:space-between;font-size:14px;padding:7px 0;
+  border-bottom:1px solid var(--line)}
+.linha:last-child{border-bottom:0}
+.linha .rot{color:var(--muted)}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:10;display:flex;
+  background:rgba(18,42,34,.97);border-top:1px solid var(--line);
+  padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;border:0;color:var(--muted);font-size:11px;
+  padding:9px 2px 7px;cursor:pointer}
+nav button .ic{display:block;font-size:20px;margin-bottom:2px}
+nav button.ativo{color:var(--teal)}
+.vazio{text-align:center;color:var(--muted);padding:28px 10px;line-height:1.55;font-size:15px}
+.aviso{background:rgba(214,164,86,.12);border:1px solid rgba(214,164,86,.35);
+  border-radius:12px;padding:12px;font-size:13px;line-height:1.5;margin-bottom:12px}
+dialog{background:var(--card);color:var(--text);border:1px solid var(--line);
+  border-radius:18px;padding:20px;width:min(92vw,480px);max-height:88vh;overflow:auto}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog h3{margin:0 0 6px;font-size:17px}
+dialog .sub{color:var(--muted);font-size:13px;margin-bottom:14px;line-height:1.5}
+.small{font-size:12px;color:var(--muted);line-height:1.55}
+.clicavel{cursor:pointer}
+.clicavel:active{opacity:.65}
+.catrow.clicavel{padding:6px 4px;margin:0 -4px 8px;border-radius:10px}
+.seta{color:var(--muted);font-weight:700}
+#toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));
+  transform:translate(-50%,16px);background:var(--teal);color:#0d1f1a;font-weight:600;
+  font-size:15px;padding:13px 20px;border-radius:99px;box-shadow:0 8px 28px rgba(0,0,0,.45);
+  opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:60;
+  max-width:calc(100vw - 32px);text-align:center}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+#toast .girando{display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;
+  border:2px solid rgba(13,31,26,.3);border-top-color:#0d1f1a;border-radius:50%;
+  animation:girar .7s linear infinite}
+@keyframes girar{to{transform:rotate(360deg)}}
+
+/* Layout fintech noite petróleo (v1.6) */
+:root{--bg:#0a1a26;--bg2:#0f2536;--card:#12293a;--card2:#17384e;--text:#e6f2f7;--muted:#9db8c6;--teal:#5ecfb0;--cyan:#38b6d3;--amber:#f5c86e;--red:#ff8a70;--line:rgba(56,182,211,.18);--radius:20px}
+html,body{background:var(--bg);overflow-x:hidden}
+body{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+header{background:rgba(10,26,38,.92)}
+.card{box-shadow:0 10px 28px rgba(0,0,0,.18)}
+.card h2{color:var(--cyan)}
+.btn{background:var(--cyan);color:#06202e;border-radius:99px}
+.btn.sec{background:var(--card2);color:var(--text)}
+nav{left:14px;right:14px;bottom:calc(12px + env(safe-area-inset-bottom));border:1px solid var(--line);border-radius:99px;background:rgba(18,41,58,.97);padding:6px;box-shadow:0 14px 36px rgba(0,0,0,.42)}
+nav button{border-radius:99px;padding:7px 2px 6px}
+nav button.ativo{background:var(--cyan);color:#06202e;font-weight:700}
+nav button .ic{font-size:17px}
+#toast{bottom:calc(104px + env(safe-area-inset-bottom));background:var(--cyan);color:#06202e}
+#toast .girando{border-color:rgba(6,32,46,.3);border-top-color:#06202e}
+.hero{margin:-4px -2px 0;padding:20px 18px 8px;border-radius:26px;background:linear-gradient(160deg,#123a52,#0a1a26 72%);border:1px solid var(--line);overflow:hidden}
+.hero .rotulo{color:var(--muted);font-size:13px}
+.hero .saldo-grande{font-size:clamp(36px,11vw,48px);line-height:1.05;font-weight:800;letter-spacing:-.03em;margin:5px 0}
+.delta{display:inline-block;border-radius:99px;padding:4px 10px;font-size:12px;font-weight:700;background:rgba(94,207,176,.16);color:var(--teal)}
+.delta.baixo{background:rgba(255,138,112,.16);color:var(--red)}
+.curva{width:100%;height:92px;display:block;margin-top:10px}
+.hero-kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0 16px}
+.hero-kpi{background:rgba(18,41,58,.88);border:1px solid var(--line);border-radius:18px;padding:13px}
+.hero-kpi .rot{font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted)}
+.hero-kpi .val{font-size:18px;font-weight:800;margin-top:4px;word-break:break-word}
+.contas-carrossel{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 12px;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch}
+.conta-card{flex:0 0 min(72vw,230px);scroll-snap-align:start;border-radius:22px;padding:16px;min-height:118px;background:linear-gradient(140deg,#155e75,#0e3a4d);border:1px solid rgba(255,255,255,.12);box-shadow:0 12px 28px rgba(0,0,0,.25)}
+.conta-card:nth-child(2n){background:linear-gradient(140deg,#315a8c,#172f52)}
+.conta-card:nth-child(3n){background:linear-gradient(140deg,#14665c,#0d3d3a)}
+.conta-card:nth-child(4n){background:linear-gradient(140deg,#6d4a7d,#332044)}
+.conta-card small{color:rgba(230,242,247,.78);font-size:12px}
+.conta-card .nome-conta{font-weight:700;font-size:16px;margin-top:2px}
+.conta-card .valor-conta{font-size:23px;font-weight:800;margin-top:24px}
+.folha{background:#0f2536;border:1px solid var(--line);border-radius:28px;padding:18px 16px 8px;margin:2px 0 12px;box-shadow:0 14px 34px rgba(0,0,0,.22)}
+.folha:before{content:'';display:block;width:42px;height:5px;border-radius:99px;background:#2a4a61;margin:-4px auto 14px}
+.folha h2{margin:0 0 4px;font-size:16px;color:var(--text)}
+.mov-icone{width:38px;height:38px;flex:none;border-radius:13px;background:#17384e;color:var(--cyan);display:flex;align-items:center;justify-content:center}
+.mov-icone svg{width:19px;height:19px}
+.mov-recente{align-items:center}
+.mov-recente .desc{font-weight:600}
+.mov-recente .valor{color:var(--red)}
+.mov-recente .valor.pos{color:var(--teal)}
+.mov-recente .valor.neutro{color:var(--muted)}
+.secao-titulo{font-size:15px;font-weight:700;margin:18px 2px 8px;color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Financeiro</h1>
+  <div class="sub" id="cabecalho-sub">seu painel pessoal</div>
+</header>
+<main id="app"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<nav id="nav">
+  <button data-view="inicio" class="ativo"><span class="ic">⌂</span>Início</button>
+  <button data-view="movs"><span class="ic">≣</span>Movimentações</button>
+  <button data-view="cartoes"><span class="ic">▭</span>Cartões</button>
+  <button data-view="ajustes"><span class="ic">⚙</span>Ajustes</button>
+</nav>
+<dialog id="dlg"></dialog>
+<script>
+/*__CODIGO__*/
+</script>
+</body>
+</html>

@@ -1038,5 +1038,33 @@ confere('Ajustes em seções recolhíveis fechadas, uma aberta por vez, com busc
    'id="ajustes-busca"','secao-corpo','data-abrir-secao','organizarAjustes()']
     .every(x => html.includes(x)));
 
+// Cálculos de verdade: o código de src/ rodando isolado, sem tela.
+const { montar } = await import('./montar.mjs');
+confere('index.html está em dia com src/ (rode: node montar.mjs)', montar() === html);
+const vm = await import('node:vm');
+function carregarApp(extra = {}) {
+  const codigo = montar().match(/<script>([\s\S]*)<\/script>/)[1];
+  const ctx = vm.createContext({ console, Intl, URL, URLSearchParams, setTimeout, clearTimeout,
+    document: { querySelector: () => null, querySelectorAll: () => [] },
+    window: {}, navigator: { onLine: false }, localStorage: { getItem: () => null, setItem() {} },
+    location: { origin: 'https://app.exemplo.com', protocol: 'https:' }, ...extra });
+  vm.runInContext(codigo.slice(0, codigo.indexOf("document.querySelectorAll('#nav button').forEach(b =>\n  b.addEventListener")), ctx);
+  return expr => vm.runInContext(expr, ctx);
+}
+const app = carregarApp();
+app(`dados = dadosPadrao(); dados.config.contas.push({ id: 'cc', name: 'Cartão', type: 'Cartão de crédito', fechamentoDia: 31 });
+  dados.movimentacoes = [
+    { id: '1', date: '2026-12-02', amount: 1000, kind: 'income', category: 'receita', desc: 'SALARIO', account: 'manual' },
+    { id: '2', date: '2026-12-03', amount: -300, kind: 'expense', category: 'mercado', desc: 'MERCADO', account: 'manual' }]`);
+confere('resumo do mês: saldo 700', app(`resumoMes('2026-12').saldo`) === 700);
+const fatura = app(`previsaoFatura('cc')`);
+confere('fechamento no dia 31 gera ciclo com datas válidas',
+  !Number.isNaN(Date.parse(fatura.inicioCiclo)) && !Number.isNaN(Date.parse(fatura.fimCiclo)) && Number.isFinite(fatura.projecao));
+confere('"05/12" em conta corrente não é parcela',
+  app(`extrairParcela({ desc: 'PIX TRANSF JOAO 05/12', account: 'manual' })`) === null &&
+  app(`extrairParcela({ desc: 'LOJA 05/12', account: 'cc' })`) === '5/12');
+confere('regra com acento casa', app(`dados.config.catRules = { 'padaria são joão': 'alimentacao' };
+  autocat('PADARIA SÃO JOÃO')`) === 'alimentacao');
+
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);
