@@ -5,6 +5,22 @@
 Baixe, descompacte e siga o passo a passo abaixo. Quem preferir pode usar o
 botão verde **Code, Download ZIP** no topo desta página, que baixa o mesmo arquivo.
 
+![Tela inicial do Financeiro](docs/tela-inicial.png)
+
+## Jeito rápido: instalador automático
+
+Com o Node.js instalado, dentro da pasta descompactada:
+
+```
+python3 instalar.py
+```
+
+Ele pede seu e-mail e as chaves do Pluggy, cria o projeto e o banco no seu
+Cloudflare, configura as variáveis secretas e publica o app. Sobram dois
+passos manuais de segurança, que ele mesmo mostra no fim: fechar o acesso
+com o Cloudflare Access e conectar os bancos dentro do app. Quem preferir
+fazer tudo na mão segue o passo a passo abaixo.
+
 Um painel financeiro pessoal que roda no seu iPhone (ou Android), com as
 movimentações dos seus bancos entrando sozinhas. Cada pessoa instala a
 **própria cópia**: os dados ficam no seu aparelho e no seu servidor, ninguém
