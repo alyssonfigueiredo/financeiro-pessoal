@@ -22,7 +22,12 @@ async function garantirTabelas(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS itens (
       item_id TEXT PRIMARY KEY, nome TEXT, created_at TEXT)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS sync_log (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, novas INTEGER, detalhe TEXT)`)
+      id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, novas INTEGER, detalhe TEXT)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS estado (
+      id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT, updated_at TEXT)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS regras_muse (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, padrao TEXT, category TEXT,
+      kind TEXT, created_at TEXT)`)
   ]);
 }
 
@@ -130,11 +135,84 @@ async function sincronizar(env, dias) {
   return { novas, lidas, contas: [...new Set(contasVistas)], desde, ate: hoje };
 }
 
+/* ---------- Modo Muse ----------
+   Porta para o Muse do dono ler o painel e propor regras, protegida pela
+   variável secreta MUSE_TOKEN. No Cloudflare Access, crie uma política
+   Bypass só para o caminho api/muse; quem protege aqui é o token.
+   O app envia o estado classificado para /api/estado e baixa as regras
+   criadas pelo Muse em /api/regras, aplicando nas movimentações. */
+async function rotaMuse(request, env, url) {
+  if (!env.DB) return json({ ok: false, erro: 'banco D1 não vinculado ao projeto' }, 500);
+  const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  if (!env.MUSE_TOKEN || token !== env.MUSE_TOKEN) {
+    return json({ ok: false, erro: 'token do Muse ausente ou inválido' }, 401);
+  }
+  try {
+    await garantirTabelas(env.DB);
+    const linha = await env.DB.prepare('SELECT json, updated_at FROM estado WHERE id = 1').first();
+    const estado = linha ? JSON.parse(linha.json) : null;
+    const movs = estado?.movimentacoes || [];
+    if (url.pathname === '/api/muse/resumo' && request.method === 'GET') {
+      const mes = url.searchParams.get('mes') || new Date().toISOString().slice(0, 7);
+      const doMes = movs.filter(m => String(m.date).startsWith(mes));
+      const receitas = doMes.filter(m => m.kind === 'income').reduce((s, m) => s + (+m.amount || 0), 0);
+      const despesas = -doMes.filter(m => m.kind === 'expense').reduce((s, m) => s + (+m.amount || 0), 0);
+      const porCategoria = {};
+      for (const m of doMes) {
+        if (m.kind !== 'expense') continue;
+        porCategoria[m.category] = (porCategoria[m.category] || 0) - (+m.amount || 0);
+      }
+      const orcamentos = {};
+      for (const c of estado?.config?.categorias_e_orcamentos || []) {
+        if (c.budget) orcamentos[c.id] = c.budget;
+      }
+      return json({ ok: true, mes, receitas, despesas, saldo: receitas - despesas,
+        movimentacoes: doMes.length, porCategoria, orcamentos,
+        estadoAtualizadoEm: linha?.updated_at || null });
+    }
+    if (url.pathname === '/api/muse/movimentacoes' && request.method === 'GET') {
+      const mes = url.searchParams.get('mes') || '';
+      const categoria = url.searchParams.get('categoria') || '';
+      const tipo = url.searchParams.get('tipo') || '';
+      const lista = movs
+        .filter(m => !mes || String(m.date).startsWith(mes))
+        .filter(m => !categoria || m.category === categoria)
+        .filter(m => !tipo || m.kind === tipo)
+        .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+        .slice(0, 500);
+      return json({ ok: true, movimentacoes: lista });
+    }
+    if (url.pathname === '/api/muse/regras' && request.method === 'GET') {
+      const { results } = await env.DB.prepare(
+        'SELECT id, padrao, category, kind, created_at FROM regras_muse ORDER BY id').all();
+      return json({ ok: true, regras: results || [] });
+    }
+    if (url.pathname === '/api/muse/regras' && request.method === 'POST') {
+      const corpo = await request.json().catch(() => ({}));
+      if (!corpo.padrao || !corpo.category) {
+        return json({ ok: false, erro: 'informe padrao (trecho da descrição) e category' }, 400);
+      }
+      const kind = ['expense', 'income', 'neutral'].includes(corpo.kind) ? corpo.kind : 'expense';
+      await env.DB.prepare(
+        'INSERT INTO regras_muse (padrao, category, kind, created_at) VALUES (?, ?, ?, ?)')
+        .bind(String(corpo.padrao).toLowerCase(), String(corpo.category), kind,
+          new Date().toISOString()).run();
+      return json({ ok: true, aviso: 'regra salva; o app aplica na próxima abertura ou sincronização' });
+    }
+    return json({ ok: false, erro: 'rota do Muse não encontrada' }, 404);
+  } catch (e) {
+    return json({ ok: false, erro: String(e.message || e) }, 502);
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) {
       return env.ASSETS.fetch(request);
+    }
+    if (url.pathname.startsWith('/api/muse/')) {
+      return rotaMuse(request, env, url);
     }
     const email = request.headers.get('cf-access-authenticated-user-email') || '';
     if (!env.EMAIL_PERMITIDO || email.toLowerCase() !== String(env.EMAIL_PERMITIDO).toLowerCase()) {
@@ -185,6 +263,20 @@ export default {
           'SELECT id, date, desc, amount, account, account_name, category, kind, parc FROM movimentacoes WHERE date >= ? ORDER BY date'
         ).bind(desde).all();
         return json({ ok: true, movimentacoes: results || [] });
+      }
+      if (url.pathname === '/api/estado' && request.method === 'POST') {
+        const corpo = await request.json().catch(() => null);
+        if (!corpo || !Array.isArray(corpo.movimentacoes)) {
+          return json({ ok: false, erro: 'estado inválido' }, 400);
+        }
+        await env.DB.prepare('INSERT OR REPLACE INTO estado (id, json, updated_at) VALUES (1, ?, ?)')
+          .bind(JSON.stringify(corpo), new Date().toISOString()).run();
+        return json({ ok: true });
+      }
+      if (url.pathname === '/api/regras' && request.method === 'GET') {
+        const { results } = await env.DB.prepare(
+          'SELECT id, padrao, category, kind FROM regras_muse ORDER BY id').all();
+        return json({ ok: true, regras: results || [] });
       }
       return json({ ok: false, erro: 'rota não encontrada' }, 404);
     } catch (e) {
