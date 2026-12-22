@@ -87,5 +87,8 @@ confere('dados padrão têm categorias e conta manual',
 confere('sem nomes pessoais no pacote',
   !/janser|xana|6407|leandro/i.test(html + fs.readFileSync('./_worker.js', 'utf8')) &&
   !/alysson/i.test((html + fs.readFileSync('./_worker.js', 'utf8')).replaceAll('alyssonfigueiredo/financeiro-pessoal', '')));
+confere('todas as telas existem',
+  ['telaVazia','telaInicio','telaMovs','telaCartoes','telaAjustes']
+    .every(f => script.includes('function ' + f)));
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);
