@@ -1,9 +1,16 @@
 name: Release
+# Publica sozinho quando a versão muda na main (cria a tag v<versão> e a
+# release). Tag empurrada na mão continua funcionando.
 on:
   push:
+    branches: [main]
+    paths: [versao.json, .github/workflows/release.yml]
     tags: ["v*"]
+  workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: release
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -22,7 +29,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" financeiro-pessoal.zip \
-            --title "Financeiro Pessoal $GITHUB_REF_NAME" \
+          TAG="v$(node -p "require('./versao.json').versao")"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then TAG="$GITHUB_REF_NAME"; fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG já existe."; exit 0
+          fi
+          gh release create "$TAG" financeiro-pessoal.zip \
+            --target "$GITHUB_SHA" \
+            --title "Financeiro Pessoal $TAG" \
             --notes "Baixe o arquivo financeiro-pessoal.zip abaixo, descompacte e siga o passo a passo do README." \
             --latest
