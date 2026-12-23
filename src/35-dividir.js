@@ -143,7 +143,8 @@ function htmlSaldos() {
   return pend.map(p => '<div class="saldo-par"><div><div class="small">' +
     (p.saldo > 0 ? esc(p.nome) + ' deve para você' : 'Você deve para ' + esc(p.nome)) +
     '</div><div class="val ' + (p.saldo > 0 ? 'pos' : 'neg') + '">' + fmt(Math.abs(p.saldo)) + '</div></div>' +
-    '<div class="chips"><button type="button" class="chip saldo-texto" data-par="' + esc(p.id) + '">Cobrar</button>' +
+    '<div class="chips"><button type="button" class="chip saldo-texto" data-par="' + esc(p.id) + '">' +
+    (p.saldo > 0 ? 'Cobrar' : 'Copiar resumo') + '</button>' +
     '<button type="button" class="chip saldo-quitar" data-par="' + esc(p.id) + '">' +
     (p.saldo > 0 ? 'Recebi' : 'Já paguei') + '</button></div></div>').join('');
 }

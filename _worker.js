@@ -1070,7 +1070,7 @@ async function rotaCompartilhadoDono(request, env, url) {
       codigo: convite.codigo, parId: convite.parId, segredo: convite.segredo }));
     return json({ ok: true, codigo, link: url.origin + '/?parear=' + codigo,
       expiraEm: convite.expiraEm,
-      instrucao: 'Mande este código para a outra pessoa colar em Ajustes, Compartilhado. Vale por 24 horas e uma vez só.' });
+      instrucao: 'Mande este código para a outra pessoa colar em Dividir, Pessoas. Vale por 24 horas e uma vez só.' });
   }
   if (url.pathname === '/api/compartilhado/aceitar' && request.method === 'POST') {
     const nome = String(corpo.nome || '').trim().slice(0, 60);
@@ -1162,7 +1162,7 @@ async function rotaCompartilhadoDono(request, env, url) {
       const p = e.parceiros.find(x => x.id === corpo.parceiroId && x.ativo);
       if (p) alvos = [p];
     }
-    if (!alvos.length) return json({ ok: false, erro: 'pareie com a pessoa antes, em Ajustes, Compartilhado' }, 400);
+    if (!alvos.length) return json({ ok: false, erro: 'pareie com a pessoa antes, em Dividir, Pessoas' }, 400);
     const pessoas = alvos.length + 1;
     const parteIgual = Math.round(total / pessoas * 100) / 100;
     const parteMinha = corpo.parteMinha != null && !grupo

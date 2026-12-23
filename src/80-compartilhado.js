@@ -185,7 +185,19 @@ async function ligarCompartilhado() {
         try { await navigator.clipboard.writeText(r2.codigo); msg('Código copiado. Mande para a pessoa e peça para colar no app dela.'); }
         catch { $('#comp-codigo-texto').select(); msg('Selecione e copie o código acima.'); }
       };
-      msg('Código gerado. Assim que a pessoa colar no app dela, vocês ficam pareados.');
+      msg('Código gerado. Assim que a pessoa colar no app dela, vocês ficam pareados. Esta tela confere sozinha.');
+      // Quem gerou o código só via o pareamento se saísse da aba e voltasse.
+      // Enquanto o código estiver na tela, confere a cada 4 segundos, por até 10 minutos.
+      const jaPareados = new Set(compAtivos().map(p => p.id)), fim = Date.now() + 10 * 60000;
+      const olhar = async () => {
+        if (!$('#comp-codigo-texto') || Date.now() > fim) return;
+        const r3 = document.hidden ? null : await atualizarCompartilhado(false);
+        const novo = r3 && (r3.parceiros || []).find(p => p.ativo && !jaPareados.has(p.id));
+        if (!novo) return void setTimeout(olhar, 4000);
+        render();
+        mostrarToast('Pareado com ' + novo.nome + '.'); setTimeout(esconderToast, 6000);
+      };
+      setTimeout(olhar, 4000);
     } catch (e) { msg('Não consegui gerar: ' + e.message); }
     botao.disabled = false; botao.textContent = 'Gerar código para mandar';
   });
