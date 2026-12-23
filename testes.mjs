@@ -1891,6 +1891,33 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
   confere('ajuste aceito no Dividir refaz a parte da pessoa', movsT[0]._parteMinha === 140 && movsT[1]._parteMinha === 30);
   api.sincronizarPartesDivididas({ eventos: [{ chave: 'k1', tipo: 'gasto', pagador: 'eu', status: 'recusado', parteOutro: 60 }] });
   confere('gasto recusado ou cancelado volta a contar cheio', movsT[0]._parteMinha === 200);
+  {
+    // Importação: o que o banco manda de novo não some por coincidência de palavra genérica nem de parcela.
+    const fB = fs.readFileSync('src/50-bancos.js', 'utf8');
+    const corpo = fB.slice(fB.indexOf('async function mesclarSincronizadas'), fB.indexOf('let sincronizando = false;'));
+    const parcT = fB.slice(fB.indexOf('function extrairParcela'), fB.indexOf('// Raiz da descrição sem o número da parcela'));
+    const mesclar = async (historico, novas) => {
+      const dadosT = { config: { contas: [{ id: 'conta_1' }, { id: 'cartao_1' }] }, movimentacoes: historico.map(m => ({ ...m })) };
+      const fn = eval('(async (dados, lista) => { const movs = () => dados.movimentacoes, contas = () => dados.config.contas;' +
+        'const normDesc = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").trim();' +
+        'const ehImportada = m => !!(m && (m._importado || m.bid || m._doc)), ehManualMov = m => !!(m && m._manual);' +
+        'const classificar = () => ({ category: "outros", kind: "expense" }); const salvar = async () => {}; const ehContaCartao = m => /cartao/.test(m.account || "");' + parcT + corpo +
+        '; return mesclarSincronizadas(lista); })');
+      return fn(dadosT, novas);
+    };
+    const hist = [{ id: 'h1', _importado: true, date: '2026-12-10', desc: 'PIX ENVIADO PARA MARIA SOUZA', amount: -100, account: 'conta_1' },
+      { id: 'h2', _importado: true, date: '2026-12-20', desc: 'ULTIMA DO HISTORICO', amount: -1, account: 'conta_1' }];
+    confere('Pix de mesmo valor para outra pessoa entra; o mesmo Pix com descrição parecida não duplica',
+      await mesclar(hist, [{ id: 'n1', date: '2026-12-11', desc: 'PIX ENVIADO PARA JOAO LIMA', amount: -100, account: 'conta_1' }]) === 1 &&
+      await mesclar(hist, [{ id: 'n2', date: '2026-12-11', desc: 'PIX ENVIADO MARIA SOUZA', amount: -100, account: 'conta_1' }]) === 0);
+    const histP = [{ id: 'p3', _importado: true, date: '2026-12-10', desc: 'LOJA EXEMPLO 03/10', amount: -200, account: 'cartao_1' },
+      { id: 'h2', _importado: true, date: '2026-12-20', desc: 'ULTIMA DO HISTORICO', amount: -1, account: 'cartao_1' }];
+    confere('parcela 4/10 não é tomada pela 3/10 de mesmo valor; a mesma 3/10 não duplica',
+      await mesclar(histP, [{ id: 'p4', date: '2026-12-12', desc: 'LOJA EXEMPLO 04/10', amount: -200, account: 'cartao_1' }]) === 1 &&
+      await mesclar(histP, [{ id: 'p3b', date: '2026-12-11', desc: 'LOJA EXEMPLO PARC 03/10', amount: -200, account: 'cartao_1' }]) === 0);
+    confere('rendimento automático da conta é neutro, como aplicação e resgate',
+      classificar({ desc: 'RENDIMENTO AUTOMATICO', amount: 3.2, account: 'conta_1' }).kind === 'neutral');
+  }
   const fontes = fs.readdirSync('src').filter(f => f.endsWith('.js')).map(f => fs.readFileSync('src/' + f, 'utf8')).join('\n');
   confere('nenhuma caixa do sistema: aviso, confirmação e pergunta usam a janela do app',
     !/(^|[^\w.])(alert|confirm|prompt)\(/m.test(fontes) && /<dialog id="dlg2"/.test(html) && /const confirmar = /.test(fontes));

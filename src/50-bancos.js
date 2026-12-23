@@ -276,7 +276,7 @@ function classificarAuto(m) {
   // DARF e INSS trazem "tesouro" e "previdencia" no nome e são gasto, não aplicação.
   // (IOF de câmbio continua neutro: é regra da v2.0.11, com teste próprio.)
   const tributo = /\b(darf|inss|gps|imposto|tributos?|receita federal)\b/.test(d);
-  if (!tributo && /aplicacao|resgate|investimento|\bcdb|tesouro|\bfundos?\b|poupanca|integralizacao|rende facil|debenture|\b(lci|lca)\b|previdencia|automatic investment|mutual funds|\bcambio\b/.test(pluggyCat + ' ' + d)) {
+  if (!tributo && /aplicacao|resgate|investimento|\bcdb|tesouro|\bfundos?\b|poupanca|integralizacao|rende facil|debenture|\b(lci|lca)\b|previdencia|automatic investment|mutual funds|rendimento automatico|\bcambio\b/.test(pluggyCat + ' ' + d)) {
     return { category: 'investimentos', kind: 'neutral' };
   }
   if (/same person transfer|transferencia entre contas|mesma titularidade|conta corrente.*poupanca|poupanca.*conta corrente|transf.*conta propria|pix.*mesma titularidade/.test(pluggyCat + ' ' + d)) {
@@ -432,11 +432,18 @@ async function mesclarSincronizadas(lista) {
     const historico = movs().filter(x => ehImportada(x) || ehManualMov(x));
     const corteHistorico = historico.reduce((s, x) => String(x.date) > s ? String(x.date) : s, '');
     if (corteHistorico && String(m.date) <= corteHistorico) {
-      const tokens = s => new Set(normDesc(s).split(/[^a-z0-9]+/).filter(x => x.length >= 2 && !['banco','pix','ted','doc','de','da','do','para'].includes(x)));
+      // Palavra genérica ("enviado", "sao paulo") não identifica a
+      // movimentação: Pix de mesmo valor para pessoas diferentes sumiam.
+      const GENERICAS = ['banco','pix','ted','doc','de','da','do','dos','das','para','enviado','enviada',
+        'recebido','recebida','pagamento','pagto','pgto','compra','sao','paulo','bra','ltda','conta','com','br'];
+      const tokens = s => new Set(normDesc(s).split(/[^a-z0-9]+/).filter(x => x.length >= 2 && !GENERICAS.includes(x)));
       const tm = tokens(m.desc);
+      const parcM = extrairParcela(m);
       const duplicada = historico.find(s => !usadas.has(s) &&
         Math.abs((+s.amount || 0) - m.amount) < 0.01 &&
         Math.abs(new Date(s.date) - new Date(m.date)) <= 3 * 86400000 &&
+        // Parcela 4/10 não é a 3/10 do mês anterior, mesmo com valor igual.
+        !(parcM && extrairParcela(s) && extrairParcela(s) !== parcM) &&
         [...tokens(s.desc)].some(x => tm.has(x)));
       if (duplicada) { usadas.add(duplicada); continue; }
     }
