@@ -76,17 +76,53 @@ function salarioPrevisto() {
   }
   return null;
 }
-// Só a parcela mais recente de cada compra projeta as seguintes.
+// Gasto de terceiro não entra na previsão.
+const DE_TERCEIRO = ['a-receber'];
+const chaveRecorrente = m => normDesc(m.desc).replace(/\d+/g, '').trim();
+const semParcela = s => String(s || '').replace(/(?:parc(?:ela)?\.?|presta[cç][aã]o)\s*\d{1,2}(?:\s*(?:\/|de)\s*\d{1,2})?|\b\d{1,2}\/\d{1,2}\b/gi, ' ');
+// Só a parcela mais recente de cada compra projeta as seguintes. Série que
+// parou de chegar (mais de um mês atrás do extrato) não é projetada.
 function ultimasParcelas() {
   const porCompra = new Map();
   for (const m of movs()) {
     const p = String(m.parc || '').match(/^(\d+)\/(\d+)$/);
-    if (!p) continue;
-    const k = [m.account, raizDesc(String(m.desc || '').replace(/(?:parc(?:ela)?\.?\s*)?\d{1,2}\s*(?:\/|de)\s*\d{1,2}\s*$/i, '')), +p[2], Math.round(Math.abs(+m.amount || 0))].join('|');
+    if (!p || (+m.amount || 0) >= 0 || DE_TERCEIRO.includes(m.category) ||
+        !(m.kind === 'expense' || (m.kind === 'neutral' && parcelaAntiga(m)))) continue;
+    const k = [m.account, raizDesc(semParcela(m.desc)), +p[2], Math.round(Math.abs(+m.amount || 0))].join('|');
     const atual = porCompra.get(k);
     if (!atual || +p[1] > atual.n) porCompra.set(k, { m, n: +p[1], total: +p[2] });
   }
-  return [...porCompra.values()];
+  const hojeYm = hojeISO().slice(0, 7);
+  const meses = movs().map(m => String(m.date).slice(0, 7)).filter(x => x <= hojeYm).sort();
+  const corte = somarMes(meses[meses.length - 1] || hojeYm, -1);
+  return [...porCompra.values()].filter(x => String(x.m.date).slice(0, 7) >= corte);
+}
+// Recorrente de verdade: uma cobrança por mês nos 3 últimos meses fechados,
+// com valor e dia parecidos. Conta de casa e assinatura podem variar mais.
+function recorrentesFixas() {
+  const hojeYm = hojeISO().slice(0, 7), base = [1, 2, 3].map(i => somarMes(hojeYm, -i));
+  const grupos = {};
+  for (const m of movs()) {
+    if (m.kind !== 'expense' || m.parc || DE_TERCEIRO.includes(m.category) ||
+        /parc(?:ela)?\.?\s*\d|\b\d{1,2}\/\d{1,2}\b/i.test(m.desc || '')) continue;
+    const k = chaveRecorrente(m);
+    if (k.length < 4) continue;
+    (grupos[k] = grupos[k] || []).push(m);
+  }
+  const meio = lista => [...lista].sort((a, b) => a - b)[Math.floor(lista.length / 2)];
+  const fixas = new Map();
+  for (const [k, lista] of Object.entries(grupos)) {
+    const porMes = base.map(mes => lista.filter(m => String(m.date).startsWith(mes)));
+    if (porMes.some(x => x.length !== 1)) continue;
+    const tres = porMes.map(x => x[0]);
+    const valores = tres.map(m => Math.abs(+m.amount || 0)), dias = tres.map(m => +String(m.date).slice(8, 10));
+    const valor = meio(valores), dia = meio(dias);
+    const conta = ['moradia', 'assinaturas', 'seguros', 'educacao'].includes(tres[0].category);
+    if (valores.some(v => Math.abs(v - valor) > valor * (conta ? .5 : .1))) continue;
+    if (!conta && dias.some(d => Math.min(Math.abs(d - dia), 30 - Math.abs(d - dia)) > 6)) continue;
+    fixas.set(k, { desc: tres[0].desc, valor, dia });
+  }
+  return fixas;
 }
 function eventosCalendario(ym) {
   ym = ym || mesAtual || hojeISO().slice(0, 7);
@@ -112,23 +148,9 @@ function eventosCalendario(ym) {
         add(Math.min(ultimoDia, +String(m.date).slice(8, 10) || 1),
           'Parcela ' + (n + i) + '/' + total + ': ' + (m.desc || ''), -Math.abs(+m.amount || 0), 'parcela');
   }
-  const grupos = {};
-  for (const m of movs()) {
-    if (m.kind !== 'expense') continue;
-    const k = normDesc(m.desc).replace(/\d+/g, '').trim();
-    if (k.length < 4) continue;
-    grupos[k] = grupos[k] || { meses: new Set(), dias: [], valores: [], desc: m.desc };
-    grupos[k].meses.add(String(m.date).slice(0, 7));
-    grupos[k].dias.push(+String(m.date).slice(8, 10));
-    grupos[k].valores.push(Math.abs(+m.amount || 0));
-  }
-  for (const g of Object.values(grupos)) {
-    if (g.meses.size >= 3 && !g.meses.has(ym) && [...g.meses].some(x => x >= somarMes(ym, -2) && x < ym)) {
-      const dias = [...g.dias].sort((a, b) => a - b);
-      const valores = [...g.valores].sort((a, b) => a - b);
-      add(Math.min(ultimoDia, dias[Math.floor(dias.length / 2)]),
-        'Recorrente prevista: ' + g.desc, -valores[Math.floor(valores.length / 2)], 'recorrente');
-    }
+  if (ym >= hojeISO().slice(0, 7)) for (const [k, g] of recorrentesFixas()) {
+    if (movs().some(m => m.kind === 'expense' && String(m.date).startsWith(ym) && chaveRecorrente(m) === k)) continue;
+    add(Math.min(ultimoDia, g.dia), 'Recorrente prevista: ' + g.desc, -g.valor, 'recorrente');
   }
   const salario = salarioPrevisto();
   if (salario) add(Math.min(ultimoDia, salario.dia),

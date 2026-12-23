@@ -588,7 +588,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.21';
+const VERSAO_APP = '2.0.22';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
