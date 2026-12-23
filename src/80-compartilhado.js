@@ -59,6 +59,38 @@ async function conferirPixCompartilhado(resumo) {
     } catch {}
   }
 }
+// Pix de uma pessoa pareada com valor diferente do saldo: o app não baixa sozinho, pergunta.
+function pixSugestoesCompartilhado() {
+  const resumo = dados?.compartilhadoResumo;
+  if (!resumo) return [];
+  const fora = new Set([...(dados.compartilhadoPixBaixados || []), ...(dados.compartilhadoPixIgnorados || [])]);
+  const lista = [];
+  for (const p of (resumo.parceiros || []).filter(x => x.ativo && x.saldo > 0)) {
+    const partes = normDesc(p.nome).split(' ').filter(t => t.length > 2);
+    const desde = (resumo.eventos || []).filter(e => e.parceiroId === p.id && e.tipo === 'gasto'
+      && e.status === 'pendente').map(e => e.data).sort()[0] || '';
+    if (!partes.length || !desde) continue;
+    for (const m of movs()) {
+      if (!((+m.amount || 0) > 0) || fora.has(String(m.id)) || !/pix/i.test(m.desc || '') || !(m.date >= desde)) continue;
+      if (!partes.every(t => normDesc(m.desc).includes(t))) continue;
+      lista.push({ mov: m, parceiro: p });
+    }
+  }
+  return lista.sort((a, b) => String(b.mov.date).localeCompare(String(a.mov.date))).slice(0, 5);
+}
+async function responderPixCompartilhado(movId, sim) {
+  const s = pixSugestoesCompartilhado().find(x => String(x.mov.id) === String(movId));
+  if (!s) return;
+  if (sim) {
+    const r = await apiSync('/api/compartilhado/acerto-pix', { method: 'POST',
+      body: JSON.stringify({ parceiroId: s.parceiro.id, valor: +s.mov.amount, data: s.mov.date, origemMovId: String(s.mov.id) }) });
+    dados.compartilhadoPixBaixados = [...new Set([...(dados.compartilhadoPixBaixados || []), String(s.mov.id)])];
+    dados.compartilhadoResumo = r.resumo;
+  } else {
+    dados.compartilhadoPixIgnorados = [...new Set([...(dados.compartilhadoPixIgnorados || []), String(s.mov.id)])].slice(-300);
+  }
+  await salvar();
+}
 function textoAcertoCompartilhado(p) {
   return p.saldo > 0
     ? 'Oi, ' + p.nome + '! Fechando nossas contas divididas no Financeiro, ficou ' +
