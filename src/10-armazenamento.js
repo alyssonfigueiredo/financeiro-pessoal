@@ -89,6 +89,16 @@ function mesDe(m) {
   if (cfg.salarioQuintoDiaUtil && ehSalarioMov(m) && dia <= quintoDiaUtil(ym)) return somarMes(ym, -1);
   return ym;
 }
+// Dia em que a movimentação aparece nos gráficos por dia do mês em que conta.
+// Compra de cartão contada em outro mês cai no dia do vencimento; salário
+// puxado para o mês anterior cai no último dia dele.
+function diaNoMes(m, ym) {
+  const data = String(m?.date || '');
+  if (data.startsWith(ym)) return +data.slice(8, 10);
+  const [a, n] = ym.split('-').map(Number), ultimo = new Date(a, n, 0).getDate();
+  const f = diasFatura((dados?.config?.contas || []).find(x => x.id === m.account));
+  return f && dados?.config?.cartaoNoVencimento ? Math.min(ultimo, f.vence) : ultimo;
+}
 function mesesDisponiveis() {
   const s = new Set(movs().map(m => mesDe(m)));
   return [...s].filter(m => /^\d{4}-\d{2}$/.test(m)).sort();

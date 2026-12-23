@@ -158,6 +158,24 @@ const mesCurto = ym => MESES[+ym.slice(5) - 1].slice(0, 3) + ' ' + ym.slice(0, 4
 function valoresOcultos() {
   try { return localStorage.getItem('fp:ocultar') === '1'; } catch { return false; }
 }
+// Com o olho fechado, todo valor em dinheiro do Início fica coberto, não só os que já vêm marcados.
+function mascararValores(raiz) {
+  const nos = [], andar = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT);
+  for (let n; (n = andar.nextNode());) if (/\d,\d\d/.test(n.textContent) && !n.parentElement.closest('.dinheiro, script, style, textarea')) nos.push(n);
+  for (const n of nos) {
+    const pedaco = document.createDocumentFragment();
+    let resto = n.textContent, a;
+    while ((a = resto.match(/[-+]?\s?(?:R\$\s?)?\d[\d.]*,\d\d/))) {
+      if (a.index) pedaco.append(resto.slice(0, a.index));
+      const s = document.createElement('span');
+      s.className = 'dinheiro'; s.textContent = a[0];
+      pedaco.append(s);
+      resto = resto.slice(a.index + a[0].length);
+    }
+    if (resto) pedaco.append(resto);
+    n.replaceWith(pedaco);
+  }
+}
 function alternarValores() {
   try { localStorage.setItem('fp:ocultar', valoresOcultos() ? '0' : '1'); } catch {}
 }

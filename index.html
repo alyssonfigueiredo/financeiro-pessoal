@@ -662,6 +662,16 @@ function mesDe(m) {
   if (cfg.salarioQuintoDiaUtil && ehSalarioMov(m) && dia <= quintoDiaUtil(ym)) return somarMes(ym, -1);
   return ym;
 }
+// Dia em que a movimentação aparece nos gráficos por dia do mês em que conta.
+// Compra de cartão contada em outro mês cai no dia do vencimento; salário
+// puxado para o mês anterior cai no último dia dele.
+function diaNoMes(m, ym) {
+  const data = String(m?.date || '');
+  if (data.startsWith(ym)) return +data.slice(8, 10);
+  const [a, n] = ym.split('-').map(Number), ultimo = new Date(a, n, 0).getDate();
+  const f = diasFatura((dados?.config?.contas || []).find(x => x.id === m.account));
+  return f && dados?.config?.cartaoNoVencimento ? Math.min(ultimo, f.vence) : ultimo;
+}
 function mesesDisponiveis() {
   const s = new Set(movs().map(m => mesDe(m)));
   return [...s].filter(m => /^\d{4}-\d{2}$/.test(m)).sort();
@@ -913,6 +923,24 @@ const mesCurto = ym => MESES[+ym.slice(5) - 1].slice(0, 3) + ' ' + ym.slice(0, 4
 function valoresOcultos() {
   try { return localStorage.getItem('fp:ocultar') === '1'; } catch { return false; }
 }
+// Com o olho fechado, todo valor em dinheiro do Início fica coberto, não só os que já vêm marcados.
+function mascararValores(raiz) {
+  const nos = [], andar = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT);
+  for (let n; (n = andar.nextNode());) if (/\d,\d\d/.test(n.textContent) && !n.parentElement.closest('.dinheiro, script, style, textarea')) nos.push(n);
+  for (const n of nos) {
+    const pedaco = document.createDocumentFragment();
+    let resto = n.textContent, a;
+    while ((a = resto.match(/[-+]?\s?(?:R\$\s?)?\d[\d.]*,\d\d/))) {
+      if (a.index) pedaco.append(resto.slice(0, a.index));
+      const s = document.createElement('span');
+      s.className = 'dinheiro'; s.textContent = a[0];
+      pedaco.append(s);
+      resto = resto.slice(a.index + a[0].length);
+    }
+    if (resto) pedaco.append(resto);
+    n.replaceWith(pedaco);
+  }
+}
 function alternarValores() {
   try { localStorage.setItem('fp:ocultar', valoresOcultos() ? '0' : '1'); } catch {}
 }
@@ -988,8 +1016,8 @@ function graficoCurvaMes(ym) {
   const ultimoDia = new Date(ano, mes, 0).getDate();
   const porDia = Array(ultimoDia + 1).fill(0);
   for (const m of movs()) {
-    if (!String(m.date).startsWith(ym)) continue;
-    const dia = +String(m.date).slice(8,10);
+    if (mesDe(m) !== ym) continue;
+    const dia = diaNoMes(m, ym);
     if (dia >= 1 && dia <= ultimoDia) {
       if (m.kind === 'income') porDia[dia] += (+m.amount||0);
       if (m.kind === 'expense') porDia[dia] += valorMes(m);
@@ -1017,9 +1045,9 @@ function graficoGastoMes(ym) {
   const [ano, mes] = ym.split('-').map(Number), dias = new Date(ano, mes, 0).getDate();
   const porDia = Array(dias + 1).fill(0);
   for (const m of movs()) {
-    if (m.kind !== 'expense' || !String(m.date).startsWith(ym)) continue;
-    const dia = +String(m.date).slice(8, 10);
-    if (dia >= 1 && dia <= dias) porDia[dia] -= (+m.amount || 0);
+    if (m.kind !== 'expense' || mesDe(m) !== ym) continue;
+    const dia = diaNoMes(m, ym);
+    if (dia >= 1 && dia <= dias) porDia[dia] -= valorMes(m);
   }
   const hoje = hojeISO(), mesHoje = hoje.slice(0, 7);
   const ate = ym === mesHoje ? +hoje.slice(8, 10) : (ym < mesHoje ? dias : 0);
@@ -1133,7 +1161,7 @@ function projecaoMes(ym) {
   const lancado = resumoMes(ym);
   const itens = { lancado: [], parcelas: [], recorrentes: [], contas: [] };
   for (const { m, n, total } of ultimasParcelas()) {
-    const mesMov = String(m.date).slice(0, 7);
+    const mesMov = mesDe(m);
     const passo = (a - +mesMov.slice(0, 4)) * 12 + (+ym.slice(5) - +mesMov.slice(5));
     if (passo > 0 && n + passo <= total)
       itens.parcelas.push([(descBonita(semParcela(m.desc).trim()) || 'Compra') + ' (' + (n + passo) + ' de ' + total + ')', valorDe(m)]);
@@ -1203,7 +1231,7 @@ function telaInicio() {
       const cartao = c.saldoTipo === 'CREDIT';
       return `<div class="conta-card clicavel" data-conta="${esc(c.id)}" role="button" tabindex="0" aria-label="Ver movimentações de ${esc(c.name)}">
       <small>${esc(c.type || 'Conta')}</small><div class="nome-conta">${esc(c.name)}</div>
-      <div class="valor-conta ${!cartao && c.saldoBanco < 0 ? 'neg' : ''}">${fmt(c.saldoBanco)}</div><small>${cartao ? 'fatura em aberto' + (Number.isFinite(c.limiteLivre) ? ' · limite livre ' + fmt(c.limiteLivre) : '') : 'saldo no banco'}</small></div>`;
+      <div class="valor-conta ${!cartao && c.saldoBanco < 0 ? 'neg' : ''}"><span class="dinheiro">${fmt(c.saldoBanco)}</span></div><small>${cartao ? 'fatura em aberto' + (Number.isFinite(c.limiteLivre) ? ' · limite livre <span class="dinheiro">' + fmt(c.limiteLivre) + '</span>' : '') : 'saldo no banco'}</small></div>`;
     }
     const saldoInformado = c.balance ?? c.saldo;
     if (saldoInformado === undefined && !daConta.length) return '';
@@ -1220,7 +1248,7 @@ function telaInicio() {
   const totalSaldo = comSaldo.reduce((s, c) => s + c.saldoBanco, 0);
   const saldoEm = comSaldo.map(c => c.saldoEm || '').sort().pop();
   const totalSaldoHtml = comSaldo.length ? `<div class="conta-card total-saldo"><small>${comSaldo.length === 1 ? '1 conta' : comSaldo.length + ' contas'}</small><div class="nome-conta">Total em contas</div>
-      <div class="valor-conta ${totalSaldo < 0 ? 'neg' : ''}">${fmt(totalSaldo)}</div><small>${saldoEm ? 'atualizado em ' + dataBR(new Date(Date.parse(saldoEm) - 3 * 3600000).toISOString().slice(0, 10)).slice(0, 5) : 'saldo no banco'}</small></div>` : '';
+      <div class="valor-conta ${totalSaldo < 0 ? 'neg' : ''}"><span class="dinheiro">${fmt(totalSaldo)}</span></div><small>${saldoEm ? 'atualizado em ' + dataBR(new Date(Date.parse(saldoEm) - 3 * 3600000).toISOString().slice(0, 10)).slice(0, 5) : 'saldo no banco'}</small></div>` : '';
   const recentes = [...r.doMes]
     .sort((a,b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)))
     .slice(0, 4);
@@ -3402,9 +3430,13 @@ async function baixarSaldos() {
   let r;
   try { r = await apiSync('/api/saldos'); } catch { return 0; }
   let n = 0;
+  // Saldo que o banco não confirma há mais de 10 dias (conta desconectada) sai do painel.
+  const velho = s => !(Date.now() - Date.parse(s.at) < 10 * 86400000);
+  const vivos = new Set(((r && r.saldos) || []).filter(s => !velho(s)).map(s => s.conta));
+  for (const c of contas()) if (!vivos.has(c.id)) { delete c.saldoBanco; delete c.saldoTipo; delete c.saldoEm; delete c.limiteLivre; }
   for (const s of (r && r.saldos) || []) {
     const c = contas().find(x => x.id === s.conta);
-    if (!c || !Number.isFinite(+s.saldo)) continue;
+    if (!c || !Number.isFinite(+s.saldo) || velho(s)) continue;
     c.saldoBanco = +s.saldo; c.saldoTipo = s.tipo === 'CREDIT' ? 'CREDIT' : 'BANK'; c.saldoEm = s.at || null;
     if (c.saldoTipo === 'CREDIT') {
       c.limiteLivre = Number.isFinite(+s.limite) && s.limite !== null ? +s.limite : undefined;
@@ -3554,7 +3586,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.27';
+const VERSAO_APP = '2.0.28';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
@@ -4754,7 +4786,7 @@ function eventosCalendario(ym) {
   }
   for (const { m, n, total } of ultimasParcelas()) {
     const restantes = total - n;
-    const mesMov = String(m.date).slice(0, 7);
+    const mesMov = mesDe(m);
     for (let i = 1; i <= restantes; i++)
       if (somarMes(mesMov, i) === ym)
         add(Math.min(ultimoDia, +String(m.date).slice(8, 10) || 1),
@@ -5350,6 +5382,8 @@ function htmlCompartilhadoAjustes() {
 async function atualizarCompartilhado(reRender) {
   try {
     const r = await apiSync('/api/compartilhado/estado?t=' + Date.now());
+    // Resposta incompleta (servidor antigo ou no meio de uma atualização) não pode derrubar as telas.
+    for (const k of ['parceiros', 'grupos', 'eventos', 'fila', 'pendencias']) if (!Array.isArray(r[k])) r[k] = [];
     dados.compartilhadoResumo = r;
     sincronizarPartesDivididas(r);
     await salvar();
@@ -6138,7 +6172,9 @@ function render() {
   const app = $('#app');
   if (!mesAtual) {
     const meses = mesesDisponiveis();
-    mesAtual = meses[meses.length-1] || hojeISO().slice(0,7);
+    // Abre no mês mais recente que já chegou: compra que só conta numa fatura futura não leva o app para o futuro.
+    const hojeYm = hojeISO().slice(0, 7), chegaram = meses.filter(m => m <= hojeYm);
+    mesAtual = chegaram[chegaram.length - 1] || meses[meses.length - 1] || hojeYm;
   }
   const semMovs = !dados || !movs().length;
   const funcionaSemMovs = view === 'ajustes' || (dados && (view === 'planejar' || view === 'dividir' || PAGINAS_DIVIDIR.includes(view)));
@@ -6175,6 +6211,7 @@ function render() {
     view === 'dividir-novo' ? telaDividirNovo() :
     view === 'convidar' ? telaConvidar() :
     telaAjustes();
+  if (view === 'inicio' && valoresOcultos()) mascararValores(app);
   ligarBarraMes();
   ligarAutomacoes();
   ligarCabecalho();

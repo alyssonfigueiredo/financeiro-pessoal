@@ -429,6 +429,11 @@ sozinha, e tocar duas vezes em Dividir não lança o gasto em dobro.
 - **Parcelas do cartão**: em Você, Automações e alertas, a opção "Contar
   cada parcela do cartão no mês da fatura" faz toda parcela entrar como
   despesa do mês em que aparece. Vem desligada, como era antes.
+- **Vistoria** (v2.0.28): com o cartão contando no vencimento, os gráficos por dia e a
+  previsão de parcelas seguem o mesmo mês do total; o app abre no mês mais recente
+  que já chegou; o olho fechado cobre todo valor do Início; saldo que o banco não
+  confirma há mais de 10 dias sai do painel; resposta incompleta do servidor de
+  divisão não derruba as telas.
 - **Leitor de cupom** (v2.0.27): a foto é preparada antes da leitura (tira sombra e
   reflexo) e lida de até três jeitos; nota fiscal com ordem e código do produto
   não confunde mais código com quantidade nem imposto aproximado com item;

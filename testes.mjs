@@ -228,7 +228,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.27' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.28' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -887,9 +887,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.27 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.27'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.27'"));
+confere('versão 2.0.28 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.28'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.28'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
@@ -1989,6 +1989,29 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
     confere('leitor de cupom: Limpar tudo e Apagar tudo zeram o que estava guardado; foto é preparada e lida de mais de um jeito',
       /id="cp-limpar">Limpar tudo</.test(cup) && /id="cp-apagar"/.test(cup) && (cup.match(/Object\.assign\(c, cupomNovo\(\)\)/g) || []).length === 2 &&
       /function cupomPrepararFoto/.test(cup) && /\{ cupom: true \}/.test(cup));
+  }
+  {
+    // v2.0.28 (vistoria): gráfico por dia, olho fechado, saldo velho e resposta incompleta do servidor.
+    const arm = fs.readFileSync('src/10-armazenamento.js', 'utf8');
+    const somar = arm.slice(arm.indexOf('function somarMes'), arm.indexOf('}', arm.indexOf('function somarMes')) + 1);
+    const trecho = arm.slice(arm.indexOf('const ehSalarioMov'), arm.indexOf('function mesesDisponiveis'));
+    const f = new Function('dados', somar + trecho + '; return { mesDe, diaNoMes };')(
+      { config: { cartaoNoVencimento: true, salarioQuintoDiaUtil: true, contas: [{ id: 'cc', vencimentoDia: 10, fechamentoDia: 3 }] } });
+    confere('gráfico por dia: compra contada em outro mês cai no dia do vencimento; salário puxado para trás cai no último dia; o resto fica no próprio dia',
+      f.diaNoMes({ date: '2026-11-20', account: 'cc' }, '2026-12') === 10 && f.diaNoMes({ date: '2026-12-02', kind: 'income', desc: 'SALARIO' }, '2026-11') === 30 &&
+      f.diaNoMes({ date: '2026-12-15', account: 'x' }, '2026-12') === 15);
+    const telas = fs.readFileSync('src/30-telas.js', 'utf8');
+    confere('gráficos por dia e previsão de parcelas usam o mês em que a movimentação conta, e a parte dividida',
+      (telas.match(/const dia = diaNoMes\(m, ym\);/g) || []).length === 2 && /porDia\[dia\] -= valorMes\(m\);/.test(telas) &&
+      !/String\(m\.date\)\.startsWith\(ym\)\) continue;/.test(telas) && /const mesMov = mesDe\(m\);/.test(telas) &&
+      /const mesMov = mesDe\(m\);/.test(fs.readFileSync('src/70-planejamento.js', 'utf8')));
+    confere('o app abre no mês mais recente que já chegou, não num mês futuro',
+      /chegaram = meses\.filter\(m => m <= hojeYm\)/.test(fs.readFileSync('src/99-render.js', 'utf8')));
+    confere('olho fechado cobre todo valor do Início; saldo sem confirmação do banco há mais de 10 dias sai do painel; resposta incompleta do servidor de divisão não derruba telas',
+      /if \(view === 'inicio' && valoresOcultos\(\)\) mascararValores\(app\);/.test(fs.readFileSync('src/99-render.js', 'utf8')) &&
+      /function mascararValores/.test(fs.readFileSync('src/25-visual.js', 'utf8')) &&
+      /10 \* 86400000/.test(fs.readFileSync('src/50-bancos.js', 'utf8')) &&
+      /if \(!Array\.isArray\(r\[k\]\)\) r\[k\] = \[\];/.test(fs.readFileSync('src/80-compartilhado.js', 'utf8')));
   }
   const fontes = fs.readdirSync('src').filter(f => f.endsWith('.js')).map(f => fs.readFileSync('src/' + f, 'utf8')).join('\n');
   confere('nenhuma caixa do sistema: aviso, confirmação e pergunta usam a janela do app',

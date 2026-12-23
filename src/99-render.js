@@ -36,7 +36,9 @@ function render() {
   const app = $('#app');
   if (!mesAtual) {
     const meses = mesesDisponiveis();
-    mesAtual = meses[meses.length-1] || hojeISO().slice(0,7);
+    // Abre no mês mais recente que já chegou: compra que só conta numa fatura futura não leva o app para o futuro.
+    const hojeYm = hojeISO().slice(0, 7), chegaram = meses.filter(m => m <= hojeYm);
+    mesAtual = chegaram[chegaram.length - 1] || meses[meses.length - 1] || hojeYm;
   }
   const semMovs = !dados || !movs().length;
   const funcionaSemMovs = view === 'ajustes' || (dados && (view === 'planejar' || view === 'dividir' || PAGINAS_DIVIDIR.includes(view)));
@@ -73,6 +75,7 @@ function render() {
     view === 'dividir-novo' ? telaDividirNovo() :
     view === 'convidar' ? telaConvidar() :
     telaAjustes();
+  if (view === 'inicio' && valoresOcultos()) mascararValores(app);
   ligarBarraMes();
   ligarAutomacoes();
   ligarCabecalho();

@@ -23,6 +23,8 @@ function htmlCompartilhadoAjustes() {
 async function atualizarCompartilhado(reRender) {
   try {
     const r = await apiSync('/api/compartilhado/estado?t=' + Date.now());
+    // Resposta incompleta (servidor antigo ou no meio de uma atualização) não pode derrubar as telas.
+    for (const k of ['parceiros', 'grupos', 'eventos', 'fila', 'pendencias']) if (!Array.isArray(r[k])) r[k] = [];
     dados.compartilhadoResumo = r;
     sincronizarPartesDivididas(r);
     await salvar();

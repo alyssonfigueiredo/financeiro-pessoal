@@ -472,9 +472,13 @@ async function baixarSaldos() {
   let r;
   try { r = await apiSync('/api/saldos'); } catch { return 0; }
   let n = 0;
+  // Saldo que o banco não confirma há mais de 10 dias (conta desconectada) sai do painel.
+  const velho = s => !(Date.now() - Date.parse(s.at) < 10 * 86400000);
+  const vivos = new Set(((r && r.saldos) || []).filter(s => !velho(s)).map(s => s.conta));
+  for (const c of contas()) if (!vivos.has(c.id)) { delete c.saldoBanco; delete c.saldoTipo; delete c.saldoEm; delete c.limiteLivre; }
   for (const s of (r && r.saldos) || []) {
     const c = contas().find(x => x.id === s.conta);
-    if (!c || !Number.isFinite(+s.saldo)) continue;
+    if (!c || !Number.isFinite(+s.saldo) || velho(s)) continue;
     c.saldoBanco = +s.saldo; c.saldoTipo = s.tipo === 'CREDIT' ? 'CREDIT' : 'BANK'; c.saldoEm = s.at || null;
     if (c.saldoTipo === 'CREDIT') {
       c.limiteLivre = Number.isFinite(+s.limite) && s.limite !== null ? +s.limite : undefined;
@@ -624,7 +628,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.27';
+const VERSAO_APP = '2.0.28';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');

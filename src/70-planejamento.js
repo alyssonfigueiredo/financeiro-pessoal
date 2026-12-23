@@ -143,7 +143,7 @@ function eventosCalendario(ym) {
   }
   for (const { m, n, total } of ultimasParcelas()) {
     const restantes = total - n;
-    const mesMov = String(m.date).slice(0, 7);
+    const mesMov = mesDe(m);
     for (let i = 1; i <= restantes; i++)
       if (somarMes(mesMov, i) === ym)
         add(Math.min(ultimoDia, +String(m.date).slice(8, 10) || 1),

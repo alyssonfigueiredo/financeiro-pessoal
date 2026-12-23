@@ -61,8 +61,8 @@ function graficoCurvaMes(ym) {
   const ultimoDia = new Date(ano, mes, 0).getDate();
   const porDia = Array(ultimoDia + 1).fill(0);
   for (const m of movs()) {
-    if (!String(m.date).startsWith(ym)) continue;
-    const dia = +String(m.date).slice(8,10);
+    if (mesDe(m) !== ym) continue;
+    const dia = diaNoMes(m, ym);
     if (dia >= 1 && dia <= ultimoDia) {
       if (m.kind === 'income') porDia[dia] += (+m.amount||0);
       if (m.kind === 'expense') porDia[dia] += valorMes(m);
@@ -90,9 +90,9 @@ function graficoGastoMes(ym) {
   const [ano, mes] = ym.split('-').map(Number), dias = new Date(ano, mes, 0).getDate();
   const porDia = Array(dias + 1).fill(0);
   for (const m of movs()) {
-    if (m.kind !== 'expense' || !String(m.date).startsWith(ym)) continue;
-    const dia = +String(m.date).slice(8, 10);
-    if (dia >= 1 && dia <= dias) porDia[dia] -= (+m.amount || 0);
+    if (m.kind !== 'expense' || mesDe(m) !== ym) continue;
+    const dia = diaNoMes(m, ym);
+    if (dia >= 1 && dia <= dias) porDia[dia] -= valorMes(m);
   }
   const hoje = hojeISO(), mesHoje = hoje.slice(0, 7);
   const ate = ym === mesHoje ? +hoje.slice(8, 10) : (ym < mesHoje ? dias : 0);
@@ -206,7 +206,7 @@ function projecaoMes(ym) {
   const lancado = resumoMes(ym);
   const itens = { lancado: [], parcelas: [], recorrentes: [], contas: [] };
   for (const { m, n, total } of ultimasParcelas()) {
-    const mesMov = String(m.date).slice(0, 7);
+    const mesMov = mesDe(m);
     const passo = (a - +mesMov.slice(0, 4)) * 12 + (+ym.slice(5) - +mesMov.slice(5));
     if (passo > 0 && n + passo <= total)
       itens.parcelas.push([(descBonita(semParcela(m.desc).trim()) || 'Compra') + ' (' + (n + passo) + ' de ' + total + ')', valorDe(m)]);
@@ -276,7 +276,7 @@ function telaInicio() {
       const cartao = c.saldoTipo === 'CREDIT';
       return `<div class="conta-card clicavel" data-conta="${esc(c.id)}" role="button" tabindex="0" aria-label="Ver movimentações de ${esc(c.name)}">
       <small>${esc(c.type || 'Conta')}</small><div class="nome-conta">${esc(c.name)}</div>
-      <div class="valor-conta ${!cartao && c.saldoBanco < 0 ? 'neg' : ''}">${fmt(c.saldoBanco)}</div><small>${cartao ? 'fatura em aberto' + (Number.isFinite(c.limiteLivre) ? ' · limite livre ' + fmt(c.limiteLivre) : '') : 'saldo no banco'}</small></div>`;
+      <div class="valor-conta ${!cartao && c.saldoBanco < 0 ? 'neg' : ''}"><span class="dinheiro">${fmt(c.saldoBanco)}</span></div><small>${cartao ? 'fatura em aberto' + (Number.isFinite(c.limiteLivre) ? ' · limite livre <span class="dinheiro">' + fmt(c.limiteLivre) + '</span>' : '') : 'saldo no banco'}</small></div>`;
     }
     const saldoInformado = c.balance ?? c.saldo;
     if (saldoInformado === undefined && !daConta.length) return '';
@@ -293,7 +293,7 @@ function telaInicio() {
   const totalSaldo = comSaldo.reduce((s, c) => s + c.saldoBanco, 0);
   const saldoEm = comSaldo.map(c => c.saldoEm || '').sort().pop();
   const totalSaldoHtml = comSaldo.length ? `<div class="conta-card total-saldo"><small>${comSaldo.length === 1 ? '1 conta' : comSaldo.length + ' contas'}</small><div class="nome-conta">Total em contas</div>
-      <div class="valor-conta ${totalSaldo < 0 ? 'neg' : ''}">${fmt(totalSaldo)}</div><small>${saldoEm ? 'atualizado em ' + dataBR(new Date(Date.parse(saldoEm) - 3 * 3600000).toISOString().slice(0, 10)).slice(0, 5) : 'saldo no banco'}</small></div>` : '';
+      <div class="valor-conta ${totalSaldo < 0 ? 'neg' : ''}"><span class="dinheiro">${fmt(totalSaldo)}</span></div><small>${saldoEm ? 'atualizado em ' + dataBR(new Date(Date.parse(saldoEm) - 3 * 3600000).toISOString().slice(0, 10)).slice(0, 5) : 'saldo no banco'}</small></div>` : '';
   const recentes = [...r.doMes]
     .sort((a,b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)))
     .slice(0, 4);
