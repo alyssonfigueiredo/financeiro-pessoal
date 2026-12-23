@@ -208,9 +208,9 @@ async function sincronizar(env, dias, origem = 'app') {
    não mexe em variáveis, secrets, bindings nem no banco D1: só troca os
    arquivos do app. Conferir é leitura; publicar é pelo botão nos Ajustes ou
    pela atualização automática, atrás do Access e do e-mail permitido.
-   Desde a v2.0.20 isto só é preciso quando a versão nova mexe no servidor
+   Desde a v2.0.23 isto só é preciso quando a versão nova mexe no servidor
    (servidor_minimo no versao.json): a tela vem sozinha da release. */
-const VERSAO_ATUAL = '2.0.20';
+const VERSAO_ATUAL = '2.0.23';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],

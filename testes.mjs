@@ -227,7 +227,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.20' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.23' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -521,7 +521,7 @@ eval(contextoAuto + `
   const somarMes = (ym, delta) => { const [a, m] = ym.split('-').map(Number);
     const d = new Date(a, m - 1 + delta, 1);
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
-` + trechoAuto + trechoPlan + `
+` + script.match(/const raizDesc = [\s\S]*?;\n/)[0] + trechoAuto + trechoPlan + `
   ;globalThis.plan = { criarMeta, progressoMeta, aportarMeta, simularParcelada,
     eventosCalendario, relatorioMensal, detectarForaPadrao, previsaoFatura,
     sugerirOrcamentos, fechamentoMes, gerarCSV, resumoViagem, converterCambio,
@@ -540,6 +540,13 @@ confere('simulador parcelado mostra impacto mês a mês sem lançar',
   simTeste.mensal === 400 && simTeste.lista.length === 11 &&
   simTeste.lista[10].mes === '2027-10' && dadosPlan.automacoes.contasPagar.length === 1);
 const eventosTeste = globalThis.plan.eventosCalendario('2027-01');
+dadosPlan.movimentacoes.push({ id: 'p16', date: '2026-11-15', desc: 'LOJA PARCELADA', amount: -200,
+  account: 'c6cc_1', category: 'outros', kind: 'expense', parc: '1/4' },
+  { id: 'p17', date: '2026-12-15', desc: 'LOJA PARCELADA', amount: -200,
+  account: 'c6cc_1', category: 'outros', kind: 'expense', parc: '2/4' });
+confere('calendário não repete a mesma parcela',
+  globalThis.plan.eventosCalendario('2027-01').filter(e => e.tipo === 'parcela').length === 1);
+dadosPlan.movimentacoes.splice(-2);
 confere('calendário traz conta, fatura, parcela e salário previsto',
   eventosTeste.some(e => /Aluguel/.test(e.titulo)) &&
   eventosTeste.some(e => /Fecha a fatura/.test(e.titulo)) &&
@@ -879,9 +886,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.20 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.20'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.20'"));
+confere('versão 2.0.23 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.23'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.23'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
@@ -1760,9 +1767,9 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
     async first() { return sql.includes('config_tela') && cfg.fixar ? { valor: cfg.fixar } : null; },
     async all() { return { results: [] }; } }; } };
   const envTela = { DB: dbTela, EMAIL_PERMITIDO: 'dono@exemplo.com',
-    ASSETS: { fetch: async () => new Response("<script>const VERSAO_APP = '2.0.20';</script>",
+    ASSETS: { fetch: async () => new Response("<script>const VERSAO_APP = '2.0.23';</script>",
       { headers: { 'x-origem': 'instalada' } }) } };
-  let oficial = { versao: '2.0.21', tag: 'v2.0.21', servidor_minimo: '2.0.20' };
+  let oficial = { versao: '2.0.24', tag: 'v2.0.24', servidor_minimo: '2.0.23' };
   let githubFora = false, indexErrado = false;
   globalThis.fetch = async (u) => {
     u = String(u);
@@ -1781,23 +1788,23 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
   let info = await reconferir();
   let r = await abrirTela();
   confere('tela nova chega da release, sem token',
-    r.headers.get('X-Financeiro-Tela') === 'v2.0.21' && (await r.text()).includes("'2.0.21'"));
+    r.headers.get('X-Financeiro-Tela') === 'v2.0.24' && (await r.text()).includes("'2.0.24'"));
   confere('tela da release mantém os cabeçalhos de segurança',
     r.headers.get('X-Frame-Options') === 'DENY' && r.headers.get('X-Content-Type-Options') === 'nosniff');
   confere('versão só de tela não pede publicação', info.precisaServidor === false && info.temNova === false);
   r = await abrirTela('/sw.js');
   confere('sw.js também vem da release, sem cache longo',
-    r.headers.get('X-Financeiro-Tela') === 'v2.0.21' && r.headers.get('Cache-Control') === 'no-cache');
+    r.headers.get('X-Financeiro-Tela') === 'v2.0.24' && r.headers.get('Cache-Control') === 'no-cache');
   r = await abrirTela('/outro.txt');
   confere('arquivo fora da lista vem da cópia instalada', r.headers.get('x-origem') === 'instalada');
 
-  oficial = { versao: '2.0.22', tag: 'v2.0.22', servidor_minimo: '2.0.22' };
+  oficial = { versao: '2.0.25', tag: 'v2.0.25', servidor_minimo: '2.0.25' };
   info = await reconferir();
   r = await abrirTela();
   confere('versão que mexe no servidor: tela instalada e pede publicação',
     r.headers.get('x-origem') === 'instalada' && info.precisaServidor === true && info.temNova === true);
 
-  oficial = { versao: '2.0.21', tag: 'v2.0.21', servidor_minimo: '2.0.20' };
+  oficial = { versao: '2.0.24', tag: 'v2.0.24', servidor_minimo: '2.0.23' };
   await reconferir();
   indexErrado = true;
   r = await abrirTela();
@@ -1805,18 +1812,18 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
   indexErrado = false;
 
   r = await worker.fetch(req('/api/tela/fixar', { method: 'POST', headers: dono,
-    body: JSON.stringify({ versao: '2.0.20' }) }), envTela);
-  confere('dono trava a tela numa versão', (await r.json()).fixada === 'v2.0.20');
+    body: JSON.stringify({ versao: '2.0.23' }) }), envTela);
+  confere('dono trava a tela numa versão', (await r.json()).fixada === 'v2.0.23');
   r = await abrirTela();
-  confere('tela travada vence a mais nova', r.headers.get('X-Financeiro-Tela') === 'v2.0.20');
+  confere('tela travada vence a mais nova', r.headers.get('X-Financeiro-Tela') === 'v2.0.23');
   r = await worker.fetch(req('/api/tela/fixar', { method: 'POST', body: JSON.stringify({ versao: '2.0.1' }) }), envTela);
   confere('travar a tela sem Access recebe 403', r.status === 403);
   r = await worker.fetch(req('/api/tela/fixar', { method: 'POST', headers: dono,
     body: JSON.stringify({ versao: '../evil' }) }), envTela);
-  confere('travar recusa versão inválida', r.status === 502 && cfg.fixar === 'v2.0.20');
+  confere('travar recusa versão inválida', r.status === 502 && cfg.fixar === 'v2.0.23');
   r = await worker.fetch(req('/api/tela/fixar', { method: 'POST', headers: dono, body: JSON.stringify({}) }), envTela);
   confere('soltar a trava volta a seguir a mais nova',
-    (await r.json()).fixada === null && (await abrirTela()).headers.get('X-Financeiro-Tela') === 'v2.0.21');
+    (await r.json()).fixada === null && (await abrirTela()).headers.get('X-Financeiro-Tela') === 'v2.0.24');
 
   githubFora = true;
   await reconferir().catch(() => null);
@@ -1853,7 +1860,7 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
 }
 
 
-// v2.0.20: acerto dos dois lados, crédito, grupo de três, gasto dividido contando só a parte da pessoa.
+// v2.0.23: acerto dos dois lados, crédito, grupo de três, gasto dividido contando só a parte da pessoa.
 {
   let saida = '';
   try { saida = execFileSync(process.execPath, ['testes-dividir.mjs', '_worker.js'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); }

@@ -78,6 +78,23 @@ header.ola h1{font-size:20px;letter-spacing:-.02em}
 .av.p{width:38px;height:38px;font-size:13px}
 .av.m{width:56px;height:56px;font-size:19px}
 .av.g{width:104px;height:104px;font-size:36px;letter-spacing:-.02em}
+.av .foto{width:100%;height:100%;border-radius:50%;object-fit:cover}
+label.av{cursor:pointer}
+.projecao{margin-top:12px}
+.aviso-bloco{padding:12px 0;border-bottom:1px solid var(--line)}
+.aviso-bloco p{margin:4px 0 8px}
+.aviso-mov{width:100%;background:none;border:0;border-top:1px solid var(--line);color:inherit;font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.aviso-mov>span{min-width:0;overflow-wrap:anywhere}
+.aviso-bloco .chip{margin-top:8px}
+.proj-grupo{border-bottom:1px solid var(--line)}
+.proj-grupo>summary{list-style:none;cursor:pointer;border:0}
+.proj-grupo>summary::-webkit-details-marker{display:none}
+.proj-grupo .rot{display:inline-flex;align-items:center;gap:6px}
+.proj-grupo .rot svg{width:16px;height:16px}
+.proj-grupo[open] .rot svg{transform:rotate(180deg)}
+.proj-item{font-size:13px;color:var(--ink2);padding-left:12px;border:0}
+.proj-item>span:first-child{min-width:0;overflow-wrap:anywhere}
+.foto-acoes{display:flex;gap:18px}
 .av.eu{background:linear-gradient(135deg,var(--acc),var(--acc2));color:var(--acc-ink);cursor:pointer}
 .av.tracejado{background:none;border:1.5px dashed var(--line2);color:var(--ink2)}
 .ti{width:42px;height:42px;flex:none;border-radius:14px;display:inline-flex;align-items:center;justify-content:center;background:var(--s2);color:var(--ink2);
@@ -102,6 +119,7 @@ main{max-width:560px;margin:0 auto;padding:4px 16px 24px}
 .lk{min-height:44px;padding:0 2px;display:inline-flex;align-items:center;gap:6px;background:none;border:0;color:var(--acc-text);
   font-weight:600;font-size:14px;line-height:1.2;font-family:inherit;cursor:pointer;text-decoration:none;text-align:left}
 .lk.c{width:100%;justify-content:center}
+#avisos-todos{margin-top:4px}
 .secao-titulo{font-size:18px;font-weight:650;letter-spacing:-.02em;margin:18px 4px 10px;color:var(--ink)}
 .pos{color:var(--pos)} .neg{color:var(--neg)} .amb{color:var(--warn)}
 .small{font-size:13px;color:var(--ink2);line-height:1.5}

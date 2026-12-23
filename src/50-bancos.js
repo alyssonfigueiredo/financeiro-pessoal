@@ -596,7 +596,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.20';
+const VERSAO_APP = '2.0.23';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
@@ -716,7 +716,10 @@ function telaAjustes() {
   const nome = dados?.compartilhadoNome || dados?.config?.meuNome || '';
   const tema = temaEscolhido();
   const opTema = (id, rotulo) => `<button type="button" data-tema-escolha="${id}" aria-pressed="${tema === id}">${rotulo}</button>`;
-  return `<div class="perfil-topo"><span class="av g eu">${nome ? esc(iniciais(nome)) : ic('pessoa')}</span>
+  return `<div class="perfil-topo">${dados ? `<label class="av g eu" for="foto-perfil" aria-label="Trocar a foto do perfil">${miolPerfil(nome)}</label>
+    <input type="file" id="foto-perfil" accept="image/*" hidden>
+    <div class="foto-acoes"><label class="lk" for="foto-perfil">${fotoPerfil() ? 'Trocar foto' : 'Adicionar foto'}</label>
+    ${fotoPerfil() ? '<button type="button" class="lk" id="foto-remover">Remover foto</button>' : ''}</div>` : `<span class="av g eu">${miolPerfil(nome)}</span>`}
     <h2>${esc(nome || 'Você')}</h2><span class="estado sem">${esc(location.host || '')}</span></div>
   <section class="card fixo"><h2>Aparência</h2>
     <div class="seg" role="group" aria-label="Aparência do app">${opTema('escuro', 'Escuro')}${opTema('claro', 'Claro')}${opTema('auto', 'Automático')}</div>

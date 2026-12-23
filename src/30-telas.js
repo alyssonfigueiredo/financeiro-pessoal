@@ -126,6 +126,33 @@ function linhaMovRecente(m) {
 }
 let maisAberto = false;
 // Um aviso por vez, com o que fazer a respeito; o contador passa para o próximo.
+// Os avisos apontam o que vale conferir. Aqui aparecem todos, com os
+// lançamentos envolvidos para corrigir ou apagar, e Dispensar em cada um.
+const todosAvisos = () => [...detectarAvisos(), ...detectarForaPadrao()];
+function abrirAvisos() {
+  const avisos = todosAvisos();
+  if (!avisos.length) { fecharDlg(); return render(); }
+  const porId = new Map(movs().map(m => [String(m.id), m]));
+  const dlg = abrirDlg('<h3>Avisos (' + avisos.length + ')</h3>' +
+    '<p class="sub">Toque em um lançamento para corrigir ou apagar.</p>' +
+    avisos.map(a => '<div class="aviso-bloco"><strong>' + esc(a.titulo) + '</strong><p class="small">' + esc(a.detalhe) + '</p>' +
+      (a.movs || []).map(id => porId.get(String(id))).filter(Boolean).map(m =>
+        '<button type="button" class="linha aviso-mov" data-mov="' + esc(m.id) + '"><span>' +
+        esc(diaCurto(m.date) + ' · ' + (descBonita(m.desc) || '(sem descrição)')) + '</span><strong>' + fmt(+m.amount || 0) + '</strong></button>').join('') +
+      '<button type="button" class="chip" data-dispensar="' + esc(a.id) + '">Dispensar</button></div>').join('') +
+    '<button type="button" class="btn sec" id="avisos-limpar">Dispensar todos</button>');
+  const dispensar = async ids => {
+    const topo = dlg.scrollTop;
+    prefsAuto().avisosIgnorados.push(...ids);
+    await salvar(); render(); abrirAvisos();
+    $('#dlg').scrollTop = topo;
+  };
+  dlg.querySelectorAll('[data-mov]').forEach(b => b.onclick = () => editarMov(b.dataset.mov));
+  dlg.querySelectorAll('[data-dispensar]').forEach(b => b.onclick = () => dispensar([b.dataset.dispensar]));
+  $('#avisos-limpar', dlg).onclick = async () => {
+    if (await confirmar('Dispensar os ' + avisos.length + ' avisos?')) dispensar(avisos.map(a => a.id));
+  };
+}
 function htmlAvisosInicio() {
   if (!dados || !movs().length) return '';
   const avisos = [...detectarAvisos(), ...detectarForaPadrao()];
@@ -135,14 +162,13 @@ function htmlAvisosInicio() {
     : /^pagar-/.test(a.id) ? ['Ver contas', ' data-ir="planejar"']
     : /^fat-/.test(a.id) ? ['Ver cartões', ' data-ir="cartoes"']
     : ['Ver extrato', ' data-ir="movs"'];
-  return '<section class="card alerta" id="avisos-inicio" aria-label="Avisos">' + avisos.map((a, i) => {
-    const [rotulo, alvo] = acao(a);
-    return '<div class="alerta-item"' + (i ? ' hidden' : '') + '><div class="alerta-topo">' + ladrilho('alerta', '', 'amb') +
-      '<div class="item-meio"><strong>' + esc(a.titulo) + '</strong><span class="small">' + esc(a.detalhe) + '</span></div>' +
-      (avisos.length > 1 ? '<button type="button" class="pager" aria-label="Próximo aviso"><span>' + (i + 1) + ' de ' + avisos.length + '</span></button>' : '') +
-      '</div><div class="acoes2"><button type="button" class="btn aviso-ir"' + alvo + '>' + rotulo + '</button>' +
-      '<button type="button" class="btn sec auto-ignorar" data-aviso="' + esc(a.id) + '">Dispensar</button></div></div>';
-  }).join('') + '</section>';
+  const a = avisos[0], [rotulo, alvo] = acao(a);
+  return '<section class="card alerta" id="avisos-inicio" aria-label="Avisos"><div class="alerta-item"><div class="alerta-topo">' + ladrilho('alerta', '', 'amb') +
+    '<div class="item-meio"><strong>' + esc(a.titulo) + '</strong><span class="small">' + esc(a.detalhe) + '</span></div></div>' +
+    '<div class="acoes2"><button type="button" class="btn aviso-ir"' + alvo + '>' + rotulo + '</button>' +
+    '<button type="button" class="btn sec auto-ignorar" data-aviso="' + esc(a.id) + '">Dispensar</button></div>' +
+    (avisos.length > 1 ? '<button type="button" class="lk c" id="avisos-todos">Ver os ' + avisos.length + ' avisos</button>' : '') +
+    '</div></section>';
 }
 function gastosPorCategoria(doMes) {
   const porCat = {};
@@ -169,6 +195,87 @@ function htmlRosca(cats, total) {
     <div class="legenda">${partes.map(([cor, v, nome]) =>
       `<span><i class="dot" style="background:${esc(cor)}"></i><b>${esc(nome)}</b></span>`).join('')}</div></div>`;
 }
+// Projeção de um mês que ainda não chegou: o que já está lançado, parcelas,
+// contas a pagar, recorrentes e a média do restante dos últimos 3 meses.
+function projecaoMes(ym) {
+  const hojeYm = hojeISO().slice(0, 7);
+  const [a, n] = ym.split('-').map(Number), [ha, hn] = hojeYm.split('-').map(Number);
+  const distancia = (a - ha) * 12 + n - hn;
+  const soma = lista => lista.reduce((s, x) => s + x, 0);
+  const valorDe = m => Math.abs(+m.amount || 0);
+  const lancado = resumoMes(ym);
+  const itens = { lancado: [], parcelas: [], recorrentes: [], contas: [], variavel: [] };
+  for (const { m, n, total } of ultimasParcelas()) {
+    const mesMov = String(m.date).slice(0, 7);
+    const passo = (a - +mesMov.slice(0, 4)) * 12 + (+ym.slice(5) - +mesMov.slice(5));
+    if (passo > 0 && n + passo <= total)
+      itens.parcelas.push([(descBonita(semParcela(m.desc).trim()) || 'Compra') + ' (' + (n + passo) + ' de ' + total + ')', valorDe(m)]);
+  }
+  const parcelas = soma(itens.parcelas.map(x => x[1]));
+  const fixas = recorrentesFixas();
+  for (const [k, g] of fixas)
+    if (!lancado.doMes.some(m => m.kind === 'expense' && chaveRecorrente(m) === k))
+      itens.recorrentes.push([descBonita(g.desc), g.valor]);
+  const recorrentes = soma(itens.recorrentes.map(x => x[1]));
+  for (const c of prefsAuto().contasPagar)
+    if (!c.paga && String(c.vencimento).startsWith(ym)) itens.contas.push([c.descricao, Math.abs(+c.valor || 0)]);
+  const contasMes = soma(itens.contas.map(x => x[1]));
+  const bases = [1, 2, 3].map(i => resumoMes(somarMes(hojeYm, -i))).filter(r => r.qtd);
+  // Gasto variável típico (mediana) por categoria, para um gasto pontual não
+  // contar; o que já foi lançado no mês abate.
+  const ehVariavel = m => m.kind === 'expense' && !m.parc && !DE_TERCEIRO.includes(m.category) && !fixas.has(chaveRecorrente(m));
+  const porCat = lista => lista.filter(ehVariavel)
+    .reduce((o, m) => (o[m.category] = (o[m.category] || 0) - valorMes(m), o), {});
+  const meses = bases.map(r => porCat(r.doMes)), feitos = porCat(lancado.doMes);
+  for (const cat of new Set(meses.flatMap(Object.keys))) {
+    const v = meses.map(x => x[cat] || 0).sort((x, y) => x - y), n = v.length;
+    const falta = (v[(n - 1) >> 1] + v[n >> 1]) / 2 - (feitos[cat] || 0);
+    if (falta > 0.005) itens.variavel.push([nomeCat(cat), falta]);
+  }
+  const variavel = soma(itens.variavel.map(x => x[1]));
+  for (const m of lancado.doMes)
+    if (m.kind === 'expense') itens.lancado.push([descBonita(m.desc) || 'Gasto', -valorMes(m)]);
+  const jaLancado = Math.max(0, lancado.despesas);
+  const total = jaLancado + parcelas + contasMes + recorrentes + variavel;
+  const salario = salarioPrevisto();
+  const receitas = Math.max(lancado.receitas, salario ? salario.valor : 0);
+  return { distancia, jaLancado, parcelas, contas: contasMes, recorrentes, variavel, total,
+    receitas, sobra: receitas ? receitas - total : null, meses: bases.length, itens };
+}
+function htmlProjecao(ym) {
+  const p = projecaoMes(ym);
+  const orc = categorias().reduce((s, c) => s + (+c.budget || 0), 0);
+  const linha = (rotulo, v, itens) => v > 0.005
+    ? `<details class="proj-grupo"><summary class="linha"><span class="rot">${rotulo}${ic('seta-b')}</span><span class="dinheiro">${fmt(v)}</span></summary>${
+      itens.sort((x, y) => y[1] - x[1]).map(([nome, valor]) =>
+        `<div class="linha proj-item"><span>${esc(nome)}</span><span class="dinheiro">${fmt(valor)}</span></div>`).join('')}</details>` : '';
+  return `<div class="rotulo">Previsão de gastos em ${esc(MESES[+ym.slice(5) - 1])}</div>
+    <div class="saldo-grande"><span class="dinheiro">${dinheiro(p.total)}</span></div>
+    ${orc > 0 ? `<div class="hero-sub">${Math.round(p.total / orc * 100)}% do orçamento de ${fmt(orc)}</div>` : ''}
+    <div class="projecao">${linha('Já lançado', p.jaLancado, p.itens.lancado)}${linha('Parcelas', p.parcelas, p.itens.parcelas)}${linha('Recorrentes', p.recorrentes, p.itens.recorrentes)}${linha('Contas a pagar', p.contas, p.itens.contas)}${linha('Demais gastos (típico)', p.variavel, p.itens.variavel)}
+    ${p.sobra === null ? '' : `<div class="linha"><span class="rot">Deve sobrar</span><strong class="dinheiro ${p.sobra < 0 ? 'neg' : 'pos'}">${fmt(p.sobra)}</strong></div>`}</div>
+    <p class="small">Estimativa${p.meses ? ' com base nos últimos ' + (p.meses === 1 ? '1 mês' : p.meses + ' meses') : ''}. Toque em um valor para ver do que é feito.</p>`;
+}
+// Foto do perfil: recortada em quadrado e reduzida antes de guardar.
+const fotoPerfil = () => /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(dados?.fotoPerfil || '') ? dados.fotoPerfil : '';
+function miolPerfil(nome) {
+  return fotoPerfil() ? `<img class="foto" src="${fotoPerfil()}" alt="">` : nome ? esc(iniciais(nome)) : ic('pessoa');
+}
+async function escolherFoto(arquivo) {
+  const url = URL.createObjectURL(arquivo);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const lado = Math.min(img.naturalWidth, img.naturalHeight), tela = document.createElement('canvas');
+    tela.width = tela.height = 256;
+    tela.getContext('2d').drawImage(img, (img.naturalWidth - lado) / 2, (img.naturalHeight - lado) / 2, lado, lado, 0, 0, 256, 256);
+    dados.fotoPerfil = tela.toDataURL('image/jpeg', .82);
+    await salvar();
+    render();
+  } catch { avisar('Não consegui abrir essa imagem. Tente outra foto.'); }
+  finally { URL.revokeObjectURL(url); }
+}
 function telaInicio() {
   const r = resumoMes(mesAtual);
   const anterior = resumoMes(somarMes(mesAtual, -1));
@@ -194,27 +301,28 @@ function telaInicio() {
   const recentesHtml = recentes.length ? recentes.map(linhaMovRecente).join('')
     : '<p class="small">Nenhuma movimentação neste mês.</p>';
   const oculto = valoresOcultos();
+  const futuro = mesAtual > hojeISO().slice(0, 7);
 
   return `
   <section class="hero">
     <div class="hero-topo">${barraMes()}
       <button type="button" class="rb" id="olho" aria-pressed="${oculto}" aria-label="${oculto ? 'Mostrar valores' : 'Esconder valores'}">${ic(oculto ? 'olho-off' : 'olho')}</button></div>
-    <div class="rotulo">Sobrou em ${esc(MESES[+mesAtual.slice(5)-1])}</div>
+    ${futuro ? htmlProjecao(mesAtual) : `<div class="rotulo">Sobrou em ${esc(MESES[+mesAtual.slice(5)-1])}</div>
     <div class="saldo-grande ${r.saldo>=0?'':'neg'}"><span class="dinheiro">${dinheiro(r.saldo)}</span></div>
     ${deltaHtml}
-    ${graficoGastoMes(mesAtual)}
+    ${graficoGastoMes(mesAtual)}`}
   </section>
   <div class="atalhos">
     <button type="button" class="atalho p" id="atalho-lancar">${ic('mais')}Lançar</button>
     <button type="button" class="atalho ir-dividir">${ic('dividir')}Dividir</button>
     <button type="button" class="atalho" id="atalho-cupom">${ic('ler')}Ler cupom</button>
   </div>
-  <div class="hero-kpis">
+  ${futuro ? '' : `<div class="hero-kpis">
     <div class="kpi hero-kpi clicavel" data-kind="income" role="button" tabindex="0" aria-label="Ver receitas do mês"><div class="rot">Entrou</div>
       <div class="val"><span class="dinheiro">${dinheiro(r.receitas)}</span></div><div class="leg">${ic('entra', 'pos')}ver entradas</div></div>
     <div class="kpi hero-kpi clicavel" data-kind="expense" role="button" tabindex="0" aria-label="Ver gastos por categoria"><div class="rot">Saiu${ic('pizza')}</div>
       <div class="val"><span class="dinheiro">${dinheiro(r.despesas)}</span></div><div class="leg">${ic('sai', 'neg')}por categoria</div></div>
-  </div>
+  </div>`}
   ${htmlAvisosInicio()}${htmlCompartilhadoInicio()}
   <div class="topo"><h2>Últimos lançamentos</h2><button type="button" class="lk" data-ir="movs">Ver extrato</button></div>
   <section class="folha">${recentesHtml}</section>

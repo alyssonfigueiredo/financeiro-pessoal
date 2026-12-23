@@ -122,7 +122,7 @@ Pronto: o app atualiza sozinho ao abrir, no máximo a cada 12 horas.
 
 ## Atualização
 
-Desde a v2.0.20 a atualização tem duas partes:
+Desde a v2.0.23 a atualização tem duas partes:
 
 - **A tela do app chega sozinha, sem token.** Ao abrir, a sua cópia mostra
   a tela da release oficial mais nova, lida direto deste repositório
@@ -153,7 +153,7 @@ elas abrirem, sem a pessoa tocar em nada. Uma release com erro chega a
 todos ao mesmo tempo. Se preferir decidir quando atualizar, trave a tela
 em Você, Atualização do app.
 
-**Quem instalou antes da v2.0.20** precisa de uma última publicação do
+**Quem instalou antes da v2.0.23** precisa de uma última publicação do
 servidor (instalador ou botão Atualizar agora). Depois dela, as mudanças
 só de tela chegam sozinhas.
 
@@ -411,10 +411,10 @@ Também nesta versão: erro de atualização e de pareamento diz o motivo e o
 que fazer, quem gera o código de pareamento vê a outra pessoa aparecer
 sozinha, e tocar duas vezes em Dividir não lança o gasto em dobro.
 
-### Acertos, grupos, parcelas e janelas (v2.0.20)
+### Acertos, grupos, parcelas e janelas (v2.0.23)
 
 - **Já paguei** avisa o app da outra pessoa e baixa a dívida dos dois lados
-  (os dois na v2.0.20; com app antigo do outro lado, vale só no seu até a
+  (os dois na v2.0.23; com app antigo do outro lado, vale só no seu até a
   pessoa tocar em Recebi). Pagamento acima do devido fica como crédito e
   abate o próximo gasto.
 - **Pix de valor diferente do saldo**: o app não baixa sozinho, pergunta em

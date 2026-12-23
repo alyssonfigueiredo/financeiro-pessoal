@@ -78,6 +78,23 @@ header.ola h1{font-size:20px;letter-spacing:-.02em}
 .av.p{width:38px;height:38px;font-size:13px}
 .av.m{width:56px;height:56px;font-size:19px}
 .av.g{width:104px;height:104px;font-size:36px;letter-spacing:-.02em}
+.av .foto{width:100%;height:100%;border-radius:50%;object-fit:cover}
+label.av{cursor:pointer}
+.projecao{margin-top:12px}
+.aviso-bloco{padding:12px 0;border-bottom:1px solid var(--line)}
+.aviso-bloco p{margin:4px 0 8px}
+.aviso-mov{width:100%;background:none;border:0;border-top:1px solid var(--line);color:inherit;font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.aviso-mov>span{min-width:0;overflow-wrap:anywhere}
+.aviso-bloco .chip{margin-top:8px}
+.proj-grupo{border-bottom:1px solid var(--line)}
+.proj-grupo>summary{list-style:none;cursor:pointer;border:0}
+.proj-grupo>summary::-webkit-details-marker{display:none}
+.proj-grupo .rot{display:inline-flex;align-items:center;gap:6px}
+.proj-grupo .rot svg{width:16px;height:16px}
+.proj-grupo[open] .rot svg{transform:rotate(180deg)}
+.proj-item{font-size:13px;color:var(--ink2);padding-left:12px;border:0}
+.proj-item>span:first-child{min-width:0;overflow-wrap:anywhere}
+.foto-acoes{display:flex;gap:18px}
 .av.eu{background:linear-gradient(135deg,var(--acc),var(--acc2));color:var(--acc-ink);cursor:pointer}
 .av.tracejado{background:none;border:1.5px dashed var(--line2);color:var(--ink2)}
 .ti{width:42px;height:42px;flex:none;border-radius:14px;display:inline-flex;align-items:center;justify-content:center;background:var(--s2);color:var(--ink2);
@@ -102,6 +119,7 @@ main{max-width:560px;margin:0 auto;padding:4px 16px 24px}
 .lk{min-height:44px;padding:0 2px;display:inline-flex;align-items:center;gap:6px;background:none;border:0;color:var(--acc-text);
   font-weight:600;font-size:14px;line-height:1.2;font-family:inherit;cursor:pointer;text-decoration:none;text-align:left}
 .lk.c{width:100%;justify-content:center}
+#avisos-todos{margin-top:4px}
 .secao-titulo{font-size:18px;font-weight:650;letter-spacing:-.02em;margin:18px 4px 10px;color:var(--ink)}
 .pos{color:var(--pos)} .neg{color:var(--neg)} .amb{color:var(--warn)}
 .small{font-size:13px;color:var(--ink2);line-height:1.5}
@@ -639,6 +657,7 @@ function normalizarImportado(json) {
       ...(json.planejamento ? { planejamento: json.planejamento } : {}),
       ...(json.automacoes ? { automacoes: json.automacoes } : {}),
       apagadas: json.apagadas || [],
+      ...(json.fotoPerfil ? { fotoPerfil: json.fotoPerfil } : {}),
       importadoEm: new Date().toISOString(),
       origem: json.origem?.artefato || 'backup do Financeiro Pessoal'
     };
@@ -669,6 +688,7 @@ async function importarArquivo(file) {
     if (novo.planejamento && !dados.planejamento) dados.planejamento = novo.planejamento;
     if (novo.automacoes && !dados.automacoes) dados.automacoes = novo.automacoes;
     if (Object.keys(novo.terceiros||{}).length) dados.terceiros = novo.terceiros;
+    if (novo.fotoPerfil && !dados.fotoPerfil) dados.fotoPerfil = novo.fotoPerfil;
     dados.importadoEm = novo.importadoEm;
     await salvar();
     return novas + ' movimentações novas acrescentadas, sem duplicar as que já estavam.';
@@ -683,7 +703,7 @@ function exportarBackup() {
     exportado_em: new Date().toISOString(),
     origem: { artefato: 'Financeiro Pessoal (PWA)' },
     config: dados.config, movimentacoes: dados.movimentacoes, terceiros: dados.terceiros,
-    planejamento: dados.planejamento, automacoes: dados.automacoes, apagadas: dados.apagadas
+    planejamento: dados.planejamento, automacoes: dados.automacoes, apagadas: dados.apagadas, fotoPerfil: dados.fotoPerfil
   }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -992,6 +1012,33 @@ function linhaMovRecente(m) {
 }
 let maisAberto = false;
 // Um aviso por vez, com o que fazer a respeito; o contador passa para o próximo.
+// Os avisos apontam o que vale conferir. Aqui aparecem todos, com os
+// lançamentos envolvidos para corrigir ou apagar, e Dispensar em cada um.
+const todosAvisos = () => [...detectarAvisos(), ...detectarForaPadrao()];
+function abrirAvisos() {
+  const avisos = todosAvisos();
+  if (!avisos.length) { fecharDlg(); return render(); }
+  const porId = new Map(movs().map(m => [String(m.id), m]));
+  const dlg = abrirDlg('<h3>Avisos (' + avisos.length + ')</h3>' +
+    '<p class="sub">Toque em um lançamento para corrigir ou apagar.</p>' +
+    avisos.map(a => '<div class="aviso-bloco"><strong>' + esc(a.titulo) + '</strong><p class="small">' + esc(a.detalhe) + '</p>' +
+      (a.movs || []).map(id => porId.get(String(id))).filter(Boolean).map(m =>
+        '<button type="button" class="linha aviso-mov" data-mov="' + esc(m.id) + '"><span>' +
+        esc(diaCurto(m.date) + ' · ' + (descBonita(m.desc) || '(sem descrição)')) + '</span><strong>' + fmt(+m.amount || 0) + '</strong></button>').join('') +
+      '<button type="button" class="chip" data-dispensar="' + esc(a.id) + '">Dispensar</button></div>').join('') +
+    '<button type="button" class="btn sec" id="avisos-limpar">Dispensar todos</button>');
+  const dispensar = async ids => {
+    const topo = dlg.scrollTop;
+    prefsAuto().avisosIgnorados.push(...ids);
+    await salvar(); render(); abrirAvisos();
+    $('#dlg').scrollTop = topo;
+  };
+  dlg.querySelectorAll('[data-mov]').forEach(b => b.onclick = () => editarMov(b.dataset.mov));
+  dlg.querySelectorAll('[data-dispensar]').forEach(b => b.onclick = () => dispensar([b.dataset.dispensar]));
+  $('#avisos-limpar', dlg).onclick = async () => {
+    if (await confirmar('Dispensar os ' + avisos.length + ' avisos?')) dispensar(avisos.map(a => a.id));
+  };
+}
 function htmlAvisosInicio() {
   if (!dados || !movs().length) return '';
   const avisos = [...detectarAvisos(), ...detectarForaPadrao()];
@@ -1001,14 +1048,13 @@ function htmlAvisosInicio() {
     : /^pagar-/.test(a.id) ? ['Ver contas', ' data-ir="planejar"']
     : /^fat-/.test(a.id) ? ['Ver cartões', ' data-ir="cartoes"']
     : ['Ver extrato', ' data-ir="movs"'];
-  return '<section class="card alerta" id="avisos-inicio" aria-label="Avisos">' + avisos.map((a, i) => {
-    const [rotulo, alvo] = acao(a);
-    return '<div class="alerta-item"' + (i ? ' hidden' : '') + '><div class="alerta-topo">' + ladrilho('alerta', '', 'amb') +
-      '<div class="item-meio"><strong>' + esc(a.titulo) + '</strong><span class="small">' + esc(a.detalhe) + '</span></div>' +
-      (avisos.length > 1 ? '<button type="button" class="pager" aria-label="Próximo aviso"><span>' + (i + 1) + ' de ' + avisos.length + '</span></button>' : '') +
-      '</div><div class="acoes2"><button type="button" class="btn aviso-ir"' + alvo + '>' + rotulo + '</button>' +
-      '<button type="button" class="btn sec auto-ignorar" data-aviso="' + esc(a.id) + '">Dispensar</button></div></div>';
-  }).join('') + '</section>';
+  const a = avisos[0], [rotulo, alvo] = acao(a);
+  return '<section class="card alerta" id="avisos-inicio" aria-label="Avisos"><div class="alerta-item"><div class="alerta-topo">' + ladrilho('alerta', '', 'amb') +
+    '<div class="item-meio"><strong>' + esc(a.titulo) + '</strong><span class="small">' + esc(a.detalhe) + '</span></div></div>' +
+    '<div class="acoes2"><button type="button" class="btn aviso-ir"' + alvo + '>' + rotulo + '</button>' +
+    '<button type="button" class="btn sec auto-ignorar" data-aviso="' + esc(a.id) + '">Dispensar</button></div>' +
+    (avisos.length > 1 ? '<button type="button" class="lk c" id="avisos-todos">Ver os ' + avisos.length + ' avisos</button>' : '') +
+    '</div></section>';
 }
 function gastosPorCategoria(doMes) {
   const porCat = {};
@@ -1035,6 +1081,87 @@ function htmlRosca(cats, total) {
     <div class="legenda">${partes.map(([cor, v, nome]) =>
       `<span><i class="dot" style="background:${esc(cor)}"></i><b>${esc(nome)}</b></span>`).join('')}</div></div>`;
 }
+// Projeção de um mês que ainda não chegou: o que já está lançado, parcelas,
+// contas a pagar, recorrentes e a média do restante dos últimos 3 meses.
+function projecaoMes(ym) {
+  const hojeYm = hojeISO().slice(0, 7);
+  const [a, n] = ym.split('-').map(Number), [ha, hn] = hojeYm.split('-').map(Number);
+  const distancia = (a - ha) * 12 + n - hn;
+  const soma = lista => lista.reduce((s, x) => s + x, 0);
+  const valorDe = m => Math.abs(+m.amount || 0);
+  const lancado = resumoMes(ym);
+  const itens = { lancado: [], parcelas: [], recorrentes: [], contas: [], variavel: [] };
+  for (const { m, n, total } of ultimasParcelas()) {
+    const mesMov = String(m.date).slice(0, 7);
+    const passo = (a - +mesMov.slice(0, 4)) * 12 + (+ym.slice(5) - +mesMov.slice(5));
+    if (passo > 0 && n + passo <= total)
+      itens.parcelas.push([(descBonita(semParcela(m.desc).trim()) || 'Compra') + ' (' + (n + passo) + ' de ' + total + ')', valorDe(m)]);
+  }
+  const parcelas = soma(itens.parcelas.map(x => x[1]));
+  const fixas = recorrentesFixas();
+  for (const [k, g] of fixas)
+    if (!lancado.doMes.some(m => m.kind === 'expense' && chaveRecorrente(m) === k))
+      itens.recorrentes.push([descBonita(g.desc), g.valor]);
+  const recorrentes = soma(itens.recorrentes.map(x => x[1]));
+  for (const c of prefsAuto().contasPagar)
+    if (!c.paga && String(c.vencimento).startsWith(ym)) itens.contas.push([c.descricao, Math.abs(+c.valor || 0)]);
+  const contasMes = soma(itens.contas.map(x => x[1]));
+  const bases = [1, 2, 3].map(i => resumoMes(somarMes(hojeYm, -i))).filter(r => r.qtd);
+  // Gasto variável típico (mediana) por categoria, para um gasto pontual não
+  // contar; o que já foi lançado no mês abate.
+  const ehVariavel = m => m.kind === 'expense' && !m.parc && !DE_TERCEIRO.includes(m.category) && !fixas.has(chaveRecorrente(m));
+  const porCat = lista => lista.filter(ehVariavel)
+    .reduce((o, m) => (o[m.category] = (o[m.category] || 0) - valorMes(m), o), {});
+  const meses = bases.map(r => porCat(r.doMes)), feitos = porCat(lancado.doMes);
+  for (const cat of new Set(meses.flatMap(Object.keys))) {
+    const v = meses.map(x => x[cat] || 0).sort((x, y) => x - y), n = v.length;
+    const falta = (v[(n - 1) >> 1] + v[n >> 1]) / 2 - (feitos[cat] || 0);
+    if (falta > 0.005) itens.variavel.push([nomeCat(cat), falta]);
+  }
+  const variavel = soma(itens.variavel.map(x => x[1]));
+  for (const m of lancado.doMes)
+    if (m.kind === 'expense') itens.lancado.push([descBonita(m.desc) || 'Gasto', -valorMes(m)]);
+  const jaLancado = Math.max(0, lancado.despesas);
+  const total = jaLancado + parcelas + contasMes + recorrentes + variavel;
+  const salario = salarioPrevisto();
+  const receitas = Math.max(lancado.receitas, salario ? salario.valor : 0);
+  return { distancia, jaLancado, parcelas, contas: contasMes, recorrentes, variavel, total,
+    receitas, sobra: receitas ? receitas - total : null, meses: bases.length, itens };
+}
+function htmlProjecao(ym) {
+  const p = projecaoMes(ym);
+  const orc = categorias().reduce((s, c) => s + (+c.budget || 0), 0);
+  const linha = (rotulo, v, itens) => v > 0.005
+    ? `<details class="proj-grupo"><summary class="linha"><span class="rot">${rotulo}${ic('seta-b')}</span><span class="dinheiro">${fmt(v)}</span></summary>${
+      itens.sort((x, y) => y[1] - x[1]).map(([nome, valor]) =>
+        `<div class="linha proj-item"><span>${esc(nome)}</span><span class="dinheiro">${fmt(valor)}</span></div>`).join('')}</details>` : '';
+  return `<div class="rotulo">Previsão de gastos em ${esc(MESES[+ym.slice(5) - 1])}</div>
+    <div class="saldo-grande"><span class="dinheiro">${dinheiro(p.total)}</span></div>
+    ${orc > 0 ? `<div class="hero-sub">${Math.round(p.total / orc * 100)}% do orçamento de ${fmt(orc)}</div>` : ''}
+    <div class="projecao">${linha('Já lançado', p.jaLancado, p.itens.lancado)}${linha('Parcelas', p.parcelas, p.itens.parcelas)}${linha('Recorrentes', p.recorrentes, p.itens.recorrentes)}${linha('Contas a pagar', p.contas, p.itens.contas)}${linha('Demais gastos (típico)', p.variavel, p.itens.variavel)}
+    ${p.sobra === null ? '' : `<div class="linha"><span class="rot">Deve sobrar</span><strong class="dinheiro ${p.sobra < 0 ? 'neg' : 'pos'}">${fmt(p.sobra)}</strong></div>`}</div>
+    <p class="small">Estimativa${p.meses ? ' com base nos últimos ' + (p.meses === 1 ? '1 mês' : p.meses + ' meses') : ''}. Toque em um valor para ver do que é feito.</p>`;
+}
+// Foto do perfil: recortada em quadrado e reduzida antes de guardar.
+const fotoPerfil = () => /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(dados?.fotoPerfil || '') ? dados.fotoPerfil : '';
+function miolPerfil(nome) {
+  return fotoPerfil() ? `<img class="foto" src="${fotoPerfil()}" alt="">` : nome ? esc(iniciais(nome)) : ic('pessoa');
+}
+async function escolherFoto(arquivo) {
+  const url = URL.createObjectURL(arquivo);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const lado = Math.min(img.naturalWidth, img.naturalHeight), tela = document.createElement('canvas');
+    tela.width = tela.height = 256;
+    tela.getContext('2d').drawImage(img, (img.naturalWidth - lado) / 2, (img.naturalHeight - lado) / 2, lado, lado, 0, 0, 256, 256);
+    dados.fotoPerfil = tela.toDataURL('image/jpeg', .82);
+    await salvar();
+    render();
+  } catch { avisar('Não consegui abrir essa imagem. Tente outra foto.'); }
+  finally { URL.revokeObjectURL(url); }
+}
 function telaInicio() {
   const r = resumoMes(mesAtual);
   const anterior = resumoMes(somarMes(mesAtual, -1));
@@ -1060,27 +1187,28 @@ function telaInicio() {
   const recentesHtml = recentes.length ? recentes.map(linhaMovRecente).join('')
     : '<p class="small">Nenhuma movimentação neste mês.</p>';
   const oculto = valoresOcultos();
+  const futuro = mesAtual > hojeISO().slice(0, 7);
 
   return `
   <section class="hero">
     <div class="hero-topo">${barraMes()}
       <button type="button" class="rb" id="olho" aria-pressed="${oculto}" aria-label="${oculto ? 'Mostrar valores' : 'Esconder valores'}">${ic(oculto ? 'olho-off' : 'olho')}</button></div>
-    <div class="rotulo">Sobrou em ${esc(MESES[+mesAtual.slice(5)-1])}</div>
+    ${futuro ? htmlProjecao(mesAtual) : `<div class="rotulo">Sobrou em ${esc(MESES[+mesAtual.slice(5)-1])}</div>
     <div class="saldo-grande ${r.saldo>=0?'':'neg'}"><span class="dinheiro">${dinheiro(r.saldo)}</span></div>
     ${deltaHtml}
-    ${graficoGastoMes(mesAtual)}
+    ${graficoGastoMes(mesAtual)}`}
   </section>
   <div class="atalhos">
     <button type="button" class="atalho p" id="atalho-lancar">${ic('mais')}Lançar</button>
     <button type="button" class="atalho ir-dividir">${ic('dividir')}Dividir</button>
     <button type="button" class="atalho" id="atalho-cupom">${ic('ler')}Ler cupom</button>
   </div>
-  <div class="hero-kpis">
+  ${futuro ? '' : `<div class="hero-kpis">
     <div class="kpi hero-kpi clicavel" data-kind="income" role="button" tabindex="0" aria-label="Ver receitas do mês"><div class="rot">Entrou</div>
       <div class="val"><span class="dinheiro">${dinheiro(r.receitas)}</span></div><div class="leg">${ic('entra', 'pos')}ver entradas</div></div>
     <div class="kpi hero-kpi clicavel" data-kind="expense" role="button" tabindex="0" aria-label="Ver gastos por categoria"><div class="rot">Saiu${ic('pizza')}</div>
       <div class="val"><span class="dinheiro">${dinheiro(r.despesas)}</span></div><div class="leg">${ic('sai', 'neg')}por categoria</div></div>
-  </div>
+  </div>`}
   ${htmlAvisosInicio()}${htmlCompartilhadoInicio()}
   <div class="topo"><h2>Últimos lançamentos</h2><button type="button" class="lk" data-ir="movs">Ver extrato</button></div>
   <section class="folha">${recentesHtml}</section>
@@ -1956,6 +2084,45 @@ function cupomParaEnvio(itens) {
    total), para reabrir e corrigir sem ler tudo de novo. Com nomeOutro, cada
    item é marcado como meu, da outra pessoa ou meio a meio; sem ele (grupo
    ou ninguém escolhido), o leitor só entrega o total e a descrição. */
+// Foto do cupom: o texto é reconhecido no próprio aparelho (Tesseract), a
+// imagem não sai dele. O leitor só é baixado no primeiro uso.
+const OCR_CDN = 'https://cdn.jsdelivr.net/npm/';
+function carregarOcr() {
+  if (window.Tesseract) return Promise.resolve();
+  return new Promise((ok, falha) => {
+    const s = document.createElement('script');
+    s.src = OCR_CDN + 'tesseract.js@6.0.1/dist/tesseract.min.js';
+    s.crossOrigin = 'anonymous';
+    s.onload = () => ok();
+    s.onerror = () => { s.remove(); falha(new Error('sem leitor')); };
+    document.head.appendChild(s);
+  });
+}
+async function textoDaFoto(arquivo, andamento) {
+  await carregarOcr();
+  const url = URL.createObjectURL(arquivo);
+  const tela = document.createElement('canvas');
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const escala = Math.min(1, 2200 / Math.max(img.naturalWidth, img.naturalHeight));
+    tela.width = Math.round(img.naturalWidth * escala);
+    tela.height = Math.round(img.naturalHeight * escala);
+    tela.getContext('2d').drawImage(img, 0, 0, tela.width, tela.height);
+  } finally { URL.revokeObjectURL(url); }
+  const leitor = await window.Tesseract.createWorker('por', 1, {
+    workerPath: OCR_CDN + 'tesseract.js@6.0.1/dist/worker.min.js',
+    corePath: OCR_CDN + 'tesseract.js-core@6.0.0',
+    langPath: OCR_CDN + '@tesseract.js-data/por@1.0.0/4.0.0_best_int',
+    logger: m => { if (m.status === 'recognizing text') andamento(Math.round(m.progress * 100)); }
+  });
+  try {
+    // Cupom é uma coluna só, com o preço na mesma linha do item.
+    await leitor.setParameters({ tessedit_pageseg_mode: '4', preserve_interword_spaces: '1' });
+    return (await leitor.recognize(tela)).data.text;
+  } finally { await leitor.terminate(); }
+}
 const cupomNovo = () => ({ texto: '', itens: [], total: 0, loja: '', semTotal: false, conferir: false });
 const cupomCampo = v => v > 0 ? (Math.round(v * 100) / 100).toFixed(2).replace('.', ',') : '';
 function abrirLeitorCupom(c, { nomeOutro, totalFixo }, aoUsar) {
@@ -1967,8 +2134,11 @@ function abrirLeitorCupom(c, { nomeOutro, totalFixo }, aoUsar) {
 
   const passoTexto = () => {
     const dlg = abrirDlg('<h3>Ler cupom</h3>' +
-      '<p class="sub">Toque na caixa e escolha Escanear Texto para apontar a câmera para o cupom. ' +
-      'Se a opção não aparecer, abra a foto do cupom, copie o texto e cole aqui.</p>' +
+      '<p class="sub">Tire uma foto do cupom inteiro, reto e com boa luz, ou cole o texto dele.</p>' +
+      '<label class="btn" for="cp-camera">Tirar foto</label>' +
+      '<input type="file" id="cp-camera" accept="image/*" capture="environment" hidden>' +
+      '<label class="btn sec" for="cp-galeria">Escolher foto</label>' +
+      '<input type="file" id="cp-galeria" accept="image/*" hidden>' +
       '<textarea id="cp-texto" rows="7" aria-label="Texto do cupom" placeholder="Texto do cupom">' + esc(c.texto) + '</textarea>' +
       '<div class="chips"><button type="button" class="chip" id="cp-colar">Colar</button>' +
       '<button type="button" class="chip" id="cp-limpar">Limpar</button></div>' +
@@ -1976,8 +2146,27 @@ function abrirLeitorCupom(c, { nomeOutro, totalFixo }, aoUsar) {
       '<button class="btn" id="cp-ler">Separar os itens</button>' +
       '<button class="btn sec" id="cp-manual">Digitar os itens</button>' +
       '<button class="btn sec" id="cp-fechar">Fechar</button>' +
-      '<p class="small">A leitura é feita neste aparelho, sem serviço de fora.</p>');
+      '<p class="small">A leitura é feita neste aparelho: a foto não é enviada. Na primeira vez, baixa o leitor (precisa de internet).</p>');
     const caixa = $('#cp-texto', dlg), msg = t => { aviso = t; $('#cp-msg', dlg).textContent = t; };
+    let lendo = false;
+    const lerFoto = async ev => {
+      const arquivo = ev.target.files[0];
+      ev.target.value = '';
+      if (!arquivo || lendo) return;
+      lendo = true;
+      msg('Preparando o leitor...');
+      try {
+        const texto = await textoDaFoto(arquivo, p => msg('Lendo a foto... ' + p + '%'));
+        if (!caixa.isConnected) return;
+        caixa.value = texto.trim();
+        msg('');
+        if (caixa.value) $('#cp-ler', dlg).click();
+        else msg('Não achei texto nessa foto. Tente outra, mais de perto.');
+      } catch { msg('Não consegui ler a foto. Confira a internet e tente de novo, ou cole o texto.'); }
+      finally { lendo = false; }
+    };
+    $('#cp-camera', dlg).onchange = lerFoto;
+    $('#cp-galeria', dlg).onchange = lerFoto;
     $('#cp-colar', dlg).onclick = async () => {
       try { caixa.value = await navigator.clipboard.readText(); msg(''); }
       catch { msg('Não consegui colar sozinho. Toque na caixa e escolha Colar.'); caixa.focus(); }
@@ -3236,7 +3425,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.20';
+const VERSAO_APP = '2.0.23';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
@@ -3356,7 +3545,10 @@ function telaAjustes() {
   const nome = dados?.compartilhadoNome || dados?.config?.meuNome || '';
   const tema = temaEscolhido();
   const opTema = (id, rotulo) => `<button type="button" data-tema-escolha="${id}" aria-pressed="${tema === id}">${rotulo}</button>`;
-  return `<div class="perfil-topo"><span class="av g eu">${nome ? esc(iniciais(nome)) : ic('pessoa')}</span>
+  return `<div class="perfil-topo">${dados ? `<label class="av g eu" for="foto-perfil" aria-label="Trocar a foto do perfil">${miolPerfil(nome)}</label>
+    <input type="file" id="foto-perfil" accept="image/*" hidden>
+    <div class="foto-acoes"><label class="lk" for="foto-perfil">${fotoPerfil() ? 'Trocar foto' : 'Adicionar foto'}</label>
+    ${fotoPerfil() ? '<button type="button" class="lk" id="foto-remover">Remover foto</button>' : ''}</div>` : `<span class="av g eu">${miolPerfil(nome)}</span>`}
     <h2>${esc(nome || 'Você')}</h2><span class="estado sem">${esc(location.host || '')}</span></div>
   <section class="card fixo"><h2>Aparência</h2>
     <div class="seg" role="group" aria-label="Aparência do app">${opTema('escuro', 'Escuro')}${opTema('claro', 'Claro')}${opTema('auto', 'Automático')}</div>
@@ -3505,7 +3697,7 @@ function detectarAvisos() {
   const avisos = [];
   const lista = [...movs()].sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const ignorados = new Set(prefsAuto().avisosIgnorados);
-  const add = (id, titulo, detalhe) => { if (!ignorados.has(id)) avisos.push({ id, titulo, detalhe }); };
+  const add = (id, titulo, detalhe, envolvidos) => { if (!ignorados.has(id)) avisos.push({ id, titulo, detalhe, movs: (envolvidos || []).map(m => m.id) }); };
   // Duplicata provável só com evidência forte. Pedágio, Pix, recarga e
   // compra repetida comum no mesmo dia, em horários diferentes, são rotina
   // e não avisam. Sem horário do banco, valor e data iguais também não
@@ -3524,7 +3716,7 @@ function detectarAvisos() {
       add('dup-padrao-' + padrao, 'Duplicata provável',
         (a.desc || '') + ' · ' + fmt(+a.amount || 0) + ' em ' + dataBR(a.date) +
         ' e ' + dataBR(b.date) + '. Parece a mesma cobrança importada duas vezes. ' +
-        'Se foi cobrança repetida de verdade, toque em Ignorar que não aviso de novo neste padrão.');
+        'Se foi cobrança repetida de verdade, toque em Dispensar que não aviso de novo neste padrão.', [a, b]);
     }
   }
   // Assinatura que aumentou: mesma descrição mensal, último valor maior.
@@ -3536,24 +3728,29 @@ function detectarAvisos() {
     (grupos[k] = grupos[k] || []).push(m);
   }
   for (const [k, g] of Object.entries(grupos)) {
+    // Só vale para o que é mensal de fato: uma cobrança por mês, com valor
+    // estável até então. Corrida, delivery e mercado variam por natureza.
     const meses = {};
-    for (const m of g) meses[String(m.date).slice(0, 7)] = Math.max(meses[String(m.date).slice(0, 7)] || 0, Math.abs(+m.amount || 0));
-    const chaves = Object.keys(meses).sort();
-    if (chaves.length >= 3) {
-      const ultimo = meses[chaves[chaves.length - 1]];
-      const anteriores = chaves.slice(0, -1).map(c => meses[c]);
+    for (const m of g) (meses[String(m.date).slice(0, 7)] = meses[String(m.date).slice(0, 7)] || []).push(m);
+    const chaves = Object.keys(meses).sort().slice(-4);
+    if (chaves.length >= 3 && chaves.every(c => meses[c].length === 1) && !ehRepeticaoComum(g[0])) {
+      const valores = chaves.map(c => Math.abs(+meses[c][0].amount || 0));
+      const ultimo = valores[valores.length - 1], anteriores = valores.slice(0, -1);
       const media = anteriores.reduce((s, v) => s + v, 0) / anteriores.length;
-      if (media > 0 && ultimo > media * 1.1 && ultimo - media >= 5) {
+      if (media > 0 && anteriores.every(v => Math.abs(v - media) <= media * 0.05) &&
+          ultimo > media * 1.1 && ultimo - media >= 5) {
         add('assin-' + k + '-' + chaves[chaves.length - 1], 'Cobrança recorrente aumentou',
-          g[g.length - 1].desc + ': de cerca de ' + fmt(media) + ' para ' + fmt(ultimo) + ' em ' + rotuloMes(chaves[chaves.length - 1]) + '.');
+          g[g.length - 1].desc + ': de cerca de ' + fmt(media) + ' para ' + fmt(ultimo) + ' em ' + rotuloMes(chaves[chaves.length - 1]) + '.',
+          chaves.map(c => meses[c][0]));
       }
     }
-    // Cobrança repetida: 3+ vezes em 7 dias, mesmo valor.
+    // Cobrança repetida: 3+ vezes no mesmo dia, mesmo valor. Em dias
+    // diferentes é compra nova.
     for (let i = 0; i + 2 < g.length; i++) {
-      if (!ehRepeticaoComum(g[i]) && diasEntre(g[i].date, g[i + 2].date) <= 7
+      if (!ehRepeticaoComum(g[i]) && g[i].date === g[i + 2].date
           && Math.abs((+g[i].amount || 0) - (+g[i + 2].amount || 0)) < 0.01) {
         add('rep-' + k + '-' + g[i].date, 'Cobrança repetida',
-          g[i].desc + ' cobrou ' + fmt(Math.abs(+g[i].amount || 0)) + ' três vezes entre ' + dataBR(g[i].date) + ' e ' + dataBR(g[i + 2].date) + '.');
+          g[i].desc + ' cobrou ' + fmt(Math.abs(+g[i].amount || 0)) + ' três vezes em ' + dataBR(g[i].date) + '.', g.slice(i, i + 3));
         break;
       }
     }
@@ -3588,7 +3785,7 @@ function detectarAvisos() {
       add('fat-vence-' + c.id + '-' + hojeISO().slice(0, 7), 'Fatura vencendo',
         c.name + ' vence dia ' + vence + '. Confira se já pagou.');
   }
-  return avisos.slice(0, 8);
+  return avisos;
 }
 
 function previsaoMes(ym) {
@@ -4272,6 +4469,54 @@ function salarioPrevisto() {
   }
   return null;
 }
+// Gasto de terceiro não entra na previsão.
+const DE_TERCEIRO = ['a-receber'];
+const chaveRecorrente = m => normDesc(m.desc).replace(/\d+/g, '').trim();
+const semParcela = s => String(s || '').replace(/(?:parc(?:ela)?\.?|presta[cç][aã]o)\s*\d{1,2}(?:\s*(?:\/|de)\s*\d{1,2})?|\b\d{1,2}\/\d{1,2}\b/gi, ' ');
+// Só a parcela mais recente de cada compra projeta as seguintes. Série que
+// parou de chegar (mais de um mês atrás do extrato) não é projetada.
+function ultimasParcelas() {
+  const porCompra = new Map();
+  for (const m of movs()) {
+    const p = String(m.parc || '').match(/^(\d+)\/(\d+)$/);
+    if (!p || (+m.amount || 0) >= 0 || DE_TERCEIRO.includes(m.category) ||
+        !(m.kind === 'expense' || (m.kind === 'neutral' && parcelaAntiga(m)))) continue;
+    const k = [m.account, raizDesc(semParcela(m.desc)), +p[2], Math.round(Math.abs(+m.amount || 0))].join('|');
+    const atual = porCompra.get(k);
+    if (!atual || +p[1] > atual.n) porCompra.set(k, { m, n: +p[1], total: +p[2] });
+  }
+  const hojeYm = hojeISO().slice(0, 7);
+  const meses = movs().map(m => String(m.date).slice(0, 7)).filter(x => x <= hojeYm).sort();
+  const corte = somarMes(meses[meses.length - 1] || hojeYm, -1);
+  return [...porCompra.values()].filter(x => String(x.m.date).slice(0, 7) >= corte);
+}
+// Recorrente de verdade: uma cobrança por mês nos 3 últimos meses fechados,
+// com valor e dia parecidos. Conta de casa e assinatura podem variar mais.
+function recorrentesFixas() {
+  const hojeYm = hojeISO().slice(0, 7), base = [1, 2, 3].map(i => somarMes(hojeYm, -i));
+  const grupos = {};
+  for (const m of movs()) {
+    if (m.kind !== 'expense' || m.parc || DE_TERCEIRO.includes(m.category) ||
+        /parc(?:ela)?\.?\s*\d|\b\d{1,2}\/\d{1,2}\b/i.test(m.desc || '')) continue;
+    const k = chaveRecorrente(m);
+    if (k.length < 4) continue;
+    (grupos[k] = grupos[k] || []).push(m);
+  }
+  const meio = lista => [...lista].sort((a, b) => a - b)[Math.floor(lista.length / 2)];
+  const fixas = new Map();
+  for (const [k, lista] of Object.entries(grupos)) {
+    const porMes = base.map(mes => lista.filter(m => String(m.date).startsWith(mes)));
+    if (porMes.some(x => x.length !== 1)) continue;
+    const tres = porMes.map(x => x[0]);
+    const valores = tres.map(m => Math.abs(+m.amount || 0)), dias = tres.map(m => +String(m.date).slice(8, 10));
+    const valor = meio(valores), dia = meio(dias);
+    const conta = ['moradia', 'assinaturas', 'seguros', 'educacao'].includes(tres[0].category);
+    if (valores.some(v => Math.abs(v - valor) > valor * (conta ? .5 : .1))) continue;
+    if (!conta && dias.some(d => Math.min(Math.abs(d - dia), 30 - Math.abs(d - dia)) > 6)) continue;
+    fixas.set(k, { desc: tres[0].desc, valor, dia });
+  }
+  return fixas;
+}
 function eventosCalendario(ym) {
   ym = ym || mesAtual || hojeISO().slice(0, 7);
   const [ano, mes] = ym.split('-').map(Number);
@@ -4288,34 +4533,17 @@ function eventosCalendario(ym) {
     if (c.fechamentoDia) add(+c.fechamentoDia, 'Fecha a fatura: ' + c.name, 0, 'cartao');
     if (c.vencimentoDia) add(+c.vencimentoDia, 'Vence a fatura: ' + c.name, 0, 'cartao');
   }
-  for (const m of movs()) {
-    if (!m.parc) continue;
-    const p = String(m.parc).match(/^(\d+)\/(\d+)$/);
-    if (!p) continue;
-    const restantes = +p[2] - +p[1];
+  for (const { m, n, total } of ultimasParcelas()) {
+    const restantes = total - n;
     const mesMov = String(m.date).slice(0, 7);
     for (let i = 1; i <= restantes; i++)
       if (somarMes(mesMov, i) === ym)
         add(Math.min(ultimoDia, +String(m.date).slice(8, 10) || 1),
-          'Parcela ' + (+p[1] + i) + '/' + p[2] + ': ' + (m.desc || ''), -Math.abs(+m.amount || 0), 'parcela');
+          'Parcela ' + (n + i) + '/' + total + ': ' + (m.desc || ''), -Math.abs(+m.amount || 0), 'parcela');
   }
-  const grupos = {};
-  for (const m of movs()) {
-    if (m.kind !== 'expense') continue;
-    const k = normDesc(m.desc).replace(/\d+/g, '').trim();
-    if (k.length < 4) continue;
-    grupos[k] = grupos[k] || { meses: new Set(), dias: [], valores: [], desc: m.desc };
-    grupos[k].meses.add(String(m.date).slice(0, 7));
-    grupos[k].dias.push(+String(m.date).slice(8, 10));
-    grupos[k].valores.push(Math.abs(+m.amount || 0));
-  }
-  for (const g of Object.values(grupos)) {
-    if (g.meses.size >= 3 && !g.meses.has(ym) && [...g.meses].some(x => x >= somarMes(ym, -2) && x < ym)) {
-      const dias = [...g.dias].sort((a, b) => a - b);
-      const valores = [...g.valores].sort((a, b) => a - b);
-      add(Math.min(ultimoDia, dias[Math.floor(dias.length / 2)]),
-        'Recorrente prevista: ' + g.desc, -valores[Math.floor(valores.length / 2)], 'recorrente');
-    }
+  if (ym >= hojeISO().slice(0, 7)) for (const [k, g] of recorrentesFixas()) {
+    if (movs().some(m => m.kind === 'expense' && String(m.date).startsWith(ym) && chaveRecorrente(m) === k)) continue;
+    add(Math.min(ultimoDia, g.dia), 'Recorrente prevista: ' + g.desc, -g.valor, 'recorrente');
   }
   const salario = salarioPrevisto();
   if (salario) add(Math.min(ultimoDia, salario.dia),
@@ -4390,10 +4618,10 @@ function detectarForaPadrao() {
         achados.push({ id, titulo: 'Gasto fora do padrão',
           detalhe: (m.desc || '') + ' · ' + fmt(valor) + ' em ' + dataBR(m.date) + ', em ' +
             nomeCat(categoria) + ', cuja mediana é ' + fmt(mediana) + '. Confira se está certo; toque na movimentação para corrigir.',
-          movId: m.id, valor, mediana });
+          movId: m.id, movs: [m.id], valor, mediana });
     }
   }
-  return achados.slice(0, 5);
+  return achados;
 }
 /* Previsão de fatura */
 function previsaoFatura(contaId) {
@@ -5355,7 +5583,7 @@ function marcaDe(texto) {
 const GRUPOS_NUVEM = {
   p: { campo: 'planejamento', chaves: ['metas', 'viagens', 'divisoes', 'fechamentos', 'salario', 'limiteFatura'] },
   a: { campo: 'automacoes', chaves: ['contasPagar', 'avisosIgnorados'] },
-  g: { campo: null, chaves: ['terceiros', 'compartilhadoNome'] }
+  g: { campo: null, chaves: ['terceiros', 'compartilhadoNome', 'fotoPerfil'] }
 };
 function itensLocais() {
   // Importada sem id ganha um id que sai igual em qualquer aparelho.
@@ -5740,12 +5968,7 @@ function render() {
     $('#olho')?.addEventListener('click', () => { alternarValores(); render(); });
     $('#atalho-lancar')?.addEventListener('click', () => novoLancamento());
     $('#atalho-cupom')?.addEventListener('click', () => abrirDividirNovo({ cupom: true }));
-    // Avisos: um por vez; o contador mostra o próximo sem redesenhar a tela.
-    const itens = [...document.querySelectorAll('#avisos-inicio .alerta-item')];
-    itens.forEach((item, i) => item.querySelector('.pager')?.addEventListener('click', () => {
-      item.hidden = true;
-      itens[(i + 1) % itens.length].hidden = false;
-    }));
+    $('#avisos-todos')?.addEventListener('click', abrirAvisos);
     document.querySelectorAll('.aviso-ir[data-mov]').forEach(b =>
       b.addEventListener('click', () => editarMov(b.dataset.mov)));
   }
@@ -5800,6 +6023,8 @@ function render() {
   }
   if (view === 'ajustes') {
     ligarImportacao();
+    $('#foto-perfil')?.addEventListener('change', ev => { const f = ev.target.files[0]; if (f) escolherFoto(f); });
+    $('#foto-remover')?.addEventListener('click', async () => { delete dados.fotoPerfil; await salvar(); render(); });
     $('#backup')?.addEventListener('click', exportarBackup);
     mostrarStatusSync();
     verificarAtualizacao();
@@ -5851,7 +6076,7 @@ function cabecalho(vazio) {
     const hoje = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Sao_Paulo' });
     const avisos = vazio ? 0 : detectarAvisos().length + detectarForaPadrao().length;
     cab.innerHTML = '<button type="button" class="av eu" id="ir-ajustes" aria-label="Você: perfil e ajustes">' +
-      (nome ? esc(iniciais(nome)) : ic('pessoa')) + '</button>' + texto(nome ? 'Olá, ' + nome : 'Olá', hoje) +
+      miolPerfil(nome) + '</button>' + texto(nome ? 'Olá, ' + nome : 'Olá', hoje) +
       '<div class="cab-acoes">' + rb('sino', 'sino', avisos ? avisos + (avisos === 1 ? ' aviso' : ' avisos') : 'Nenhum aviso', { conta: avisos || '' }) + '</div>';
   } else if (view === 'movs') {
     const n = vazio ? 0 : movsFiltradas().length;
