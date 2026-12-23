@@ -70,6 +70,8 @@ function parcelaAnterior(m, parc) {
   // mais, ou quando a pessoa corrigiu a anterior na mão.
   const nAnt = n - 1;
   if (nAnt >= 2 || ant._manual || ant._autoKind === false) return ant;
+  // Com a opção ligada, a parcela segue a categoria da anterior, como despesa.
+  if (parcelasNoMes() && ant.kind === 'expense') return ant;
   return null;
 }
 function ehContaCartao(m) {
@@ -77,6 +79,8 @@ function ehContaCartao(m) {
   return /cc|cartao/.test(m.account || '') || /cart/i.test(conta?.type || '') ||
     /cartao|gold|platinum|black|infinite/i.test(m.account_name || '');
 }
+// Opção em Você, Automações: cada parcela conta como despesa no mês da fatura em que aparece.
+const parcelasNoMes = () => Boolean(dados?.config?.parcelasNoMes);
 function parcelaAntiga(m) {
   const parc = extrairParcela(m);
   if (parc && !/^1\//.test(parc)) return true;
@@ -128,7 +132,8 @@ async function reclassificarAutomaticas() {
   if (mudaram) {
     dados.avisoReclassificacao = { qtd: mudaram, quando: new Date().toISOString() };
     await salvar();
-    mostrarToast(mudaram + ' movimentações foram reclassificadas: parcelas antigas ' +
+    mostrarToast(parcelasNoMes() ? mudaram + ' movimentações foram reclassificadas: cada parcela conta no mês da fatura.'
+      : mudaram + ' movimentações foram reclassificadas: parcelas antigas ' +
       'saíram das despesas e créditos em conta entraram como receita.');
     setTimeout(esconderToast, 9000);
   }
@@ -208,8 +213,9 @@ function htmlComposicaoMes() {
   if (c.faturaTransferSaidas > 0.005)
     detalhes += linha('Saídas neutras de fatura, transferência e aplicação',
       c.faturaTransferSaidas);
-  detalhes += '<p class="small">Parcela antiga não conta de novo: a compra já contou quando foi feita. ' +
-    'Compra parcelada nova conta uma vez, no mês da compra.' +
+  detalhes += '<p class="small">' + (parcelasNoMes() ? 'Cada parcela conta como despesa no mês da fatura em que aparece (opção ligada em Você, Automações e alertas).'
+    : 'Parcela antiga não conta de novo: a compra já contou quando foi feita. ' +
+    'Compra parcelada nova conta uma vez, no mês da compra.') +
     (aviso ? ' Na última correção automática, ' + aviso.qtd + ' movimentações foram ajustadas.' : '') +
     '</p>';
   if (c.neutros.length)
@@ -293,9 +299,11 @@ function classificarAuto(m) {
     // Parcela segue a classificação da parcela anterior da mesma compra.
     const parc = extrairParcela(m);
     const anterior = parc && !/^1\//.test(parc) ? parcelaAnterior(m, parc) : null;
-    if (anterior && anterior.category && anterior.kind) return { category: anterior.category, kind: anterior.kind };
+    const herda = anterior && anterior.category && anterior.kind &&
+      !(parcelasNoMes() && anterior.kind === 'neutral' && !anterior._manual && anterior._autoKind !== false);
+    if (herda) return { category: anterior.category, kind: anterior.kind };
   }
-  if (ehCartao && m.amount < 0 && parcelaAntiga(m)) {
+  if (ehCartao && m.amount < 0 && !parcelasNoMes() && parcelaAntiga(m)) {
     return { category: 'cartao', kind: 'neutral' };
   }
   let category = autocat(desc);

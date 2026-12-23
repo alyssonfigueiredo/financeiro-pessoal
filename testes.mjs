@@ -1395,6 +1395,16 @@ confere('parcela herda a classificação da parcela anterior da mesma compra',
   classificar({ id: 'p4', date: '2026-12-10', desc: 'LOJA PARCELADA 04/10', amount: -200, account: 'cartao_1' }).category === 'a-receber');
 confere('parcela 2 de compra automática segue neutra, sem herdar a despesa da 1',
   classificar({ id: 'q2', date: '2026-12-10', desc: 'OUTRA LOJA 02/05', amount: -90, account: 'cartao_1' }).kind === 'neutral');
+dados.config.parcelasNoMes = true;
+confere('opção ligada: parcela 2 em diante conta como despesa no mês, com a categoria da anterior',
+  classificar({ id: 'q2', date: '2026-12-10', desc: 'OUTRA LOJA 02/05', amount: -90, account: 'cartao_1' }).kind === 'expense' &&
+  classificar({ id: 'q2', date: '2026-12-10', desc: 'OUTRA LOJA 02/05', amount: -90, account: 'cartao_1' }).category === 'compras' &&
+  classificar({ desc: 'LOJA Z', amount: -100, account: 'c6cc_1234', parc: '3/10' }).kind === 'expense');
+confere('opção ligada: o que foi corrigido na mão continua valendo para as parcelas seguintes',
+  classificar({ id: 'p4', date: '2026-12-10', desc: 'LOJA PARCELADA 04/10', amount: -200, account: 'cartao_1' }).category === 'a-receber');
+confere('opção ligada: pagamento de fatura continua neutro',
+  classificar({ desc: 'PGTO FAT CARTAO', amount: -3000, account: 'c6' }).kind === 'neutral');
+dados.config.parcelasNoMes = false;
 confere('parcela de outra compra ou outro cartão não herda',
   classificar({ id: 'x4', date: '2026-12-10', desc: 'LOJA PARCELADA 04/10', amount: -200, account: 'cartao_2' }).category === 'cartao' &&
   classificar({ id: 'y4', date: '2026-12-10', desc: 'MERCADO TAL 04/10', amount: -200, account: 'cartao_1' }).category === 'cartao');

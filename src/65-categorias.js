@@ -119,6 +119,9 @@ function htmlAutomacoesAjustes() {
         (p.telaAnterior || p.versaoAnterior ? ' Versão anterior registrada: ' + esc(p.telaAnterior || p.versaoAnterior) + '.' : '') + '</p>' +
         (p.telaAnterior || p.versaoAnterior ? '<button class="btn sec" id="voltar-versao">Voltar para a versão ' + esc(p.telaAnterior || p.versaoAnterior) + '</button>' : '')
       : '<p class="small">Nesta cópia, a atualização do app é publicada pelo seu Muse; os avisos, a previsão e o backup abaixo funcionam aqui.</p>') +
+    '<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="parcelas-no-mes" style="width:auto" ' +
+    (dados?.config?.parcelasNoMes ? 'checked' : '') + '> Contar cada parcela do cartão no mês da fatura</label>' +
+    '<p class="small">Desligado, só a primeira parcela de uma compra entra nas despesas. Ligue se o seu banco manda cada parcela na fatura do mês com o valor da parcela: aí toda parcela conta como despesa do mês em que aparece. O que você corrigiu na mão não muda.</p>' +
     (p.ultimaAplicacao
       ? '<button class="btn sec" id="desfazer-retroativo">Desfazer última correção em massa (' +
         p.ultimaAplicacao.antes.length + ' movimentações)</button>' : '') +
@@ -316,6 +319,10 @@ function ligarAutomacoes() {
       prefsAuto().avisosIgnorados.push(b.dataset.aviso);
       await salvar(); render();
     }));
+  $('#parcelas-no-mes')?.addEventListener('change', async ev => {
+    dados.config.parcelasNoMes = ev.currentTarget.checked;
+    await salvar(); await reclassificarAutomaticas(); render();
+  });
   const caixa = $('#auto-atualizacao');
   if (caixa) caixa.addEventListener('change', async () => {
     prefsAuto().atualizacaoAutomatica = caixa.checked;

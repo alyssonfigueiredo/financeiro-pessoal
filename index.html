@@ -2609,6 +2609,8 @@ function parcelaAnterior(m, parc) {
   // mais, ou quando a pessoa corrigiu a anterior na mão.
   const nAnt = n - 1;
   if (nAnt >= 2 || ant._manual || ant._autoKind === false) return ant;
+  // Com a opção ligada, a parcela segue a categoria da anterior, como despesa.
+  if (parcelasNoMes() && ant.kind === 'expense') return ant;
   return null;
 }
 function ehContaCartao(m) {
@@ -2616,6 +2618,8 @@ function ehContaCartao(m) {
   return /cc|cartao/.test(m.account || '') || /cart/i.test(conta?.type || '') ||
     /cartao|gold|platinum|black|infinite/i.test(m.account_name || '');
 }
+// Opção em Você, Automações: cada parcela conta como despesa no mês da fatura em que aparece.
+const parcelasNoMes = () => Boolean(dados?.config?.parcelasNoMes);
 function parcelaAntiga(m) {
   const parc = extrairParcela(m);
   if (parc && !/^1\//.test(parc)) return true;
@@ -2667,7 +2671,8 @@ async function reclassificarAutomaticas() {
   if (mudaram) {
     dados.avisoReclassificacao = { qtd: mudaram, quando: new Date().toISOString() };
     await salvar();
-    mostrarToast(mudaram + ' movimentações foram reclassificadas: parcelas antigas ' +
+    mostrarToast(parcelasNoMes() ? mudaram + ' movimentações foram reclassificadas: cada parcela conta no mês da fatura.'
+      : mudaram + ' movimentações foram reclassificadas: parcelas antigas ' +
       'saíram das despesas e créditos em conta entraram como receita.');
     setTimeout(esconderToast, 9000);
   }
@@ -2747,8 +2752,9 @@ function htmlComposicaoMes() {
   if (c.faturaTransferSaidas > 0.005)
     detalhes += linha('Saídas neutras de fatura, transferência e aplicação',
       c.faturaTransferSaidas);
-  detalhes += '<p class="small">Parcela antiga não conta de novo: a compra já contou quando foi feita. ' +
-    'Compra parcelada nova conta uma vez, no mês da compra.' +
+  detalhes += '<p class="small">' + (parcelasNoMes() ? 'Cada parcela conta como despesa no mês da fatura em que aparece (opção ligada em Você, Automações e alertas).'
+    : 'Parcela antiga não conta de novo: a compra já contou quando foi feita. ' +
+    'Compra parcelada nova conta uma vez, no mês da compra.') +
     (aviso ? ' Na última correção automática, ' + aviso.qtd + ' movimentações foram ajustadas.' : '') +
     '</p>';
   if (c.neutros.length)
@@ -2832,9 +2838,11 @@ function classificarAuto(m) {
     // Parcela segue a classificação da parcela anterior da mesma compra.
     const parc = extrairParcela(m);
     const anterior = parc && !/^1\//.test(parc) ? parcelaAnterior(m, parc) : null;
-    if (anterior && anterior.category && anterior.kind) return { category: anterior.category, kind: anterior.kind };
+    const herda = anterior && anterior.category && anterior.kind &&
+      !(parcelasNoMes() && anterior.kind === 'neutral' && !anterior._manual && anterior._autoKind !== false);
+    if (herda) return { category: anterior.category, kind: anterior.kind };
   }
-  if (ehCartao && m.amount < 0 && parcelaAntiga(m)) {
+  if (ehCartao && m.amount < 0 && !parcelasNoMes() && parcelaAntiga(m)) {
     return { category: 'cartao', kind: 'neutral' };
   }
   let category = autocat(desc);
@@ -3738,6 +3746,9 @@ function htmlAutomacoesAjustes() {
         (p.telaAnterior || p.versaoAnterior ? ' Versão anterior registrada: ' + esc(p.telaAnterior || p.versaoAnterior) + '.' : '') + '</p>' +
         (p.telaAnterior || p.versaoAnterior ? '<button class="btn sec" id="voltar-versao">Voltar para a versão ' + esc(p.telaAnterior || p.versaoAnterior) + '</button>' : '')
       : '<p class="small">Nesta cópia, a atualização do app é publicada pelo seu Muse; os avisos, a previsão e o backup abaixo funcionam aqui.</p>') +
+    '<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="parcelas-no-mes" style="width:auto" ' +
+    (dados?.config?.parcelasNoMes ? 'checked' : '') + '> Contar cada parcela do cartão no mês da fatura</label>' +
+    '<p class="small">Desligado, só a primeira parcela de uma compra entra nas despesas. Ligue se o seu banco manda cada parcela na fatura do mês com o valor da parcela: aí toda parcela conta como despesa do mês em que aparece. O que você corrigiu na mão não muda.</p>' +
     (p.ultimaAplicacao
       ? '<button class="btn sec" id="desfazer-retroativo">Desfazer última correção em massa (' +
         p.ultimaAplicacao.antes.length + ' movimentações)</button>' : '') +
@@ -3935,6 +3946,10 @@ function ligarAutomacoes() {
       prefsAuto().avisosIgnorados.push(b.dataset.aviso);
       await salvar(); render();
     }));
+  $('#parcelas-no-mes')?.addEventListener('change', async ev => {
+    dados.config.parcelasNoMes = ev.currentTarget.checked;
+    await salvar(); await reclassificarAutomaticas(); render();
+  });
   const caixa = $('#auto-atualizacao');
   if (caixa) caixa.addEventListener('change', async () => {
     prefsAuto().atualizacaoAutomatica = caixa.checked;
