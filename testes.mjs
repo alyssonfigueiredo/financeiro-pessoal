@@ -1409,5 +1409,7 @@ confere('token válido do dono entra',
   await pedirAuto({ 'cf-access-jwt-assertion': await token(valido) }) === 200);
 confere('depois disso, cabeçalho forjado não entra mais', await pedirAuto(donoSemToken) === 403);
 
+confere('sem lookbehind no código da tela (Safari antigo não abre o app inteiro)', !/\(\?<[=!]/.test(script));
+
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);

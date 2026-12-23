@@ -244,6 +244,8 @@ label:has(>input[type=checkbox]){display:flex;align-items:center;gap:10px;min-he
 #backups-lista{margin-top:10px}
 textarea{font-family:inherit;line-height:1.45}
 textarea[readonly]{font-size:13px;color:var(--muted)}
+/* Texto pequeno de aviso: a cor do aviso perdia para o cinza de .small, declarado depois. */
+.small.pos{color:var(--teal)} .small.neg{color:var(--red)} .small.amb{color:var(--amber)}
 </style>
 </head>
 <body>
@@ -905,6 +907,8 @@ function abrirDlg(html) {
   const dlg = $('#dlg');
   dlg.innerHTML = html;
   if (!dlg.open) dlg.showModal();
+  // O navegador guarda a rolagem da janela anterior; conteúdo novo começa do topo.
+  dlg.scrollTop = 0;
   return dlg;
 }
 function fecharDlg() { $('#dlg').close(); }
@@ -1510,7 +1514,8 @@ let sincronizando = false;
 function mostrarToast(texto) {
   const t = $('#toast');
   if (!t) return;
-  t.innerHTML = '<span class="girando"></span>' + esc(texto);
+  // O ícone girando é só para o que ainda está em andamento; aviso de pronto vai sem ele.
+  t.innerHTML = (/^(Aguarde|Atualizando)/.test(texto) ? '<span class="girando"></span>' : '') + esc(texto);
   t.classList.add('on');
 }
 function esconderToast() { $('#toast')?.classList.remove('on'); }
@@ -3354,7 +3359,8 @@ async function ligarCompartilhado() {
   };
   const avisarPareamento = (texto) => {
     msg(texto);
-    const primeira = String(texto).split(/(?<=[.!?:])\s/)[0].replace(/:$/, '.');
+    // Primeira frase. Sem lookbehind: Safari anterior ao 16.4 não abre o app se houver um no código.
+    const primeira = (String(texto).match(/^[\s\S]*?[.!?:](?=\s)/) || [String(texto)])[0].replace(/:$/, '.');
     mostrarToast(primeira.length > 90 ? primeira.slice(0, 87).replace(/\s+\S*$/, '') + '...' : primeira);
     setTimeout(esconderToast, 9000);
   };

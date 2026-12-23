@@ -456,7 +456,8 @@ let sincronizando = false;
 function mostrarToast(texto) {
   const t = $('#toast');
   if (!t) return;
-  t.innerHTML = '<span class="girando"></span>' + esc(texto);
+  // O ícone girando é só para o que ainda está em andamento; aviso de pronto vai sem ele.
+  t.innerHTML = (/^(Aguarde|Atualizando)/.test(texto) ? '<span class="girando"></span>' : '') + esc(texto);
   t.classList.add('on');
 }
 function esconderToast() { $('#toast')?.classList.remove('on'); }

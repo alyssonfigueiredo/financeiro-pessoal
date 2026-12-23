@@ -159,7 +159,8 @@ async function ligarCompartilhado() {
   };
   const avisarPareamento = (texto) => {
     msg(texto);
-    const primeira = String(texto).split(/(?<=[.!?:])\s/)[0].replace(/:$/, '.');
+    // Primeira frase. Sem lookbehind: Safari anterior ao 16.4 não abre o app se houver um no código.
+    const primeira = (String(texto).match(/^[\s\S]*?[.!?:](?=\s)/) || [String(texto)])[0].replace(/:$/, '.');
     mostrarToast(primeira.length > 90 ? primeira.slice(0, 87).replace(/\s+\S*$/, '') + '...' : primeira);
     setTimeout(esconderToast, 9000);
   };

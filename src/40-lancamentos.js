@@ -3,6 +3,8 @@ function abrirDlg(html) {
   const dlg = $('#dlg');
   dlg.innerHTML = html;
   if (!dlg.open) dlg.showModal();
+  // O navegador guarda a rolagem da janela anterior; conteúdo novo começa do topo.
+  dlg.scrollTop = 0;
   return dlg;
 }
 function fecharDlg() { $('#dlg').close(); }
