@@ -224,7 +224,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.19' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.20' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -876,9 +876,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.19 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.19'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.19'"));
+confere('versão 2.0.20 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.20'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.20'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
@@ -1734,6 +1734,110 @@ confere('sem nada em aberto o topo diz que está tudo acertado e a lista explica
 confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a pessoa a uma aba que não existe mais',
   passosDoTour.every(p => !/\b(em|nos|Em|Nos) Ajustes\b/.test(p.texto)) && !html.includes('Dá para desfazer nos Ajustes') &&
   !html.includes('Começar abre os Ajustes') && !/Nas outras abas, o mesmo botão/.test(html));
+// Tela direto da release: chega sem token, cai na instalada quando precisa.
+{
+  const fetchAntes = globalThis.fetch;
+  const cfg = {};
+  const dbTela = { prepare(sql) { return { args: [], bind(...a) { this.args = a; return this; },
+    async run() {
+      if (sql.includes('INSERT OR REPLACE INTO config_tela')) cfg.fixar = this.args[0];
+      if (sql.includes('DELETE FROM config_tela')) delete cfg.fixar;
+      return { meta: { changes: 1 } };
+    },
+    async first() { return sql.includes('config_tela') && cfg.fixar ? { valor: cfg.fixar } : null; },
+    async all() { return { results: [] }; } }; } };
+  const envTela = { DB: dbTela, EMAIL_PERMITIDO: 'dono@exemplo.com',
+    ASSETS: { fetch: async () => new Response("<script>const VERSAO_APP = '2.0.20';</script>",
+      { headers: { 'x-origem': 'instalada' } }) } };
+  let oficial = { versao: '2.0.21', tag: 'v2.0.21', servidor_minimo: '2.0.20' };
+  let githubFora = false, indexErrado = false;
+  globalThis.fetch = async (u) => {
+    u = String(u);
+    if (githubFora) throw new Error('sem rede');
+    if (u.endsWith('/main/versao.json')) return new Response(JSON.stringify(oficial));
+    const m = u.match(/\/(v[\d.]+)\/index\.html$/);
+    if (m) return new Response("<script>const VERSAO_APP = '" +
+      (indexErrado ? '9.9.9' : m[1].slice(1)) + "';</script>");
+    if (/\/v[\d.]+\/(sw\.js|manifest\.webmanifest|icons\/)/.test(u)) return new Response('arquivo');
+    return new Response('nao achei', { status: 404 });
+  };
+  const dono = { 'cf-access-authenticated-user-email': 'dono@exemplo.com' };
+  const reconferir = async () => (await worker.fetch(req('/api/atualizacao?forcar=1', { headers: dono }), envTela)).json();
+  const abrirTela = (c = '/') => worker.fetch(req(c), envTela);
+
+  let info = await reconferir();
+  let r = await abrirTela();
+  confere('tela nova chega da release, sem token',
+    r.headers.get('X-Financeiro-Tela') === 'v2.0.21' && (await r.text()).includes("'2.0.21'"));
+  confere('tela da release mantém os cabeçalhos de segurança',
+    r.headers.get('X-Frame-Options') === 'DENY' && r.headers.get('X-Content-Type-Options') === 'nosniff');
+  confere('versão só de tela não pede publicação', info.precisaServidor === false && info.temNova === false);
+  r = await abrirTela('/sw.js');
+  confere('sw.js também vem da release, sem cache longo',
+    r.headers.get('X-Financeiro-Tela') === 'v2.0.21' && r.headers.get('Cache-Control') === 'no-cache');
+  r = await abrirTela('/outro.txt');
+  confere('arquivo fora da lista vem da cópia instalada', r.headers.get('x-origem') === 'instalada');
+
+  oficial = { versao: '2.0.22', tag: 'v2.0.22', servidor_minimo: '2.0.22' };
+  info = await reconferir();
+  r = await abrirTela();
+  confere('versão que mexe no servidor: tela instalada e pede publicação',
+    r.headers.get('x-origem') === 'instalada' && info.precisaServidor === true && info.temNova === true);
+
+  oficial = { versao: '2.0.21', tag: 'v2.0.21', servidor_minimo: '2.0.20' };
+  await reconferir();
+  indexErrado = true;
+  r = await abrirTela();
+  confere('index.html que não confere com a tag não é servido', r.headers.get('x-origem') === 'instalada');
+  indexErrado = false;
+
+  r = await worker.fetch(req('/api/tela/fixar', { method: 'POST', headers: dono,
+    body: JSON.stringify({ versao: '2.0.20' }) }), envTela);
+  confere('dono trava a tela numa versão', (await r.json()).fixada === 'v2.0.20');
+  r = await abrirTela();
+  confere('tela travada vence a mais nova', r.headers.get('X-Financeiro-Tela') === 'v2.0.20');
+  r = await worker.fetch(req('/api/tela/fixar', { method: 'POST', body: JSON.stringify({ versao: '2.0.1' }) }), envTela);
+  confere('travar a tela sem Access recebe 403', r.status === 403);
+  r = await worker.fetch(req('/api/tela/fixar', { method: 'POST', headers: dono,
+    body: JSON.stringify({ versao: '../evil' }) }), envTela);
+  confere('travar recusa versão inválida', r.status === 502 && cfg.fixar === 'v2.0.20');
+  r = await worker.fetch(req('/api/tela/fixar', { method: 'POST', headers: dono, body: JSON.stringify({}) }), envTela);
+  confere('soltar a trava volta a seguir a mais nova',
+    (await r.json()).fixada === null && (await abrirTela()).headers.get('X-Financeiro-Tela') === 'v2.0.21');
+
+  githubFora = true;
+  await reconferir().catch(() => null);
+  r = await abrirTela();
+  confere('GitHub fora: abre a tela instalada', r.headers.get('x-origem') === 'instalada');
+  r = await worker.fetch(req('/api/muse/resumo'), envTela);
+  confere('rotas da API seguem no servidor instalado', r.status === 401);
+  globalThis.fetch = fetchAntes;
+}
+
+// Trava contra release que mexe no servidor sem subir servidor_minimo: o
+// servidor desta versão tem que ser igual ao da tag do servidor mínimo.
+{
+  const v = JSON.parse(fs.readFileSync('./versao.json', 'utf8'));
+  const minimo = String(v.servidor_minimo || v.versao);
+  confere('versao.json tem servidor_minimo válido e não maior que a versão',
+    /^\d+\.\d+\.\d+$/.test(minimo) && compVersao(minimo, v.versao) <= 0);
+  if (minimo !== v.versao) {
+    let antigo = null;
+    try { antigo = execFileSync('git', ['show', 'v' + minimo + ':_worker.js'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch {}
+    const tirarVersao = t => t.replace(/const VERSAO_ATUAL = '[^']*';/, '');
+    if (antigo === null) {
+      console.log('AVISO sem a tag v' + minimo + ' no git: não deu para conferir o servidor_minimo');
+    } else {
+      confere('servidor igual ao da v' + minimo + ' (senão, suba servidor_minimo para ' + v.versao + ')',
+        tirarVersao(antigo) === tirarVersao(fs.readFileSync('./_worker.js', 'utf8')));
+    }
+  }
+  function compVersao(a, b) {
+    const pa = a.split('.').map(Number), pb = b.split('.').map(Number);
+    for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] - pb[i];
+    return 0;
+  }
+}
 
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);

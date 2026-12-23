@@ -114,10 +114,10 @@ function htmlAutomacoesAjustes() {
   return htmlCategoriasAjustes() + '<div class="card"><h2>Automações</h2>' +
     (typeof verificarAtualizacao === 'function'
       ? '<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="auto-atualizacao" style="width:auto" ' +
-        (p.atualizacaoAutomatica ? 'checked' : '') + '> Atualizar o app sozinho ao abrir, quando houver versão nova</label>' +
-        '<p class="small">Ligado por padrão: ao abrir, se houver versão nova e o token estiver ativado, o app atualiza sozinho em segundo plano e avisa. Desligue aqui se preferir atualizar só pelo botão. Se uma atualização falhar, ele espera um dia antes de tentar de novo.' +
-        (p.versaoAnterior ? ' Versão anterior registrada: ' + esc(p.versaoAnterior) + '.' : '') + '</p>' +
-        (p.versaoAnterior ? '<button class="btn sec" id="voltar-versao">Voltar para a versão ' + esc(p.versaoAnterior) + '</button>' : '')
+        (p.atualizacaoAutomatica ? 'checked' : '') + '> Publicar sozinho o servidor novo ao abrir, quando uma versão pedir</label>' +
+        '<p class="small">A tela já chega sozinha, sem token. Isto vale só para versões que mexem no servidor: ligado por padrão, com o token ativado o app publica em segundo plano e avisa. Se falhar, ele espera um dia antes de tentar de novo.' +
+        (p.telaAnterior || p.versaoAnterior ? ' Versão anterior registrada: ' + esc(p.telaAnterior || p.versaoAnterior) + '.' : '') + '</p>' +
+        (p.telaAnterior || p.versaoAnterior ? '<button class="btn sec" id="voltar-versao">Voltar para a versão ' + esc(p.telaAnterior || p.versaoAnterior) + '</button>' : '')
       : '<p class="small">Nesta cópia, a atualização do app é publicada pelo seu Muse; os avisos, a previsão e o backup abaixo funcionam aqui.</p>') +
     (p.ultimaAplicacao
       ? '<button class="btn sec" id="desfazer-retroativo">Desfazer última correção em massa (' +
@@ -326,10 +326,18 @@ function ligarAutomacoes() {
   });
   $('#voltar-versao')?.addEventListener('click', async (ev) => {
     const botao = ev.currentTarget;
-    const versao = prefsAuto().versaoAnterior;
+    const tela = prefsAuto().telaAnterior;
+    const versao = tela || prefsAuto().versaoAnterior;
     if (!versao || !confirm('Voltar para a versão ' + versao + '? Dados e conexões ficam.')) return;
     botao.disabled = true; botao.textContent = 'Aguarde, voltando...';
     try {
+      if (tela) {
+        // Só a tela mudou: volta travando a tela anterior, sem token.
+        await travarTela(tela);
+        prefsAuto().telaAnterior = null; await salvar();
+        alert('A tela volta para a versão ' + tela + ' e fica travada nela. Feche e reabra o app. Para seguir a mais nova de novo, use Você, Atualização do app.');
+        return;
+      }
       const r = await apiSync('/api/voltar', { method: 'POST', body: JSON.stringify({ versao }), prazo: 180000 });
       prefsAuto().atualizacaoAutomatica = false; prefsAuto().versaoAnterior = null;
       await salvar();
@@ -407,10 +415,23 @@ function ligarAutomacoes() {
 
 async function atualizacaoAutomaticaAoAbrir() {
   if (typeof verificarAtualizacao !== 'function' || !dados || !navigator.onLine) return;
+  // A tela chega sozinha da versão oficial: avisa uma vez quando ela mudou.
+  const vista = prefsAuto().telaVista;
+  if (vista !== VERSAO_APP) {
+    if (vista && compararVersoesApp(VERSAO_APP, vista) > 0) {
+      prefsAuto().telaAnterior = vista;
+      mostrarToast('App atualizado para a versão ' + VERSAO_APP +
+        '. Dá para voltar à ' + vista + ' nas Automações.');
+      setTimeout(esconderToast, 9000);
+    }
+    prefsAuto().telaVista = VERSAO_APP;
+    await salvar();
+  }
   if (!prefsAuto().atualizacaoAutomatica) return;
   try {
     const r = await apiSync('/api/atualizacao');
-    if (!r.temNova || !r.configurado) return;
+    // Só publica quando a versão nova mexe no servidor.
+    if (!(r.precisaServidor ?? r.temNova) || !r.configurado) return;
     const ultimaTentativa = prefsAuto().tentativaAtualizacaoEm
       ? new Date(prefsAuto().tentativaAtualizacaoEm).getTime() : 0;
     if (prefsAuto().tentativaAtualizacao === r.versaoDisponivel
