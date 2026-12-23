@@ -95,7 +95,7 @@ function detectarAvisos() {
   const avisos = [];
   const lista = [...movs()].sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const ignorados = new Set(prefsAuto().avisosIgnorados);
-  const add = (id, titulo, detalhe) => { if (!ignorados.has(id)) avisos.push({ id, titulo, detalhe }); };
+  const add = (id, titulo, detalhe, envolvidos) => { if (!ignorados.has(id)) avisos.push({ id, titulo, detalhe, movs: (envolvidos || []).map(m => m.id) }); };
   // Duplicata provável só com evidência forte. Pedágio, Pix, recarga e
   // compra repetida comum no mesmo dia, em horários diferentes, são rotina
   // e não avisam. Sem horário do banco, valor e data iguais também não
@@ -114,7 +114,7 @@ function detectarAvisos() {
       add('dup-padrao-' + padrao, 'Duplicata provável',
         (a.desc || '') + ' · ' + fmt(+a.amount || 0) + ' em ' + dataBR(a.date) +
         ' e ' + dataBR(b.date) + '. Parece a mesma cobrança importada duas vezes. ' +
-        'Se foi cobrança repetida de verdade, toque em Ignorar que não aviso de novo neste padrão.');
+        'Se foi cobrança repetida de verdade, toque em Dispensar que não aviso de novo neste padrão.', [a, b]);
     }
   }
   // Assinatura que aumentou: mesma descrição mensal, último valor maior.
@@ -126,24 +126,29 @@ function detectarAvisos() {
     (grupos[k] = grupos[k] || []).push(m);
   }
   for (const [k, g] of Object.entries(grupos)) {
+    // Só vale para o que é mensal de fato: uma cobrança por mês, com valor
+    // estável até então. Corrida, delivery e mercado variam por natureza.
     const meses = {};
-    for (const m of g) meses[String(m.date).slice(0, 7)] = Math.max(meses[String(m.date).slice(0, 7)] || 0, Math.abs(+m.amount || 0));
-    const chaves = Object.keys(meses).sort();
-    if (chaves.length >= 3) {
-      const ultimo = meses[chaves[chaves.length - 1]];
-      const anteriores = chaves.slice(0, -1).map(c => meses[c]);
+    for (const m of g) (meses[String(m.date).slice(0, 7)] = meses[String(m.date).slice(0, 7)] || []).push(m);
+    const chaves = Object.keys(meses).sort().slice(-4);
+    if (chaves.length >= 3 && chaves.every(c => meses[c].length === 1) && !ehRepeticaoComum(g[0])) {
+      const valores = chaves.map(c => Math.abs(+meses[c][0].amount || 0));
+      const ultimo = valores[valores.length - 1], anteriores = valores.slice(0, -1);
       const media = anteriores.reduce((s, v) => s + v, 0) / anteriores.length;
-      if (media > 0 && ultimo > media * 1.1 && ultimo - media >= 5) {
+      if (media > 0 && anteriores.every(v => Math.abs(v - media) <= media * 0.05) &&
+          ultimo > media * 1.1 && ultimo - media >= 5) {
         add('assin-' + k + '-' + chaves[chaves.length - 1], 'Cobrança recorrente aumentou',
-          g[g.length - 1].desc + ': de cerca de ' + fmt(media) + ' para ' + fmt(ultimo) + ' em ' + rotuloMes(chaves[chaves.length - 1]) + '.');
+          g[g.length - 1].desc + ': de cerca de ' + fmt(media) + ' para ' + fmt(ultimo) + ' em ' + rotuloMes(chaves[chaves.length - 1]) + '.',
+          chaves.map(c => meses[c][0]));
       }
     }
-    // Cobrança repetida: 3+ vezes em 7 dias, mesmo valor.
+    // Cobrança repetida: 3+ vezes no mesmo dia, mesmo valor. Em dias
+    // diferentes é compra nova.
     for (let i = 0; i + 2 < g.length; i++) {
-      if (!ehRepeticaoComum(g[i]) && diasEntre(g[i].date, g[i + 2].date) <= 7
+      if (!ehRepeticaoComum(g[i]) && g[i].date === g[i + 2].date
           && Math.abs((+g[i].amount || 0) - (+g[i + 2].amount || 0)) < 0.01) {
         add('rep-' + k + '-' + g[i].date, 'Cobrança repetida',
-          g[i].desc + ' cobrou ' + fmt(Math.abs(+g[i].amount || 0)) + ' três vezes entre ' + dataBR(g[i].date) + ' e ' + dataBR(g[i + 2].date) + '.');
+          g[i].desc + ' cobrou ' + fmt(Math.abs(+g[i].amount || 0)) + ' três vezes em ' + dataBR(g[i].date) + '.', g.slice(i, i + 3));
         break;
       }
     }
@@ -178,7 +183,7 @@ function detectarAvisos() {
       add('fat-vence-' + c.id + '-' + hojeISO().slice(0, 7), 'Fatura vencendo',
         c.name + ' vence dia ' + vence + '. Confira se já pagou.');
   }
-  return avisos.slice(0, 8);
+  return avisos;
 }
 
 function previsaoMes(ym) {
