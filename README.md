@@ -411,6 +411,15 @@ Também nesta versão: erro de atualização e de pareamento diz o motivo e o
 que fazer, quem gera o código de pareamento vê a outra pessoa aparecer
 sozinha, e tocar duas vezes em Dividir não lança o gasto em dobro.
 
+### Acertos e ícone (v2.0.20)
+
+**Já paguei** agora avisa o app da outra pessoa e baixa a dívida dos dois
+lados (os dois na v2.0.20; com app antigo do outro lado, continua valendo
+só no seu até a pessoa tocar em Recebi). Pagamento acima do devido fica
+como crédito e abate o próximo gasto. Em grupo, o centavo que sobra da
+divisão fica com quem pagou. Toda janela tem um botão de fechar no topo, e
+o ícone do app acompanha o visual novo.
+
 ### Parcelas e receitas (correção da v2.0)
 
 Parcela de compra antiga (2/10, 3/6...) não entra de novo na despesa do

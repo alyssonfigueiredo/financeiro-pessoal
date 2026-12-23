@@ -1,7 +1,9 @@
 /* ---------- diálogos: corrigir e lançar ---------- */
 function abrirDlg(html) {
   const dlg = $('#dlg');
-  dlg.innerHTML = html;
+  // Fechar sempre à mão, no topo, mesmo em janela mais alta que a tela.
+  dlg.innerHTML = '<div class="dlg-x-cx"><button type="button" class="dlg-x" aria-label="Fechar">' + ic('x') + '</button></div>' + html;
+  dlg.querySelector?.('.dlg-x')?.addEventListener('click', fecharDlg);
   if (!dlg.open) dlg.showModal();
   // O foco fica na janela, não no primeiro botão: nada aparece destacado sem a pessoa ter
   // escolhido, e o leitor de tela começa a ler do título.

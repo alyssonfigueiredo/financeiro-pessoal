@@ -386,6 +386,11 @@ dialog{margin:auto auto 0;width:min(100%,520px);max-width:100%;max-height:88vh;m
   box-shadow:0 -24px 60px rgba(0,0,0,.45)}
 dialog::before{content:"";display:block;width:40px;height:4px;margin:0 auto 16px;border-radius:2px;background:var(--line2)}
 dialog::backdrop{background:rgba(4,6,9,.62)}
+dialog::before{margin-bottom:46px}
+.dlg-x-cx{position:sticky;top:0;height:0;z-index:3}
+.dlg-x{position:absolute;right:-6px;top:-52px;width:44px;height:44px;padding:0;border:0;border-radius:50%;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;background:var(--s3);color:var(--ink)}
+.dlg-x .ic{width:20px;height:20px}
 dialog h3{margin:0 0 6px;font-size:21px;font-weight:750;letter-spacing:-.03em}
 dialog .sub{color:var(--ink2);font-size:14px;margin-bottom:14px;line-height:1.5}
 dialog .aviso{margin:12px 0}
@@ -2372,7 +2377,9 @@ function abrirGasto(id, modo) {
 /* ---------- diálogos: corrigir e lançar ---------- */
 function abrirDlg(html) {
   const dlg = $('#dlg');
-  dlg.innerHTML = html;
+  // Fechar sempre à mão, no topo, mesmo em janela mais alta que a tela.
+  dlg.innerHTML = '<div class="dlg-x-cx"><button type="button" class="dlg-x" aria-label="Fechar">' + ic('x') + '</button></div>' + html;
+  dlg.querySelector?.('.dlg-x')?.addEventListener('click', fecharDlg);
   if (!dlg.open) dlg.showModal();
   // O foco fica na janela, não no primeiro botão: nada aparece destacado sem a pessoa ter
   // escolhido, e o leitor de tela começa a ler do título.
