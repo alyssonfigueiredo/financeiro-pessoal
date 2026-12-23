@@ -93,7 +93,10 @@ function render() {
   if (view === 'inicio') {
     document.querySelectorAll('.kpi.clicavel').forEach(el =>
       el.addEventListener('click', () => el.dataset.kind === 'expense' ? abrirPagina('gastos') : abrirDetalhe(el.dataset.kind, '')));
-    document.querySelectorAll('.conta-card.clicavel').forEach(el =>
+    $('#card-invest')?.addEventListener('click', () => avisar('Investimentos por instituição: ' +
+      (dados.investimentos || []).map(i => i.nome + ' ' + fmt(i.saldo)).join('; ') +
+      '. É o saldo líquido que o banco informou na última sincronização; não entra em receita nem despesa.'));
+    document.querySelectorAll('.conta-card.clicavel[data-conta]').forEach(el =>
       el.addEventListener('click', () => {
         filtros = { busca:'', kind:'', category:'', account: el.dataset.conta };
         irPara('movs');

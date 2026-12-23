@@ -228,7 +228,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.28' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.29' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -887,9 +887,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.28 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.28'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.28'"));
+confere('versão 2.0.29 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.29'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.29'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
@@ -1799,7 +1799,7 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
   r = await abrirTela('/outro.txt');
   confere('arquivo fora da lista vem da cópia instalada', r.headers.get('x-origem') === 'instalada');
 
-  oficial = { versao: '2.0.29', tag: 'v2.0.29', servidor_minimo: '2.0.29' };
+  oficial = { versao: '2.0.31', tag: 'v2.0.31', servidor_minimo: '2.0.31' };
   info = await reconferir();
   r = await abrirTela();
   confere('versão que mexe no servidor: tela instalada e pede publicação',
@@ -2013,6 +2013,9 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
       /10 \* 86400000/.test(fs.readFileSync('src/50-bancos.js', 'utf8')) &&
       /if \(!Array\.isArray\(r\[k\]\)\) r\[k\] = \[\];/.test(fs.readFileSync('src/80-compartilhado.js', 'utf8')));
   }
+  confere('investimentos: cartão próprio no painel de saldos, fora do total em contas e com o olho fechado cobrindo o valor',
+    /id="card-invest"/.test(fs.readFileSync('src/30-telas.js', 'utf8')) && /dados\.investimentos = /.test(fs.readFileSync('src/50-bancos.js', 'utf8')) &&
+    /\.conta-card\.clicavel\[data-conta\]/.test(fs.readFileSync('src/99-render.js', 'utf8')) && /\/investments\?itemId=/.test(fs.readFileSync('./_worker.js', 'utf8')));
   const fontes = fs.readdirSync('src').filter(f => f.endsWith('.js')).map(f => fs.readFileSync('src/' + f, 'utf8')).join('\n');
   confere('nenhuma caixa do sistema: aviso, confirmação e pergunta usam a janela do app',
     !/(^|[^\w.])(alert|confirm|prompt)\(/m.test(fontes) && /<dialog id="dlg2"/.test(html) && /const confirmar = /.test(fontes));

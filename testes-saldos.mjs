@@ -12,12 +12,13 @@ const DB = {
   batch: async ss => { const out = []; for (const s of ss) out.push(await s.run()); return out; } };
 const env = { DB, EMAIL_PERMITIDO: 'dono@exemplo.com', PLUGGY_CLIENT_ID: 'id', PLUGGY_CLIENT_SECRET: 'segredo',
   ASSETS: { fetch: async () => new Response('app') } };
-let contasDoBanco = [];
+let contasDoBanco = [], investimentos = [];
 globalThis.fetch = async url => {
   const u = String(url), j = o => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
   if (u.endsWith('/auth')) return j({ apiKey: 'chave' });
   if (u.includes('/items/')) return j({ connector: { name: 'Banco Exemplo' } });
   if (u.includes('/accounts?')) return j({ results: contasDoBanco });
+  if (u.includes('/investments?')) { if (investimentos === 'erro') return new Response('{}', { status: 500 }); return j({ results: investimentos, page: 1, total: investimentos.length, totalPages: 1 }); }
   if (u.includes('/transactions')) return j({ results: [], next: null });
   return j({});
 };
@@ -50,6 +51,16 @@ await chamar('/api/sync', { dias: 60 });
 r = await chamar('/api/saldos');
 confere('nova sincronização troca o saldo, sem duplicar a conta',
   r.saldos.length === 2 && r.saldos.find(s => s.tipo === 'BANK').saldo === 1300, r.saldos);
+investimentos = [{ id: 'i1', name: 'CDB', type: 'FIXED_INCOME', balance: 5000.25, status: 'ACTIVE' }, { id: 'i2', name: 'Fundo', type: 'MUTUAL_FUND', balance: 1200, status: null },
+  { id: 'i3', name: 'Resgatado', type: 'FIXED_INCOME', balance: 999, status: 'TOTAL_WITHDRAWAL' }, { id: 'i4', name: 'Sem saldo', type: 'OTHER', balance: null }];
+await chamar('/api/sync', { dias: 60 });
+r = await chamar('/api/saldos');
+const inv = r.saldos.filter(s => s.tipo === 'INVEST');
+confere('investimentos: um total por instituição (6.200,25), sem o resgatado e sem o que não tem saldo; contas e cartão continuam iguais',
+  inv.length === 1 && inv[0].saldo === 6200.25 && inv[0].nome === 'Banco Exemplo' && r.saldos.length === 3 && r.saldos.find(s => s.tipo === 'BANK').saldo === 1300, r.saldos);
+investimentos = 'erro';
+r = await chamar('/api/sync', { dias: 60 });
+confere('banco que recusa a consulta de investimentos não derruba a sincronização', r.status === 200 && r.ok, r);
 const anon = await worker.fetch(new Request('https://app.exemplo.com/api/saldos'), env);
 confere('sem login, /api/saldos não entrega nada', anon.status !== 200, anon.status);
 console.log(falhas ? falhas + ' falha(s)' : 'Tudo passou');

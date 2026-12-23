@@ -476,6 +476,9 @@ async function baixarSaldos() {
   const velho = s => !(Date.now() - Date.parse(s.at) < 10 * 86400000);
   const vivos = new Set(((r && r.saldos) || []).filter(s => !velho(s)).map(s => s.conta));
   for (const c of contas()) if (!vivos.has(c.id)) { delete c.saldoBanco; delete c.saldoTipo; delete c.saldoEm; delete c.limiteLivre; }
+  // Investimentos: um total por instituição, guardado à parte das contas.
+  dados.investimentos = ((r && r.saldos) || []).filter(s => s.tipo === 'INVEST' && !velho(s) && Number.isFinite(+s.saldo))
+    .map(s => ({ id: String(s.conta), nome: String(s.nome || 'Investimentos'), saldo: +s.saldo, em: s.at || null }));
   for (const s of (r && r.saldos) || []) {
     const c = contas().find(x => x.id === s.conta);
     if (!c || !Number.isFinite(+s.saldo) || velho(s)) continue;
@@ -628,7 +631,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.28';
+const VERSAO_APP = '2.0.29';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');

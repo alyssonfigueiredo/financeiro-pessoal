@@ -109,6 +109,15 @@ async function sincronizar(env, dias, origem = 'app') {
     const itemInfo = await pluggyGet(apiKey, '/items/' + encodeURIComponent(item.item_id)).catch(() => ({}));
     const instituicao = itemInfo.connector?.name || item.nome || '';
     const contas = await pluggyGet(apiKey, '/accounts?itemId=' + encodeURIComponent(item.item_id));
+    // Investimentos da mesma conexão: um total por instituição. Banco sem esse produto só não entra.
+    try {
+      const inv = await pluggyGet(apiKey, '/investments?itemId=' + encodeURIComponent(item.item_id) + '&pageSize=500');
+      for (const i of (inv.results || [])) {
+        if (i.status === 'TOTAL_WITHDRAWAL' || i.balance === null || !Number.isFinite(+i.balance)) continue;
+        saldosLidos.push({ conta: 'inv_' + String(item.item_id).replace(/[^a-zA-Z0-9]/g, '').slice(0, 12),
+          nome: instituicao || 'Investimentos', tipo: 'INVEST', saldo: +i.balance, limite: null, vence: null, fecha: null });
+      }
+    } catch {}
     for (const conta of (contas.results || [])) {
       const contaId = mapearConta(conta, instituicao);
       contasVistas.push(contaId);
@@ -233,7 +242,7 @@ async function sincronizar(env, dias, origem = 'app') {
    pela atualização automática, atrás do Access e do e-mail permitido.
    Desde a v2.0.23 isto só é preciso quando a versão nova mexe no servidor
    (servidor_minimo no versao.json): a tela vem sozinha da release. */
-const VERSAO_ATUAL = '2.0.28';
+const VERSAO_ATUAL = '2.0.29';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],

@@ -429,6 +429,9 @@ sozinha, e tocar duas vezes em Dividir não lança o gasto em dobro.
 - **Parcelas do cartão**: em Você, Automações e alertas, a opção "Contar
   cada parcela do cartão no mês da fatura" faz toda parcela entrar como
   despesa do mês em que aparece. Vem desligada, como era antes.
+- **Investimentos** (v2.0.29): o painel de saldos ganha um cartão com o total
+  investido que o banco conectado informa (saldo líquido, somado por instituição),
+  separado do total em contas. Mexe no servidor: atualize o servidor uma vez.
 - **Vistoria** (v2.0.28): com o cartão contando no vencimento, os gráficos por dia e a
   previsão de parcelas seguem o mesmo mês do total; o app abre no mês mais recente
   que já chegou; o olho fechado cobre todo valor do Início; saldo que o banco não

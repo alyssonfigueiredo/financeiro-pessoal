@@ -294,6 +294,10 @@ function telaInicio() {
   const saldoEm = comSaldo.map(c => c.saldoEm || '').sort().pop();
   const totalSaldoHtml = comSaldo.length ? `<div class="conta-card total-saldo"><small>${comSaldo.length === 1 ? '1 conta' : comSaldo.length + ' contas'}</small><div class="nome-conta">Total em contas</div>
       <div class="valor-conta ${totalSaldo < 0 ? 'neg' : ''}"><span class="dinheiro">${fmt(totalSaldo)}</span></div><small>${saldoEm ? 'atualizado em ' + dataBR(new Date(Date.parse(saldoEm) - 3 * 3600000).toISOString().slice(0, 10)).slice(0, 5) : 'saldo no banco'}</small></div>` : '';
+  const invest = (dados.investimentos || []).filter(i => Number.isFinite(i.saldo));
+  const totalInvest = invest.reduce((s, i) => s + i.saldo, 0);
+  const investHtml = invest.length ? `<div class="conta-card total-saldo clicavel" id="card-invest" role="button" tabindex="0" aria-label="Ver investimentos por instituição"><small>${invest.length === 1 ? esc(invest[0].nome) : invest.length + ' instituições'}</small><div class="nome-conta">Investimentos</div>
+      <div class="valor-conta"><span class="dinheiro">${fmt(totalInvest)}</span></div><small>${comSaldo.length ? 'com as contas: <span class="dinheiro">' + fmt(totalSaldo + totalInvest) + '</span>' : 'saldo líquido no banco'}</small></div>` : '';
   const recentes = [...r.doMes]
     .sort((a,b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)))
     .slice(0, 4);
@@ -322,14 +326,14 @@ function telaInicio() {
     <div class="kpi hero-kpi clicavel" data-kind="expense" role="button" tabindex="0" aria-label="Ver gastos por categoria"><div class="rot">Saiu${ic('pizza')}</div>
       <div class="val"><span class="dinheiro">${dinheiro(r.despesas)}</span></div><div class="leg">${ic('sai', 'neg')}por categoria</div></div>
   </div>`}
-  ${comSaldo.length ? `<div class="secao-titulo">Saldos</div><div class="contas-carrossel">${totalSaldoHtml}${contasHtml}</div>` : ''}
+  ${comSaldo.length || invest.length ? `<div class="secao-titulo">Saldos</div><div class="contas-carrossel">${totalSaldoHtml}${investHtml}${contasHtml}</div>` : ''}
   ${htmlAvisosInicio()}${htmlCompartilhadoInicio()}
   <div class="topo"><h2>Últimos lançamentos</h2><button type="button" class="lk" data-ir="movs">Ver extrato</button></div>
   <section class="folha">${recentesHtml}</section>
   <details class="mais" id="mais-inicio" ${maisAberto ? 'open' : ''}>
     <summary class="card faixa">${ladrilho('grafico', '', 'acc')}<span class="item-meio"><strong>Mais do mês</strong>
       <span class="small">Contas, previsão, metas e como o mês é composto</span></span>${ic('seta-b')}</summary>
-    ${contasHtml && !comSaldo.length ? `<div class="secao-titulo">Contas</div><div class="contas-carrossel">${contasHtml}</div>` : ''}
+    ${contasHtml && !comSaldo.length && !invest.length ? `<div class="secao-titulo">Contas</div><div class="contas-carrossel">${contasHtml}</div>` : ''}
     <div class="card"><h2>Saldo dia a dia</h2>${graficoCurvaMes(mesAtual)}
     <p class="small">${r.qtd} movimentações no mês. Pagamento de fatura e transferência entre suas contas não entram como despesa.</p></div>
     ${htmlAutomacoesInicio()}${htmlPlanejamentoInicio()}${htmlComposicaoMes()}
