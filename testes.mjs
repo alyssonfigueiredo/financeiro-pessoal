@@ -224,7 +224,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.19' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.20' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -518,7 +518,7 @@ eval(contextoAuto + `
   const somarMes = (ym, delta) => { const [a, m] = ym.split('-').map(Number);
     const d = new Date(a, m - 1 + delta, 1);
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
-` + trechoAuto + trechoPlan + `
+` + script.match(/const raizDesc = [\s\S]*?;\n/)[0] + trechoAuto + trechoPlan + `
   ;globalThis.plan = { criarMeta, progressoMeta, aportarMeta, simularParcelada,
     eventosCalendario, relatorioMensal, detectarForaPadrao, previsaoFatura,
     sugerirOrcamentos, fechamentoMes, gerarCSV, resumoViagem, converterCambio,
@@ -537,6 +537,13 @@ confere('simulador parcelado mostra impacto mês a mês sem lançar',
   simTeste.mensal === 400 && simTeste.lista.length === 11 &&
   simTeste.lista[10].mes === '2027-10' && dadosPlan.automacoes.contasPagar.length === 1);
 const eventosTeste = globalThis.plan.eventosCalendario('2027-01');
+dadosPlan.movimentacoes.push({ id: 'p16', date: '2026-11-15', desc: 'LOJA PARCELADA', amount: -200,
+  account: 'c6cc_1', category: 'outros', kind: 'expense', parc: '1/4' },
+  { id: 'p17', date: '2026-12-15', desc: 'LOJA PARCELADA', amount: -200,
+  account: 'c6cc_1', category: 'outros', kind: 'expense', parc: '2/4' });
+confere('calendário não repete a mesma parcela',
+  globalThis.plan.eventosCalendario('2027-01').filter(e => e.tipo === 'parcela').length === 1);
+dadosPlan.movimentacoes.splice(-2);
 confere('calendário traz conta, fatura, parcela e salário previsto',
   eventosTeste.some(e => /Aluguel/.test(e.titulo)) &&
   eventosTeste.some(e => /Fecha a fatura/.test(e.titulo)) &&
@@ -876,9 +883,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.19 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.19'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.19'"));
+confere('versão 2.0.20 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.20'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.20'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.

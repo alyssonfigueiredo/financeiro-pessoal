@@ -12,7 +12,7 @@ function marcaDe(texto) {
 const GRUPOS_NUVEM = {
   p: { campo: 'planejamento', chaves: ['metas', 'viagens', 'divisoes', 'fechamentos', 'salario', 'limiteFatura'] },
   a: { campo: 'automacoes', chaves: ['contasPagar', 'avisosIgnorados'] },
-  g: { campo: null, chaves: ['terceiros', 'compartilhadoNome'] }
+  g: { campo: null, chaves: ['terceiros', 'compartilhadoNome', 'fotoPerfil'] }
 };
 function itensLocais() {
   // Importada sem id ganha um id que sai igual em qualquer aparelho.

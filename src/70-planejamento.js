@@ -76,6 +76,18 @@ function salarioPrevisto() {
   }
   return null;
 }
+// Só a parcela mais recente de cada compra projeta as seguintes.
+function ultimasParcelas() {
+  const porCompra = new Map();
+  for (const m of movs()) {
+    const p = String(m.parc || '').match(/^(\d+)\/(\d+)$/);
+    if (!p) continue;
+    const k = [m.account, raizDesc(m.desc), +p[2], Math.round(Math.abs(+m.amount || 0))].join('|');
+    const atual = porCompra.get(k);
+    if (!atual || +p[1] > atual.n) porCompra.set(k, { m, n: +p[1], total: +p[2] });
+  }
+  return [...porCompra.values()];
+}
 function eventosCalendario(ym) {
   ym = ym || mesAtual || hojeISO().slice(0, 7);
   const [ano, mes] = ym.split('-').map(Number);
@@ -92,16 +104,13 @@ function eventosCalendario(ym) {
     if (c.fechamentoDia) add(+c.fechamentoDia, 'Fecha a fatura: ' + c.name, 0, 'cartao');
     if (c.vencimentoDia) add(+c.vencimentoDia, 'Vence a fatura: ' + c.name, 0, 'cartao');
   }
-  for (const m of movs()) {
-    if (!m.parc) continue;
-    const p = String(m.parc).match(/^(\d+)\/(\d+)$/);
-    if (!p) continue;
-    const restantes = +p[2] - +p[1];
+  for (const { m, n, total } of ultimasParcelas()) {
+    const restantes = total - n;
     const mesMov = String(m.date).slice(0, 7);
     for (let i = 1; i <= restantes; i++)
       if (somarMes(mesMov, i) === ym)
         add(Math.min(ultimoDia, +String(m.date).slice(8, 10) || 1),
-          'Parcela ' + (+p[1] + i) + '/' + p[2] + ': ' + (m.desc || ''), -Math.abs(+m.amount || 0), 'parcela');
+          'Parcela ' + (n + i) + '/' + total + ': ' + (m.desc || ''), -Math.abs(+m.amount || 0), 'parcela');
   }
   const grupos = {};
   for (const m of movs()) {

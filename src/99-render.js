@@ -158,6 +158,8 @@ function render() {
   }
   if (view === 'ajustes') {
     ligarImportacao();
+    $('#foto-perfil')?.addEventListener('change', ev => { const f = ev.target.files[0]; if (f) escolherFoto(f); });
+    $('#foto-remover')?.addEventListener('click', async () => { delete dados.fotoPerfil; await salvar(); render(); });
     $('#backup')?.addEventListener('click', exportarBackup);
     mostrarStatusSync();
     verificarAtualizacao();
@@ -208,7 +210,7 @@ function cabecalho(vazio) {
     const hoje = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Sao_Paulo' });
     const avisos = vazio ? 0 : detectarAvisos().length + detectarForaPadrao().length;
     cab.innerHTML = '<button type="button" class="av eu" id="ir-ajustes" aria-label="Você: perfil e ajustes">' +
-      (nome ? esc(iniciais(nome)) : ic('pessoa')) + '</button>' + texto(nome ? 'Olá, ' + nome : 'Olá', hoje) +
+      miolPerfil(nome) + '</button>' + texto(nome ? 'Olá, ' + nome : 'Olá', hoje) +
       '<div class="cab-acoes">' + rb('sino', 'sino', avisos ? avisos + (avisos === 1 ? ' aviso' : ' avisos') : 'Nenhum aviso', { conta: avisos || '' }) + '</div>';
   } else if (view === 'movs') {
     const n = vazio ? 0 : movsFiltradas().length;

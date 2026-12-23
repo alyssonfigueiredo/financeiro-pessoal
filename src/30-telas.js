@@ -169,6 +169,93 @@ function htmlRosca(cats, total) {
     <div class="legenda">${partes.map(([cor, v, nome]) =>
       `<span><i class="dot" style="background:${esc(cor)}"></i><b>${esc(nome)}</b></span>`).join('')}</div></div>`;
 }
+// Projeção de um mês que ainda não chegou: o que já está lançado, parcelas,
+// contas a pagar, recorrentes e a média do restante dos últimos 3 meses.
+const chaveRecorrente = m => normDesc(m.desc).replace(/\d+/g, '').trim();
+function projecaoMes(ym) {
+  const hojeYm = hojeISO().slice(0, 7);
+  const [a, n] = ym.split('-').map(Number), [ha, hn] = hojeYm.split('-').map(Number);
+  const distancia = (a - ha) * 12 + n - hn;
+  const soma = lista => lista.reduce((s, x) => s + x, 0);
+  const valorDe = m => Math.abs(+m.amount || 0);
+  const lancado = resumoMes(ym);
+  const parcelas = soma(ultimasParcelas().filter(({ m, n, total }) => {
+    const mesMov = String(m.date).slice(0, 7);
+    const passo = (a - +mesMov.slice(0, 4)) * 12 + (+ym.slice(5) - +mesMov.slice(5));
+    return (+m.amount || 0) < 0 && m.kind !== 'income' && passo > 0 && n + passo <= total;
+  }).map(x => valorDe(x.m)));
+  const grupos = {};
+  for (const m of movs()) {
+    if (m.kind !== 'expense' || m.parc) continue;
+    const k = chaveRecorrente(m);
+    if (k.length < 4) continue;
+    grupos[k] = grupos[k] || { meses: {} };
+    const mes = String(m.date).slice(0, 7);
+    grupos[k].meses[mes] = (grupos[k].meses[mes] || 0) + valorDe(m);
+  }
+  // Recorrente: em 3+ meses, vista nos últimos 2 contados de hoje.
+  const fixas = new Set();
+  let recorrentes = 0;
+  for (const [k, g] of Object.entries(grupos)) {
+    const meses = Object.keys(g.meses).filter(x => x <= hojeYm);
+    if (meses.length < 3 || !meses.some(x => x >= somarMes(hojeYm, -2))) continue;
+    // Mercado, posto e afins aparecem várias vezes no mês: são gasto variável.
+    const vezes = movs().filter(m => m.kind === 'expense' && !m.parc && chaveRecorrente(m) === k).length;
+    if (vezes / Object.keys(g.meses).length > 1.5) continue;
+    fixas.add(k);
+    if (g.meses[ym]) continue;
+    const v = meses.map(x => g.meses[x]).sort((x, y) => x - y);
+    recorrentes += v[Math.floor(v.length / 2)];
+  }
+  const contasMes = soma(prefsAuto().contasPagar
+    .filter(c => !c.paga && String(c.vencimento).startsWith(ym)).map(c => Math.abs(+c.valor || 0)));
+  const bases = [1, 2, 3].map(i => resumoMes(somarMes(hojeYm, -i))).filter(r => r.qtd);
+  const media = bases.length ? soma(bases.map(r =>
+    soma(r.doMes.filter(m => m.kind === 'expense' && !m.parc && !fixas.has(chaveRecorrente(m)))
+      .map(m => -(+m.amount || 0))))) / bases.length : 0;
+  // O que já está lançado no mês abate a estimativa do gasto variável.
+  const lancadoVariavel = soma(lancado.doMes
+    .filter(m => m.kind === 'expense' && !m.parc && !fixas.has(chaveRecorrente(m))).map(m => -(+m.amount || 0)));
+  const variavel = Math.max(0, media - lancadoVariavel);
+  const jaLancado = Math.max(0, lancado.despesas);
+  const total = jaLancado + parcelas + contasMes + recorrentes + variavel;
+  const salario = salarioPrevisto();
+  const receitas = Math.max(lancado.receitas, salario ? salario.valor : 0);
+  return { distancia, jaLancado, parcelas, contas: contasMes, recorrentes, variavel, total,
+    receitas, sobra: receitas ? receitas - total : null, meses: bases.length };
+}
+function htmlProjecao(ym) {
+  const p = projecaoMes(ym);
+  const orc = categorias().reduce((s, c) => s + (+c.budget || 0), 0);
+  const linha = (rotulo, v) => v > 0.005
+    ? `<div class="linha"><span class="rot">${rotulo}</span><span class="dinheiro">${fmt(v)}</span></div>` : '';
+  return `<div class="rotulo">Previsão de gastos em ${esc(MESES[+ym.slice(5) - 1])}</div>
+    <div class="saldo-grande"><span class="dinheiro">${dinheiro(p.total)}</span></div>
+    ${orc > 0 ? `<div class="hero-sub">${Math.round(p.total / orc * 100)}% do orçamento de ${fmt(orc)}</div>` : ''}
+    <div class="projecao">${linha('Já lançado', p.jaLancado)}${linha('Parcelas', p.parcelas)}${linha('Recorrentes', p.recorrentes)}${linha('Contas a pagar', p.contas)}${linha('Demais gastos (média)', p.variavel)}
+    ${p.sobra === null ? '' : `<div class="linha"><span class="rot">Deve sobrar</span><strong class="dinheiro ${p.sobra < 0 ? 'neg' : 'pos'}">${fmt(p.sobra)}</strong></div>`}</div>
+    <p class="small">Estimativa${p.meses ? ' com base nos últimos ' + (p.meses === 1 ? '1 mês' : p.meses + ' meses') : ''}. Muda conforme novos lançamentos.</p>`;
+}
+// Foto do perfil: recortada em quadrado e reduzida antes de guardar.
+const fotoPerfil = () => /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(dados?.fotoPerfil || '') ? dados.fotoPerfil : '';
+function miolPerfil(nome) {
+  return fotoPerfil() ? `<img class="foto" src="${fotoPerfil()}" alt="">` : nome ? esc(iniciais(nome)) : ic('pessoa');
+}
+async function escolherFoto(arquivo) {
+  const url = URL.createObjectURL(arquivo);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const lado = Math.min(img.naturalWidth, img.naturalHeight), tela = document.createElement('canvas');
+    tela.width = tela.height = 256;
+    tela.getContext('2d').drawImage(img, (img.naturalWidth - lado) / 2, (img.naturalHeight - lado) / 2, lado, lado, 0, 0, 256, 256);
+    dados.fotoPerfil = tela.toDataURL('image/jpeg', .82);
+    await salvar();
+    render();
+  } catch { alert('Não consegui abrir essa imagem. Tente outra foto.'); }
+  finally { URL.revokeObjectURL(url); }
+}
 function telaInicio() {
   const r = resumoMes(mesAtual);
   const anterior = resumoMes(somarMes(mesAtual, -1));
@@ -194,27 +281,28 @@ function telaInicio() {
   const recentesHtml = recentes.length ? recentes.map(linhaMovRecente).join('')
     : '<p class="small">Nenhuma movimentação neste mês.</p>';
   const oculto = valoresOcultos();
+  const futuro = mesAtual > hojeISO().slice(0, 7);
 
   return `
   <section class="hero">
     <div class="hero-topo">${barraMes()}
       <button type="button" class="rb" id="olho" aria-pressed="${oculto}" aria-label="${oculto ? 'Mostrar valores' : 'Esconder valores'}">${ic(oculto ? 'olho-off' : 'olho')}</button></div>
-    <div class="rotulo">Sobrou em ${esc(MESES[+mesAtual.slice(5)-1])}</div>
+    ${futuro ? htmlProjecao(mesAtual) : `<div class="rotulo">Sobrou em ${esc(MESES[+mesAtual.slice(5)-1])}</div>
     <div class="saldo-grande ${r.saldo>=0?'':'neg'}"><span class="dinheiro">${dinheiro(r.saldo)}</span></div>
     ${deltaHtml}
-    ${graficoGastoMes(mesAtual)}
+    ${graficoGastoMes(mesAtual)}`}
   </section>
   <div class="atalhos">
     <button type="button" class="atalho p" id="atalho-lancar">${ic('mais')}Lançar</button>
     <button type="button" class="atalho ir-dividir">${ic('dividir')}Dividir</button>
     <button type="button" class="atalho" id="atalho-cupom">${ic('ler')}Ler cupom</button>
   </div>
-  <div class="hero-kpis">
+  ${futuro ? '' : `<div class="hero-kpis">
     <div class="kpi hero-kpi clicavel" data-kind="income" role="button" tabindex="0" aria-label="Ver receitas do mês"><div class="rot">Entrou</div>
       <div class="val"><span class="dinheiro">${dinheiro(r.receitas)}</span></div><div class="leg">${ic('entra', 'pos')}ver entradas</div></div>
     <div class="kpi hero-kpi clicavel" data-kind="expense" role="button" tabindex="0" aria-label="Ver gastos por categoria"><div class="rot">Saiu${ic('pizza')}</div>
       <div class="val"><span class="dinheiro">${dinheiro(r.despesas)}</span></div><div class="leg">${ic('sai', 'neg')}por categoria</div></div>
-  </div>
+  </div>`}
   ${htmlAvisosInicio()}${htmlCompartilhadoInicio()}
   <div class="topo"><h2>Últimos lançamentos</h2><button type="button" class="lk" data-ir="movs">Ver extrato</button></div>
   <section class="folha">${recentesHtml}</section>
