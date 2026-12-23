@@ -316,7 +316,7 @@ function ligarImportacao() {
       const resultado = await importarArquivo(file);
       mesAtual = null; view = 'inicio';
       render();
-      alert(resultado);
+      avisar(resultado);
       // Depois de importar, busca o que já sincronizou dos bancos.
       sincronizarAgora(true);
     } catch (e) {

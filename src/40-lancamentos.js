@@ -13,6 +13,45 @@ function abrirDlg(html) {
   return dlg;
 }
 function fecharDlg() { $('#dlg').close(); }
+/* ---------- avisos e perguntas do próprio app, no lugar das caixas do sistema ---------- */
+// Uma por vez: a seguinte espera a anterior fechar.
+let filaJanela2 = Promise.resolve();
+function janela2(corpo, botoes, aoResponder, fechado) {
+  const mostrar = () => new Promise(resolve => {
+    const d = $('#dlg2');
+    if (!d?.showModal) return resolve(fechado);
+    d.innerHTML = corpo + '<div class="acoes2">' + botoes + '</div>';
+    let resp = fechado;
+    const campo = d.querySelector('input,textarea');
+    const sim = () => { resp = aoResponder(campo); d.close(); };
+    d.querySelector('[data-r="sim"]')?.addEventListener('click', sim);
+    d.querySelector('[data-r="nao"]')?.addEventListener('click', () => d.close());
+    if (campo?.tagName === 'INPUT') campo.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); sim(); } });
+    // Toque fora da janela fecha, como Cancelar.
+    d.onclick = ev => {
+      if (ev.target !== d) return;
+      const r = d.getBoundingClientRect();
+      if (ev.clientY < r.top || ev.clientY > r.bottom || ev.clientX < r.left || ev.clientX > r.right) d.close();
+    };
+    d.addEventListener('close', () => resolve(resp), { once: true });
+    d.showModal();
+    if (campo) { campo.focus(); campo.select?.(); } else d.focus?.({ preventScroll: true });
+  });
+  const p = filaJanela2.then(mostrar, mostrar);
+  filaJanela2 = p.catch(() => {});
+  return p;
+}
+const textoJanela2 = msg => '<p class="dlg2-texto">' + esc(msg) + '</p>';
+const avisar = msg => janela2(textoJanela2(msg), '<button type="button" class="btn" data-r="sim">OK</button>', () => undefined, undefined);
+const confirmar = (msg, rotulo) => janela2(textoJanela2(msg),
+  '<button type="button" class="btn sec" data-r="nao">Cancelar</button><button type="button" class="btn" data-r="sim">' + esc(rotulo || 'Confirmar') + '</button>',
+  () => true, false);
+const perguntar = (msg, valor) => janela2(textoJanela2(msg) + '<input aria-label="Resposta" value="' + esc(valor || '') + '">',
+  '<button type="button" class="btn sec" data-r="nao">Cancelar</button><button type="button" class="btn" data-r="sim">OK</button>',
+  campo => campo.value, null);
+const copiarNaMao = texto => janela2(textoJanela2('Não consegui copiar sozinho. Selecione e copie o texto:') +
+  '<textarea readonly rows="5" aria-label="Texto para copiar">' + esc(texto) + '</textarea>',
+  '<button type="button" class="btn" data-r="sim">Fechar</button>', () => undefined, undefined);
 
 function editarMov(id) {
   const m = movs().find(x => String(x.id) === String(id));
@@ -48,14 +87,14 @@ function editarMov(id) {
     ligarEscolha(caixa, escolha, () => total, () => { enviar.hidden = !partesDivisao(total, escolha).n; });
     enviar.textContent = 'Dividir ' + fmt(total);
     enviar.onclick = async () => {
-      if (m._dividido && !confirm('Este gasto já foi dividido com ' + m._dividido + '. Dividir de novo?')) return;
+      if (m._dividido && !await confirmar('Este gasto já foi dividido com ' + m._dividido + '. Dividir de novo?')) return;
       enviar.disabled = true;
       try {
         const nomes = nomesDaEscolha(escolha), marca = parteDividida(m, escolha, total);
         const aviso = await enviarDivisao({ desc: m.desc, data: m.date, total }, escolha);
         marcarDividida(m, nomes, marca); await salvar(); fecharDlg(); render();
         mostrarToast(aviso); setTimeout(esconderToast, 6000);
-      } catch (e) { enviar.disabled = false; alert(e.message); }
+      } catch (e) { enviar.disabled = false; avisar(e.message); }
     };
   }
   $('#e-fechar', dlg).onclick = fecharDlg;
@@ -68,37 +107,37 @@ function editarMov(id) {
     dados.config.catRules[normDesc(m.desc)] = m.category;
     await salvar(); fecharDlg();
     const semelhantes = parecidasCom(m).filter(x => x.category !== m.category || x.kind !== m.kind);
-    if (semelhantes.length && confirm('Aplicar esta correção também às ' + semelhantes.length +
+    if (semelhantes.length && await confirmar('Aplicar esta correção também às ' + semelhantes.length +
         ' movimentações parecidas com a mesma descrição? Dá para desfazer em Você, Automações e alertas.')) {
       const mudaram = await aplicarRetroativo(m, m.category, m.kind);
-      alert(mudaram + ' movimentações parecidas foram corrigidas junto.');
+      avisar(mudaram + ' movimentações parecidas foram corrigidas junto.');
     }
     render();
   };
   $('#e-meta', dlg).onclick = async () => {
     const metas = planejamento().metas;
-    if (!metas.length) { alert('Crie uma meta primeiro em Planejar.'); return; }
-    const escolha = prompt('Aporte para qual meta?\n' + metas.map((x, i) => (i + 1) + '. ' + x.nome).join('\n'));
+    if (!metas.length) { avisar('Crie uma meta primeiro em Planejar.'); return; }
+    const escolha = await perguntar('Aporte para qual meta?\n' + metas.map((x, i) => (i + 1) + '. ' + x.nome).join('\n'));
     if (escolha === null) return;
     const meta = metas[+(escolha.trim() || 1) - 1];
     if (!meta) return;
     try {
       const pr = aportarMeta(meta.id, Math.abs(+m.amount || 0), m.desc);
       await salvar(); fecharDlg(); render();
-      alert('Aporte registrado em ' + meta.nome + ': ' + fmt(pr.guardado) + ' guardado.');
-    } catch (e) { alert(e.message); }
+      avisar('Aporte registrado em ' + meta.nome + ': ' + fmt(pr.guardado) + ' guardado.');
+    } catch (e) { avisar(e.message); }
   };
   $('#e-dividir', dlg).onclick = async () => {
-    const nomes = prompt('Dividir com quem? Separe os nomes por vírgula. Sua parte entra na conta.');
+    const nomes = await perguntar('Dividir com quem? Separe os nomes por vírgula. Sua parte entra na conta.');
     if (!nomes) return;
     try {
       const divisao = dividirDespesa(m, nomes.split(','));
       await salvar(); fecharDlg(); irPara('planejar');
-      alert('Despesa dividida: cota de ' + fmt(divisao.cota) + ' por pessoa. Texto de cobrança pronto em Planejar.');
-    } catch (e) { alert(e.message); }
+      avisar('Despesa dividida: cota de ' + fmt(divisao.cota) + ' por pessoa. Texto de cobrança pronto em Planejar.');
+    } catch (e) { avisar(e.message); }
   };
   $('#e-apagar', dlg).onclick = async () => {
-    if (!confirm('Apagar esta movimentação?')) return;
+    if (!await confirmar('Apagar esta movimentação?')) return;
     dados.apagadas = [...(dados.apagadas || []), String(id)];
     dados.movimentacoes = movs().filter(x => String(x.id) !== String(id));
     await salvar(); fecharDlg(); render();
@@ -140,7 +179,7 @@ function novoLancamento(pre) {
   $('#n-foto', dlg).addEventListener('change', () => {
     const arquivo = $('#n-foto', dlg).files?.[0];
     if (!arquivo) return;
-    if (arquivo.size > 900000) { alert('Foto grande demais para guardar no lançamento. Use uma foto menor.'); return; }
+    if (arquivo.size > 900000) { avisar('Foto grande demais para guardar no lançamento. Use uma foto menor.'); return; }
     const leitor = new FileReader();
     leitor.onload = () => { comprovante = leitor.result;
       const previa = $('#n-foto-previa', dlg); previa.src = comprovante; previa.hidden = false; };
@@ -149,7 +188,7 @@ function novoLancamento(pre) {
   $('#n-salvar', dlg).onclick = async () => {
     const desc = $('#n-desc', dlg).value.trim();
     const valor = parseFloat($('#n-valor', dlg).value.replace(',', '.'));
-    if (!desc || !(valor > 0)) { alert('Preencha descrição e valor.'); return; }
+    if (!desc || !(valor > 0)) { avisar('Preencha descrição e valor.'); return; }
     dados.movimentacoes.push({
       id: 'manual-' + Date.now(),
       date: $('#n-data', dlg).value || hoje,

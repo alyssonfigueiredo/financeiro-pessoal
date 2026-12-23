@@ -309,18 +309,18 @@ function telaConvidar() {
 async function cobrarPessoa(p) {
   const texto = textoAcertoCompartilhado(p);
   try { await navigator.clipboard.writeText(texto); mostrarToast('Texto copiado. Cole na conversa com ' + primeiroNome(p.nome) + '.'); setTimeout(esconderToast, 4000); }
-  catch { prompt('Copie o texto:', texto); }
+  catch { copiarNaMao(texto); }
 }
 async function acertarPessoa(p, botao) {
   const recebi = p.saldo > 0;
-  if (!confirm((recebi ? 'Registrar que ' + p.nome + ' te pagou ' : 'Registrar que você pagou ') +
+  if (!await confirmar((recebi ? 'Registrar que ' + p.nome + ' te pagou ' : 'Registrar que você pagou ') +
       fmt(Math.abs(p.saldo)) + (recebi ? '?' : ' para ' + p.nome + '?'))) return;
   if (botao) botao.disabled = true;
   try {
     const r = await apiSync(recebi ? '/api/compartilhado/acerto-pix' : '/api/compartilhado/acerto',
       { method: 'POST', body: JSON.stringify({ parceiroId: p.id, valor: Math.abs(p.saldo), data: hojeISO() }) });
     dados.compartilhadoResumo = r.resumo; await salvar(); fecharDlg(); render();
-  } catch (e) { if (botao) botao.disabled = false; alert('Não consegui registrar: ' + e.message); }
+  } catch (e) { if (botao) botao.disabled = false; avisar('Não consegui registrar: ' + e.message); }
 }
 // Com mais de uma pessoa na conta, pergunta de quem se trata.
 function escolherPessoa(titulo, lista, aoEscolher) {
@@ -382,7 +382,7 @@ function ligarDividirNovo() {
   valor.addEventListener('input', () => { if (!gasto()) rascunhoDividir.valor = valor.value; ajustarValorzao(valor); rotular(); redesenhar(); });
   botao.addEventListener('click', async () => {
     const m = gasto();
-    if (m?._dividido && !confirm('Este gasto já foi dividido com ' + m._dividido + '. Dividir de novo?')) return;
+    if (m?._dividido && !await confirmar('Este gasto já foi dividido com ' + m._dividido + '. Dividir de novo?')) return;
     botao.disabled = true;
     try {
       const nomes = nomesDaEscolha(escolhaTela), marca = parteDividida(m, escolhaTela, lerValor(valor.value));
@@ -392,7 +392,7 @@ function ligarDividirNovo() {
       gastoEscolhido = ''; escolhaTela = escolhaNova(); rascunhoDividir = { desc: '', valor: '' };
       irPara('dividir');
       mostrarToast(aviso); setTimeout(esconderToast, 6000);
-    } catch (e) { botao.disabled = false; alert(e.message); }
+    } catch (e) { botao.disabled = false; avisar(e.message); }
   });
   if (cupomAoAbrir) { cupomAoAbrir = false; abrirCupom(); }
 }
@@ -415,12 +415,12 @@ function ligarTelaDividir() {
   });
   $('#perfil-desparear')?.addEventListener('click', async ev => {
     const b = ev.currentTarget, p = parceiroPorId(b.dataset.par);
-    if (!p || !confirm('Desparear de ' + p.nome + '? O histórico continua aqui, ' +
+    if (!p || !await confirmar('Desparear de ' + p.nome + '? O histórico continua aqui, ' +
       'mas nenhum aviso novo atravessa entre os apps.')) return;
     b.disabled = true;
     try {
       await apiSync('/api/compartilhado/desparear', { method: 'POST', body: JSON.stringify({ parceiroId: p.id }) });
       await atualizarCompartilhado(false); irPara('dividir');
-    } catch (e) { b.disabled = false; alert('Não consegui desparear: ' + e.message); }
+    } catch (e) { b.disabled = false; avisar('Não consegui desparear: ' + e.message); }
   });
 }

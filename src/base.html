@@ -387,6 +387,9 @@ dialog{margin:auto auto 0;width:min(100%,520px);max-width:100%;max-height:88vh;m
 dialog::before{content:"";display:block;width:40px;height:4px;margin:0 auto 16px;border-radius:2px;background:var(--line2)}
 dialog::backdrop{background:rgba(4,6,9,.62)}
 dialog::before{margin-bottom:46px}
+#dlg2::before{margin-bottom:16px}
+.dlg2-texto{margin:0 0 14px;font-size:16px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
+#dlg2 input,#dlg2 textarea{width:100%;margin:0}
 .dlg-x-cx{position:sticky;top:0;height:0;z-index:3}
 .dlg-x{position:absolute;right:-6px;top:-52px;width:44px;height:44px;padding:0;border:0;border-radius:50%;cursor:pointer;
   display:flex;align-items:center;justify-content:center;background:var(--s3);color:var(--ink)}
@@ -538,6 +541,7 @@ dialog:focus,dialog:focus-visible{outline:0}
   <button id="novo-lanc" aria-label="Novo lançamento"><span data-ic="mais"></span></button>
 </nav>
 <dialog id="dlg" tabindex="-1"></dialog>
+<dialog id="dlg2" tabindex="-1" aria-label="Aviso"></dialog>
 <script>
 /*__CODIGO__*/
 </script>

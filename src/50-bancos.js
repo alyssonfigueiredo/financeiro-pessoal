@@ -489,11 +489,11 @@ async function sincronizarAgora(silencioso = false) {
   const botao = $('#sync-agora');
   const textoBotao = botao?.textContent;
   if (botao) { botao.disabled = true; botao.textContent = 'Aguarde, atualizando...'; }
-  const avisar = texto => {
+  const avisarSinc = texto => {
     if (relogio) clearInterval(relogio);
     esconderToast();
     if (msg) { msg.textContent = texto; msg.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
-    if (!silencioso) alert(texto);
+    if (!silencioso) avisar(texto);
   };
   let mescladas = 0;
   try {
@@ -518,7 +518,7 @@ async function sincronizarAgora(silencioso = false) {
     await salvar();
     await baixarRegrasMuse();
     enviarEstado();
-    avisar(mescladas
+    avisarSinc(mescladas
       ? mescladas + ' movimentações novas entraram no app.'
       : 'Tudo atualizado, nenhuma movimentação nova.');
     if (mescladas) render();
@@ -530,11 +530,11 @@ async function sincronizarAgora(silencioso = false) {
     if (mescladas) {
       dados.ultimaSync = new Date().toISOString();
       await salvar().catch(() => {});
-      avisar(mescladas + ' movimentações novas entraram no app. A busca nova nos bancos não terminou (' +
+      avisarSinc(mescladas + ' movimentações novas entraram no app. A busca nova nos bancos não terminou (' +
         detalhe + '), toca em atualizar de novo daqui a pouco.');
       render();
     } else {
-      avisar('Não consegui sincronizar: ' + detalhe + '. Toca em atualizar de novo.');
+      avisarSinc('Não consegui sincronizar: ' + detalhe + '. Toca em atualizar de novo.');
     }
   } finally {
     sincronizando = false;
@@ -667,11 +667,11 @@ async function alternarTravaTela(ev) {
   botao.disabled = true; botao.textContent = 'Aguarde...';
   try {
     await travarTela(soltar ? null : VERSAO_APP);
-    alert(soltar
+    avisar(soltar
       ? 'Pronto. A tela volta a seguir a versão mais nova. Feche e reabra o app.'
       : 'Pronto. A tela fica na versão ' + VERSAO_APP + ' até você soltar aqui.');
   } catch (e) {
-    alert('Não consegui mudar agora: ' + e.message);
+    avisar('Não consegui mudar agora: ' + e.message);
   }
   botao.disabled = false;
   verificarAtualizacao();

@@ -116,6 +116,7 @@ const contas = () => dados.config.contas;
 const salvar = async () => {};
 const render = () => {};
 globalThis.alert = () => {};
+globalThis.avisar = async () => {}; globalThis.confirmar = async () => true; globalThis.perguntar = async () => null; globalThis.copiarNaMao = async () => {};
 const noServidor = [
   { id: 'srv-1', date: '2026-12-20', desc: 'SUPERMERCADO X', amount: -120.5,
     account: 'conta_639a20', account_name: 'Conta', category: null, parc: null },
@@ -972,7 +973,7 @@ confere('botão muda na hora para Aguarde, pareando, antes de validar',
   html.indexOf("botao.textContent = 'Aguarde, pareando...'") <
   html.indexOf("avisarPareamento('Falta seu nome", html.indexOf("$('#comp-aceitar')")));
 confere('erro de pareamento mostra próximo passo visível',
-  html.includes('peça um código novo') && html.includes("alert('Não consegui parear: '"));
+  html.includes('peça um código novo') && html.includes("avisar('Não consegui parear: '"));
 r = await worker.fetch(reqAna('/api/compartilhado/convite', { method: 'POST', headers: donoAna,
   body: JSON.stringify({ nome: 'Ana' }) }), envAna);
 const convite2 = await r.json();
@@ -1883,6 +1884,9 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
   confere('ajuste aceito no Dividir refaz a parte da pessoa', movsT[0]._parteMinha === 140 && movsT[1]._parteMinha === 30);
   api.sincronizarPartesDivididas({ eventos: [{ chave: 'k1', tipo: 'gasto', pagador: 'eu', status: 'recusado', parteOutro: 60 }] });
   confere('gasto recusado ou cancelado volta a contar cheio', movsT[0]._parteMinha === 200);
+  const fontes = fs.readdirSync('src').filter(f => f.endsWith('.js')).map(f => fs.readFileSync('src/' + f, 'utf8')).join('\n');
+  confere('nenhuma caixa do sistema: aviso, confirmação e pergunta usam a janela do app',
+    !/(^|[^\w.])(alert|confirm|prompt)\(/m.test(fontes) && /<dialog id="dlg2"/.test(html) && /const confirmar = /.test(fontes));
   const fComp = fs.readFileSync('src/80-compartilhado.js', 'utf8');
   confere('Pix parcial pergunta antes de baixar e o acerto ligado a gasto dividido vira neutro',
     /function pixSugestoesCompartilhado/.test(fComp) && /function pixAcertoNeutro/.test(fComp) &&

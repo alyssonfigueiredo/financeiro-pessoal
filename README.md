@@ -411,14 +411,26 @@ Também nesta versão: erro de atualização e de pareamento diz o motivo e o
 que fazer, quem gera o código de pareamento vê a outra pessoa aparecer
 sozinha, e tocar duas vezes em Dividir não lança o gasto em dobro.
 
-### Acertos e ícone (v2.0.20)
+### Acertos, grupos, parcelas e janelas (v2.0.20)
 
-**Já paguei** agora avisa o app da outra pessoa e baixa a dívida dos dois
-lados (os dois na v2.0.20; com app antigo do outro lado, continua valendo
-só no seu até a pessoa tocar em Recebi). Pagamento acima do devido fica
-como crédito e abate o próximo gasto. Em grupo, o centavo que sobra da
-divisão fica com quem pagou. Toda janela tem um botão de fechar no topo, e
-o ícone do app acompanha o visual novo.
+- **Já paguei** avisa o app da outra pessoa e baixa a dívida dos dois lados
+  (os dois na v2.0.20; com app antigo do outro lado, vale só no seu até a
+  pessoa tocar em Recebi). Pagamento acima do devido fica como crédito e
+  abate o próximo gasto.
+- **Pix de valor diferente do saldo**: o app não baixa sozinho, pergunta em
+  Dividir se é acerto. O app acha o Pix pelo nome da pessoa na descrição.
+- **Grupo de três ou mais**: quem recebe um gasto de grupo vê quantas
+  pessoas o grupo tem e com quem falta parear, e só divide no grupo depois
+  de parear com todos. O centavo que sobra da divisão fica com quem pagou.
+- **Gasto dividido conta só a sua parte** nos totais do mês, nas categorias
+  e no orçamento. O Extrato segue com o valor cheio e mostra "sua parte".
+  O Pix que acerta esse gasto vira neutro, não receita. Vale para o que for
+  dividido a partir desta versão; o que já estava dividido não muda.
+- **Parcelas do cartão**: em Você, Automações e alertas, a opção "Contar
+  cada parcela do cartão no mês da fatura" faz toda parcela entrar como
+  despesa do mês em que aparece. Vem desligada, como era antes.
+- Avisos, confirmações e perguntas usam uma janela do próprio app, e toda
+  janela tem um botão de fechar no topo. O ícone acompanha o visual novo.
 
 ### Parcelas e receitas (correção da v2.0)
 

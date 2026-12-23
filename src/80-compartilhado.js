@@ -273,7 +273,7 @@ async function ligarCompartilhado() {
       const sucesso = 'Pareado com ' + r2.nome + '. Agora toque num gasto no ' +
         'Extrato e divida: o aviso vai sozinho para o app dele(a).';
       avisarPareamento(sucesso);
-      alert(sucesso);
+      avisar(sucesso);
       render();
     } catch (e) {
       let detalhe = String(e.message || e).trim();
@@ -287,7 +287,7 @@ async function ligarCompartilhado() {
             'confira sua internet e toque em Parear de novo.'
           : ' Confira sua internet e toque em Parear de novo.';
       avisarPareamento('Não consegui parear: ' + detalhe + proximo);
-      alert('Não consegui parear: ' + detalhe + proximo);
+      avisar('Não consegui parear: ' + detalhe + proximo);
     } finally {
       if (botao.isConnected) {
         botao.disabled = false; botao.textContent = 'Parear com esse código';
@@ -298,32 +298,32 @@ async function ligarCompartilhado() {
     b.addEventListener('click', async () => {
       const p = r.parceiros.find(x => x.id === b.dataset.par);
       const texto = textoAcertoCompartilhado(p);
-      try { await navigator.clipboard.writeText(texto); alert('Texto do acerto copiado:\n\n' + texto); }
-      catch { prompt('Copie o texto do acerto:', texto); }
+      try { await navigator.clipboard.writeText(texto); avisar('Texto do acerto copiado:\n\n' + texto); }
+      catch { copiarNaMao(texto); }
     }));
   document.querySelectorAll('.comp-acerto-paguei').forEach(b =>
     b.addEventListener('click', async () => {
       const p = r.parceiros.find(x => x.id === b.dataset.par);
-      if (!confirm('Registrar que você pagou ' + fmt(-p.saldo) + ' para ' + p.nome + '?')) return;
+      if (!await confirmar('Registrar que você pagou ' + fmt(-p.saldo) + ' para ' + p.nome + '?')) return;
       b.disabled = true; b.textContent = 'Aguarde...';
       try {
         await apiSync('/api/compartilhado/acerto', { method: 'POST',
           body: JSON.stringify({ parceiroId: p.id, valor: -p.saldo, data: hojeISO() }) });
         await atualizarCompartilhado(false); render();
-        alert('Acerto registrado. Saldo com ' + p.nome + ' zerado.');
-      } catch (e) { b.disabled = false; alert('Não consegui registrar: ' + e.message); }
+        avisar('Acerto registrado. Saldo com ' + p.nome + ' zerado.');
+      } catch (e) { b.disabled = false; avisar('Não consegui registrar: ' + e.message); }
     }));
   document.querySelectorAll('.comp-desparear').forEach(b =>
     b.addEventListener('click', async () => {
       const p = r.parceiros.find(x => x.id === b.dataset.par);
-      if (!confirm('Desparear de ' + p.nome + '? O histórico continua aqui, ' +
+      if (!await confirmar('Desparear de ' + p.nome + '? O histórico continua aqui, ' +
         'mas nenhum aviso novo atravessa entre os apps.')) return;
       b.disabled = true; b.textContent = 'Aguarde...';
       try {
         await apiSync('/api/compartilhado/desparear', { method: 'POST',
           body: JSON.stringify({ parceiroId: p.id }) });
         await atualizarCompartilhado(false); render();
-      } catch (e) { b.disabled = false; alert('Não consegui desparear: ' + e.message); }
+      } catch (e) { b.disabled = false; avisar('Não consegui desparear: ' + e.message); }
     }));
   // Passo pronto para liberar o webhook no Access, para copiar e mandar.
   const textoPassoAccess = (host, paraOutro) =>
@@ -468,7 +468,7 @@ async function ligarCompartilhado() {
         body: JSON.stringify({ nome, teto: parseFloat($('#comp-grupo-teto').value) || 0,
           parceiroIds: ids }) });
       await atualizarCompartilhado(false); render();
-      alert('Grupo "' + nome + '" criado. Ao dividir um gasto, escolha o grupo e entra igual para todos.');
+      avisar('Grupo "' + nome + '" criado. Ao dividir um gasto, escolha o grupo e entra igual para todos.');
     } catch (e) { botao.disabled = false; msg('Não consegui criar o grupo: ' + e.message); }
   });
 }

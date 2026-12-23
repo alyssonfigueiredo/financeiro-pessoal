@@ -66,7 +66,7 @@ function ligarCategorias() {
       const categoria = criarCategoria($('#cat-nova-nome').value,
         $('#cat-nova-cor').value, $('#cat-nova-orcamento').value);
       await salvar(); render();
-      alert('Categoria "' + categoria.name + '" criada. Ela já aparece ao corrigir movimentações, nos filtros e no orçamento.');
+      avisar('Categoria "' + categoria.name + '" criada. Ela já aparece ao corrigir movimentações, nos filtros e no orçamento.');
     } catch (e) {
       ev.currentTarget.disabled = false; ev.currentTarget.textContent = 'Criar categoria';
       if (msg) msg.textContent = e.message;
@@ -87,7 +87,7 @@ function ligarCategorias() {
         try {
           editarCategoria(c.id, $('#ce-nome', dlg).value, $('#ce-cor', dlg).value, $('#ce-orcamento', dlg).value);
           await salvar(); fecharDlg(); render();
-        } catch (e) { alert(e.message); }
+        } catch (e) { avisar(e.message); }
       };
     }));
   document.querySelectorAll('.cat-excluir').forEach(b =>
@@ -98,12 +98,12 @@ function ligarCategorias() {
       const aviso = qtd
         ? 'Excluir "' + c.name + '"? As ' + qtd + ' movimentações dela vão para Outros.'
         : 'Excluir a categoria "' + c.name + '"? Ela não tem movimentações.';
-      if (!confirm(aviso)) return;
+      if (!await confirmar(aviso)) return;
       try {
         const movidas = excluirCategoria(c.id);
         await salvar(); render();
-        alert('Categoria excluída' + (movidas ? '; ' + movidas + ' movimentações foram para Outros.' : '.'));
-      } catch (e) { alert(e.message); }
+        avisar('Categoria excluída' + (movidas ? '; ' + movidas + ' movimentações foram para Outros.' : '.'));
+      } catch (e) { avisar(e.message); }
     }));
 }
 
@@ -161,7 +161,7 @@ async function listarBackups() {
     ).join('');
     document.querySelectorAll('.auto-restaurar').forEach(botao =>
       botao.addEventListener('click', async () => {
-        if (!confirm('Restaurar este backup? Ele substitui os dados atuais deste aparelho.')) return;
+        if (!await confirmar('Restaurar este backup? Ele substitui os dados atuais deste aparelho.')) return;
         botao.disabled = true; botao.textContent = 'Aguarde...';
         try {
           const r2 = await apiSync('/api/backups/' + botao.dataset.backup);
@@ -170,7 +170,7 @@ async function listarBackups() {
             planejamento: r2.dados.planejamento || dados.planejamento,
             automacoes: r2.dados.automacoes || dados.automacoes };
           await salvar();
-          alert('Backup restaurado com ' + movs().length + ' movimentações.');
+          avisar('Backup restaurado com ' + movs().length + ' movimentações.');
           mesAtual = null; view = 'inicio'; render();
         } catch (e) {
           botao.disabled = false; botao.textContent = 'Restaurar';
@@ -327,7 +327,7 @@ function ligarAutomacoes() {
   if (caixa) caixa.addEventListener('change', async () => {
     prefsAuto().atualizacaoAutomatica = caixa.checked;
     await salvar();
-    alert(caixa.checked
+    avisar(caixa.checked
       ? 'Atualização automática ligada, como já vem por padrão. Ao abrir, se houver versão nova e o token estiver ativado, o app atualiza sozinho e avisa.'
       : 'Atualização automática desligada. Volta a ser só pelo botão.');
   });
@@ -335,29 +335,29 @@ function ligarAutomacoes() {
     const botao = ev.currentTarget;
     const tela = prefsAuto().telaAnterior;
     const versao = tela || prefsAuto().versaoAnterior;
-    if (!versao || !confirm('Voltar para a versão ' + versao + '? Dados e conexões ficam.')) return;
+    if (!versao || !await confirmar('Voltar para a versão ' + versao + '? Dados e conexões ficam.')) return;
     botao.disabled = true; botao.textContent = 'Aguarde, voltando...';
     try {
       if (tela) {
         // Só a tela mudou: volta travando a tela anterior, sem token.
         await travarTela(tela);
         prefsAuto().telaAnterior = null; await salvar();
-        alert('A tela volta para a versão ' + tela + ' e fica travada nela. Feche e reabra o app. Para seguir a mais nova de novo, use Você, Atualização do app.');
+        avisar('A tela volta para a versão ' + tela + ' e fica travada nela. Feche e reabra o app. Para seguir a mais nova de novo, use Você, Atualização do app.');
         return;
       }
       const r = await apiSync('/api/voltar', { method: 'POST', body: JSON.stringify({ versao }), prazo: 180000 });
       prefsAuto().atualizacaoAutomatica = false; prefsAuto().versaoAnterior = null;
       await salvar();
-      alert('Versão ' + r.para + ' publicada de volta. A atualização automática foi desligada. Feche e reabra o app.');
+      avisar('Versão ' + r.para + ' publicada de volta. A atualização automática foi desligada. Feche e reabra o app.');
     } catch (e) {
       botao.disabled = false;
-      alert('Não consegui voltar: ' + e.message);
+      avisar('Não consegui voltar: ' + e.message);
     }
   });
   $('#desfazer-retroativo')?.addEventListener('click', async (ev) => {
     ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde...';
     const n = await desfazerRetroativo();
-    alert(n + ' movimentações voltaram à classificação anterior.');
+    avisar(n + ' movimentações voltaram à classificação anterior.');
     render();
   });
   $('#boleto-ler')?.addEventListener('click', () => {
@@ -379,19 +379,19 @@ function ligarAutomacoes() {
     $('#cp-salvar', dlg).onclick = async () => {
       const valor = parseFloat($('#cp-valor', dlg).value);
       if (!($('#cp-desc', dlg).value.trim()) || !(valor > 0) || !$('#cp-venc', dlg).value) {
-        alert('Confira descrição, valor e vencimento.'); return;
+        avisar('Confira descrição, valor e vencimento.'); return;
       }
       prefsAuto().contasPagar.push({ id: 'cp-' + Date.now(),
         descricao: $('#cp-desc', dlg).value.trim(), valor,
         vencimento: $('#cp-venc', dlg).value, paga: false });
       await salvar(); fecharDlg(); render();
-      alert('Conta a pagar salva. Ela entra nos avisos e na previsão do mês.');
+      avisar('Conta a pagar salva. Ela entra nos avisos e na previsão do mês.');
     };
   });
   document.querySelectorAll('.auto-pagar').forEach(b =>
     b.addEventListener('click', async () => {
       const conta = prefsAuto().contasPagar.find(c => String(c.id) === String(b.dataset.conta));
-      if (!conta || !confirm('Marcar "' + conta.descricao + '" como paga e lançar a despesa de hoje?')) return;
+      if (!conta || !await confirmar('Marcar "' + conta.descricao + '" como paga e lançar a despesa de hoje?')) return;
       conta.paga = true;
       dados.movimentacoes.push({ id: 'manual-' + Date.now(), date: hojeISO(),
         desc: conta.descricao, amount: -Math.abs(conta.valor),
