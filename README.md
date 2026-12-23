@@ -115,14 +115,15 @@ só para a variável secreta.
 
 Abra o endereço do app no Safari, entre com o código do e-mail, toque em
 **Compartilhar, Adicionar à Tela de Início**. Abra pelo ícone novo, toque em
-**Começar agora**, vá em **Ajustes, Conectar Meu Pluggy** e autorize cada
-conta. Depois toque em **Atualizar pelos bancos agora**.
+**Começar** e em **Conectar meus bancos**, depois em **Conectar Meu Pluggy**,
+e autorize cada conta. Depois toque em **Atualizar pelos bancos agora**.
 
 Pronto: o app atualiza sozinho ao abrir, no máximo a cada 12 horas.
 
 ## Atualização com um toque
 
-Quando sair versão nova, o app avisa em **Ajustes, Atualização do app** e,
+Quando sair versão nova, o app avisa em **Você, Atualização do app**
+(Você é o botão no canto de cima do Início) e,
 com um toque em **Atualizar agora**, a sua cópia baixa os arquivos da
 release oficial e publica o deploy ela mesma. Nada atualiza sozinho sem o
 seu toque, e dados, conexões com os bancos, variáveis e senhas ficam como
@@ -143,16 +144,14 @@ Para ligar, uma única vez (o instalador automático já oferece):
    código do app só cria, pelo nome, as duas aplicações separadas de Bypass
    da lista fixa (`api/muse/compartilhado/webhook` e, com Modo Muse,
    `api/muse`); nunca altera nem apaga outra aplicação, nunca toca na
-   aplicação principal nem nas políticas dela, e registra o que fez em
-   Dividir, Pessoas. O token fica só como secret do projeto. Se preferir
+   aplicação principal nem nas políticas dela, e registra o que fez em Dividir, Pessoas e grupos. O token fica só como secret do projeto. Se preferir
    não dar essa permissão, crie as liberações na mão (veja Compartilhado).
 2. No seu projeto Pages, **Settings, Variables and secrets** (produção),
    guarde o token como **Secret** com o nome `CF_API_TOKEN` e crie as
    variáveis `CF_ACCOUNT_ID` (o ID da sua conta do Cloudflare) e
    `CF_PAGES_PROJECT` (o nome do projeto, ex.: `financeiro-pessoal`).
 3. Publique uma vez para as variáveis valerem (rodar o instalador de novo
-   serve, ou um deploy pelo painel). Daí em diante, atualizar é um toque
-   nos Ajustes.
+   serve, ou um deploy pelo painel). Daí em diante, atualizar é um toque em Você, Atualização do app.
 
 O token fica só como secret no seu projeto: ele nunca aparece no app, no
 código nem nas respostas do servidor. Se um dia quiser desligar, apague a
@@ -167,7 +166,7 @@ pedindo ao seu Muse.
 - A API só responde para o e-mail configurado, atrás do Access
 - O Pluggy acessa suas contas em modo somente leitura pelo Open Finance;
   você pode revogar quando quiser no Meu Pluggy ou no seu banco
-- Faça backup de tempos em tempos em **Ajustes, Exportar backup**: apagar o
+- Faça backup de tempos em tempos em **Você, Backup e exportação**: apagar o
   app apaga os dados do aparelho
 - O Client Secret do Pluggy expira em cerca de 180 dias: quando vencer,
   gere outro no Dashboard, atualize a variável secreta e publique de novo
@@ -226,7 +225,7 @@ nos dois ao mesmo tempo, vale a alteração sincronizada por último.
 
 ## Automações e categorias (v1.8)
 
-- **Categorias suas**: em Ajustes, Categorias, crie categoria com nome, cor
+- **Categorias suas**: em Você, Categorias, crie categoria com nome, cor
   e orçamento mensal, renomeie, mude cor/orçamento ou exclua. Excluir move
   as movimentações para Outros, com confirmação. Categoria nova aparece na
   hora nos seletores, filtros, tela inicial e regras.
@@ -242,25 +241,20 @@ nos dois ao mesmo tempo, vale a alteração sincronizada por último.
 - **Resumo da semana** na tela inicial e, no Modo Muse, em
   `GET /api/muse/resumo-semanal`, com maiores gastos, alertas e previsão.
 - **Classificação que aprende**: ao corrigir uma movimentação, o app oferece
-  aplicar às parecidas, mostra quantas mudaram e permite desfazer nos
-  Ajustes. Pessoas recorrentes no Pix aparecem como sugestão, nunca como
+  aplicar às parecidas, mostra quantas mudaram e permite desfazer em Você, Automações e alertas. Pessoas recorrentes no Pix aparecem como sugestão, nunca como
   reclassificação silenciosa.
-- **Conta a pagar pelo boleto**: cole o texto do e-mail ou boleto nos
-  Ajustes; o app tenta achar valor, vencimento e descrição e você confirma.
+- **Conta a pagar pelo boleto**: cole o texto do e-mail ou boleto em Você, Automações e alertas; o app tenta achar valor, vencimento e descrição e você confirma.
   Foto de comprovante pode ficar anexada ao lançamento manual; o app não lê
   a foto (sem OCR), os campos continuam manuais.
 - **Backup automático semanal**: ao sincronizar, uma vez por semana, o app
-  guarda uma cópia datada no seu D1 e mantém as últimas 8. Listar e
-  restaurar fica nos Ajustes, com confirmação antes de substituir os dados
+  guarda uma cópia datada no seu D1 e mantém as últimas 8. Listar e restaurar fica em Você, Automações e alertas, com confirmação antes de substituir os dados
   do aparelho.
 - **Atualização automática**: ligada por padrão, sem precisar tocar. Ao
   abrir, com o token de atualização ativado, o app confere e publica a
-  versão nova em segundo plano, com aviso discreto na tela. Nos Ajustes dá
-  para desligar e voltar à versão anterior com um toque. Se uma atualização
+  versão nova em segundo plano, com aviso discreto na tela. Em Você, Automações e alertas, dá para desligar e voltar à versão anterior com um toque. Se uma atualização
   falhar, ele espera um dia antes de tentar de novo. Sem o token ativado,
-  nada trava: os Ajustes mostram como ativar uma única vez.
-- **Webhook do Pluggy (opcional)**: cadastre no Pluggy a URL mostrada nos
-  Ajustes, `https://SEU-APP.pages.dev/api/webhook/pluggy`. Ao receber o
+  nada trava: a página Você mostra como ativar uma única vez.
+- **Webhook do Pluggy (opcional)**: cadastre no Pluggy a URL mostrada em Você, Automações e alertas, `https://SEU-APP.pages.dev/api/webhook/pluggy`. Ao receber o
   evento, o servidor sincroniza as conexões já vinculadas, com trava de
   2 minutos entre disparos. Limite honesto: o corpo do evento não é usado
   nem confiado; ele só dispara a sincronização. Para exigir segredo, guarde
@@ -269,15 +263,14 @@ nos dois ao mesmo tempo, vale a alteração sincronizada por último.
   webhook cadastrado, nada muda: sincroniza ao abrir e pelo botão.
 - **Tour guiado**: no primeiro acesso, um tour curto destaca os elementos
   reais da tela, com avançar, voltar e pular. Depois de concluído ou pulado
-  ele não aparece de novo; dá para rever em Ajustes, Ver tour de novo.
+  ele não aparece de novo; dá para rever em Você, Tour e ajuda.
 
 ## Planejamento (v1.9)
 
 Em **Planejar**, e com cartões na tela inicial:
 
 - **Metas**: nome, valor alvo, prazo e já guardado; o app calcula o aporte
-  mensal, mostra progresso e previsão de conclusão. Aporte manual nos
-  Ajustes ou marcando uma movimentação como aporte de meta.
+  mensal, mostra progresso e previsão de conclusão. Aporte manual em Planejar ou marcando uma movimentação como aporte de meta.
 - **Simulador de compra parcelada**: valor, parcelas, entrada e mês inicial;
   mostra impacto mês a mês comparado à previsão de saldo, sem lançar nada.
   Se confirmar, vira contas a pagar previstas.
@@ -291,7 +284,7 @@ Em **Planejar**, e com cartões na tela inicial:
   aparece na tela inicial, com ignorar e correção pela movimentação.
 - **Previsão de fatura**: com o dia de fechamento informado, soma o ciclo
   atual, parcelas que entram e projeta o fechamento; alerta se passar do
-  limite que você definir nos Ajustes.
+  limite que você definir em Planejar.
 - **Orçamento sugerido**: média dos últimos três meses por categoria + 10%,
   com a base do cálculo visível; aplicar tudo ou por categoria, sempre com
   confirmação.
@@ -303,8 +296,9 @@ Em **Planejar**, e com cartões na tela inicial:
 - **Modo viagem**: destino, datas e teto total/diário; gasto por dia,
   restante e dias acima do teto na tela inicial. Câmbio é manual, informado
   por você; o app não busca cotação externa.
-- **Divisão de despesa**: toque numa despesa, Editar, Dividir com quem não usa o app, informe as
-  pessoas; o texto e o link de cobrança ficam prontos nos Ajustes. Pix
+- **Divisão de despesa**: toque numa despesa, abra Editar categoria, meta ou apagar,
+  toque em Dividir com quem não usa o app e informe as pessoas; o texto e o
+  link de cobrança ficam prontos em Planejar, Divisões de despesa. Pix
   recebido compatível baixa a divisão; se houver mais de um candidato do
   mesmo valor, nada baixa sozinho e o app avisa a ambiguidade.
 
@@ -313,10 +307,10 @@ Em **Planejar**, e com cartões na tela inicial:
 Divida gastos com outra pessoa que também usa o Financeiro, tipo Splitwise,
 sem servidor central: os dois apps conversam direto um com o outro.
 
-1. Em **Dividir** (botão no Início), abra Pessoas, escreva seu nome e toque em **Gerar
+1. Na aba **Dividir**, toque em **Pessoas e grupos**, escreva seu nome e toque em **Gerar
    código para mandar**. Mande o código para a outra pessoa. Vale 24 horas
    e uma vez só.
-2. A outra pessoa cola o código no app dela, em Dividir, Pessoas, e
+2. A outra pessoa cola o código no app dela, em Dividir, Pessoas e grupos, e
    toca em **Parear com esse código**. Pronto: os dois ficam ligados.
 3. Toque num gasto em **Extrato** e escolha a pessoa em **Dividir com**.
    Divisão igual é o padrão; dá para ajustar a parte da outra pessoa.
@@ -349,10 +343,35 @@ Privacidade: só atravessa o gasto que você marcar como dividido, com
 descrição, valor, data e partes. Nada de extrato, conta ou cartão. Os
 avisos são assinados com um segredo do pareamento guardado só no servidor
 de cada um; aviso repetido é ignorado e, se o outro app estiver fora, fica
-na fila e reenvia sozinho, com estado visível nos Ajustes. No Modo Muse,
+na fila e reenvia sozinho, com estado visível na aba Dividir. No Modo Muse,
 `GET /api/muse/compartilhado` traz parceiros, pendências, grupos e
 histórico para o Muse avisar; o resumo semanal também inclui as
 pendências compartilhadas.
+
+### Telas novas, ajuste de gasto e leitor de cupom (v2.0.19)
+
+Visual novo, com tema escuro, claro ou automático (em Você, Aparência). A
+barra de baixo passa a ter cinco abas: Início, Extrato, Cartões, Planejar e
+Dividir. Os antigos Ajustes viraram a página **Você**, aberta pelo botão no
+canto de cima do Início. O botão de lançar fica no Início (Lançar) e
+flutuando no Extrato e em Cartões.
+
+Em **Dividir**, o topo mostra um número só (a receber, a pagar ou tudo
+acertado), cada pessoa tem um perfil e os gastos aparecem em cartões: em
+aberto, por mês e histórico. Tocar num gasto abre a ficha. Quem recebeu o
+gasto pode **Pedir ajuste** ou **Recusar**, com motivo; quem lançou pode
+**Corrigir o valor** ou **Cancelar gasto**. Gasto que já entrou em acerto
+não muda: lance a diferença como gasto novo. Os dois precisam estar na
+v2.0.19 ou mais nova.
+
+**Ler cupom ou nota**: cole o texto do cupom (ou use o Escanear Texto do
+iPhone na caixa) e o app separa itens e valores, no aparelho, sem serviço
+de fora. Marque de quem é cada item; desconto e taxa de serviço entram na
+proporção. Confira a lista antes de dividir: a leitura depende do texto.
+
+Também nesta versão: erro de atualização e de pareamento diz o motivo e o
+que fazer, quem gera o código de pareamento vê a outra pessoa aparecer
+sozinha, e tocar duas vezes em Dividir não lança o gasto em dobro.
 
 ### Parcelas e receitas (correção da v2.0)
 
@@ -388,8 +407,7 @@ de linha ou como link completo com `?parear=`. Erro de pareamento aparece
 em aviso visível com o que fazer em seguida, por exemplo pedir um código
 novo quando o código não é reconhecido.
 
-Se um lado mostrar a pessoa pareada e o outro não, abra Ajustes,
-Compartilhado: o estado recarrega do servidor sem cache e o app confere o
+Se um lado mostrar a pessoa pareada e o outro não, abra Dividir, Pessoas e grupos: o estado recarrega do servidor sem cache e o app confere o
 pareamento sozinho, recriando o registro que faltar sem código novo. O botão
 **Conferir pareamento** faz a mesma conferência na hora e mostra o resultado.
 

@@ -94,7 +94,7 @@ async function sincronizar(env, dias, origem = 'app') {
   const apiKey = await pluggyAuth(env);
   const { results: itens } = await db.prepare('SELECT item_id, nome FROM itens').all();
   if (!itens.length) {
-    throw new Error('nenhuma conexão Meu Pluggy vinculada ainda: use o botão Conectar nos Ajustes do app');
+    throw new Error('nenhuma conexão Meu Pluggy vinculada ainda: use o botão Conectar Meu Pluggy em Você, Bancos e sincronização');
   }
   const hoje = dataSP(new Date().toISOString());
   const desde = new Date(Date.now() - dias * 86400000).toISOString().slice(0, 10);
@@ -208,7 +208,7 @@ async function sincronizar(env, dias, origem = 'app') {
    não mexe em variáveis, secrets, bindings nem no banco D1: só troca os
    arquivos do app. Nada atualiza sem o toque: conferir é leitura, publicar
    é só pelo botão nos Ajustes, atrás do Access e do e-mail permitido. */
-const VERSAO_ATUAL = '2.0.18';
+const VERSAO_ATUAL = '2.0.19';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],
@@ -500,7 +500,7 @@ async function baixarArquivoDaTag(tag, caminho) {
 
 async function atualizarApp(env, tagAlvo = null) {
   if (!atualizacaoConfigurada(env)) {
-    throw new Error('atualização com um toque ainda não ativada nesta cópia: falta o token do Cloudflare guardado como secret CF_API_TOKEN, com CF_ACCOUNT_ID e CF_PAGES_PROJECT. Veja a instrução nos Ajustes.');
+    throw new Error('atualização com um toque ainda não ativada nesta cópia: falta o token do Cloudflare guardado como secret CF_API_TOKEN, com CF_ACCOUNT_ID e CF_PAGES_PROJECT. Veja a instrução em Você, Atualização do app.');
   }
   let rel;
   if (tagAlvo) {

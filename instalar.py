@@ -179,7 +179,7 @@ def main():
     token_cf = getpass.getpass("Token do Cloudflare (Enter para pular e fazer na mão): ").strip()
     print("\nAtualização com um toque (opcional, recomendado): com um token")
     print("guardado como secret na sua cópia, o app avisa quando sair versão")
-    print("nova e atualiza com um toque nos Ajustes, sem baixar ZIP nem rodar")
+    print("nova e atualiza com um toque em Você, sem baixar ZIP nem rodar")
     print("o instalador de novo. Crie esse token em dash.cloudflare.com,")
     print("My Profile, API Tokens, Create Token, com duas permissões, só na")
     print("sua conta: Account > Cloudflare Pages > Edit e Account > Access:")
@@ -247,7 +247,7 @@ def main():
             print("  [seco] gravaria CF_ACCOUNT_ID e CF_PAGES_PROJECT no projeto")
         else:
             configurar_variaveis_atualizacao(token_atualizacao, conta_id, PROJETO)
-        print("Atualização com um toque ativa: o app avisa nos Ajustes quando")
+        print("Atualização com um toque ativa: o app avisa em Você quando")
         print("sair versão nova e atualiza com um toque, preservando seus dados.")
 
     print("\n5. Publicando de novo, já com as variáveis...")
@@ -274,7 +274,7 @@ Pronto. Falta só conectar os bancos:
 
 Abra https://{dominio} no Safari do iPhone, entre com o código do
 e-mail, Compartilhar > Adicionar à Tela de Início. Abra pelo ícone,
-toque em Começar agora e conecte seus bancos em Ajustes.
+toque em Começar e em Conectar meus bancos.
 """)
     else:
         print(f"""
@@ -292,7 +292,7 @@ A. Feche o acesso só para você, no painel do Cloudflare:
 
 B. Abra https://{dominio} no Safari do iPhone, entre com o código do
    e-mail, Compartilhar > Adicionar à Tela de Início. Abra pelo ícone,
-   toque em Começar agora e conecte seus bancos em Ajustes.
+   toque em Começar e em Conectar meus bancos.
 """)
     if not token_atualizacao:
         print("Atualização com um toque ficou desligada. Para ligar depois:")
@@ -300,7 +300,7 @@ B. Abra https://{dominio} no Safari do iPhone, entre com o código do
         print("Access: Apps and Policies > Edit, guarde como")
         print("secret CF_API_TOKEN no projeto e crie as variáveis CF_ACCOUNT_ID")
         print("e CF_PAGES_PROJECT em produção; publique uma vez para valer.")
-        print("Os Ajustes do app também explicam o passo a passo.")
+        print("A página Você do app também explica o passo a passo.")
     if usar_muse:
         print("Sua chave do Modo Muse (guarde no cofre do seu Muse, não compartilhe):")
         print(muse_token)

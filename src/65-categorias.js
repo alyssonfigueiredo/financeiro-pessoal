@@ -208,7 +208,7 @@ function organizarAjustes() {
   if (!cards.length) return;
   const busca = document.createElement('label');
   busca.className = 'busca-cx';
-  busca.innerHTML = ic('busca') + '<input id="ajustes-busca" type="search" aria-label="Buscar nos Ajustes" ' +
+  busca.innerHTML = ic('busca') + '<input id="ajustes-busca" type="search" aria-label="Buscar em Você" ' +
     'placeholder="Buscar: backup, categoria, tour...">';
   (app.querySelector(':scope > .fixo') || app.firstChild).after(busca);
   const secoes = {};

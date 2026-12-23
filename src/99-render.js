@@ -198,7 +198,7 @@ function cabecalho(vazio) {
   const pagina = !PRINCIPAIS.includes(view);
   cab.className = pagina ? 'pagina' : (view === 'inicio' && !vazio ? 'ola' : '');
   if (!dados) {
-    cab.innerHTML = texto('', '') + '<div class="cab-acoes">' + (view === 'ajustes' ? '' : rb('ir-ajustes', 'ajustes', 'Ajustes')) + '</div>';
+    cab.innerHTML = texto('', '') + '<div class="cab-acoes">' + (view === 'ajustes' ? '' : rb('ir-ajustes', 'ajustes', 'Você')) + '</div>';
     if (view !== 'ajustes') return;
   }
   const voltar = rb('voltar', 'seta-e', 'Voltar');
