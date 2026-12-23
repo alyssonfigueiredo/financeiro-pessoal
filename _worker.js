@@ -748,7 +748,8 @@ async function compEstado(db) {
 // Junta em três vias: base (o que eu li), meu (como deixei) e deles (o que
 // está gravado agora). Item novo de qualquer lado fica; item que um lado
 // apagou continua apagado; item que só um lado mexeu vale o desse lado; se
-// os dois mexeram no mesmo item, vale o meu (o mais recente).
+// os dois mexeram no mesmo item, junta campo a campo: o que eu mudei vale o
+// meu, o resto vale o deles (um marcou o envio, o outro registrou um pedido).
 function compJuntar(meu, base, deles) {
   for (const [campo, chave] of Object.entries(COMP_LISTAS)) {
     const b = new Map((base[campo] || []).map(x => [x[chave], JSON.stringify(x)]));
@@ -758,7 +759,16 @@ function compJuntar(meu, base, deles) {
       const k = x[chave];
       if (m.has(k)) {
         const meuItem = m.get(k);
-        saida.push(JSON.stringify(meuItem) === b.get(k) ? x : meuItem);
+        if (JSON.stringify(meuItem) === b.get(k)) saida.push(x);
+        else if (!b.has(k) || JSON.stringify(x) === b.get(k)) saida.push(meuItem);
+        else {
+          const antes = JSON.parse(b.get(k)), junto = { ...x };
+          for (const c of new Set([...Object.keys(antes), ...Object.keys(meuItem)])) {
+            if (JSON.stringify(meuItem[c]) === JSON.stringify(antes[c])) continue;
+            if (c in meuItem) junto[c] = meuItem[c]; else delete junto[c];
+          }
+          saida.push(junto);
+        }
         m.delete(k);
       } else if (!b.has(k)) saida.push(x);
     }
@@ -771,22 +781,35 @@ function compJuntar(meu, base, deles) {
     if (campo in deles) meu[campo] = deles[campo]; else delete meu[campo];
   }
 }
-async function compSalvar(db, e) {
+// estrito: em vez de juntar, devolve false quando alguém gravou no meio.
+async function compSalvar(db, e, estrito) {
   for (let tentativa = 0; tentativa < 6; tentativa++) {
     const base = COMP_BASE.get(e) || { json: null, marca: null };
     const texto = JSON.stringify(e);
-    if (base.json === texto) return;
+    if (base.json === texto) return true;
     const marca = new Date().toISOString() + '#' + compId('r');
     const r = base.marca == null
       ? await db.prepare('INSERT OR IGNORE INTO comp_estado (id, json, updated_at) VALUES (1, ?, ?)')
           .bind(texto, marca).run()
       : await db.prepare('UPDATE comp_estado SET json = ?, updated_at = ? WHERE id = 1 AND updated_at = ?')
           .bind(texto, marca, base.marca).run();
-    if (r?.meta?.changes) { COMP_BASE.set(e, { json: texto, marca }); return; }
+    if (r?.meta?.changes) { COMP_BASE.set(e, { json: texto, marca }); return true; }
+    if (estrito) return false;
     const linha = await db.prepare('SELECT json, updated_at FROM comp_estado WHERE id = 1').first();
     compJuntar(e, compNormalizar(base.json ? JSON.parse(base.json) : {}),
       compNormalizar(linha ? JSON.parse(linha.json) : {}));
     COMP_BASE.set(e, { json: linha ? linha.json : null, marca: linha ? linha.updated_at : null });
+  }
+  throw new Error('não consegui gravar o Compartilhado agora. Tente de novo em instantes.');
+}
+// Mudança que decide olhando o estado (recusar, cancelar, ajustar): se alguém
+// gravou no meio, lê de novo e decide outra vez, em vez de juntar. Assim um
+// acerto que chegou no mesmo instante não é desfeito por uma recusa.
+async function compMudar(db, fn) {
+  for (let tentativa = 0; tentativa < 6; tentativa++) {
+    const e = await compEstado(db);
+    const r = fn(e) || {};
+    if (r.parar || await compSalvar(db, e, true)) return { e, r };
   }
   throw new Error('não consegui gravar o Compartilhado agora. Tente de novo em instantes.');
 }
@@ -876,13 +899,23 @@ function compResumo(e) {
       saldo: g.parceiroIds.reduce((s, id) => s + compSaldoParceiro(e, id, g.id), 0),
       eventos: unicos.length };
   });
+  // Todo gasto em aberto vai para a tela, para a lista fechar com o saldo; do
+  // que já foi baixado, recusado ou cancelado, só os mais recentes.
+  const recentes = [...e.eventos].sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
+  const emAberto = recentes.filter(ev => ev.tipo === 'gasto' && ev.status === 'pendente');
+  const fechados = recentes.filter(ev => !(ev.tipo === 'gasto' && ev.status === 'pendente'));
+  const naTela = new Set([...emAberto, ...fechados.slice(0, Math.max(20, 80 - emAberto.length))]);
   return { ok: true, parceiros, grupos,
-    eventos: [...e.eventos].sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm))).slice(0, 80)
+    eventos: recentes.filter(ev => naTela.has(ev))
       .map(ev => ({ id: ev.id, parceiroId: ev.parceiroId, grupoId: ev.grupoId || null,
         grupoNome: ev.grupoNome || null, tipo: ev.tipo, descricao: ev.descricao, data: ev.data,
         total: ev.total, parteMinha: ev.parteMinha, parteOutro: ev.parteOutro,
         pagador: ev.pagador, status: ev.status, envio: ev.envio || null, criadoEm: ev.criadoEm,
-        chave: ev.chave || null })),
+        chave: ev.chave || null,
+        // O que falta acertar neste gasto, o pedido de ajuste e o desfecho.
+        restante: ev.pagador === 'eu' ? (ev.restanteOutro ?? ev.parteOutro) : (ev.restanteMinha ?? ev.parteMinha),
+        intacto: compIntacto(ev), pedido: ev.pedido || null, fim: ev.fim || null, log: ev.log || [],
+        itens: ev.status === 'pendente' && ev.itens ? ev.itens : null })),
     fila: e.fila.filter(f => f.status !== 'enviado').map(f =>
       ({ id: f.id, parceiroId: f.parceiroId, status: f.status, tentativas: f.tentativas, erro: f.erro || null })),
     pendencias: parceiros.filter(p => p.saldo !== 0),
@@ -895,31 +928,220 @@ async function compEnviar(env, e, item) {
     const r = await compPostar(parceiro.url, parceiro.segredo, item.payload);
     if (!r.ok) throw new Error(r.erro);
     item.status = 'enviado'; item.erro = null; item.enviadoEm = new Date().toISOString();
-    const ev = e.eventos.find(x => x.id === item.payload.eventoId);
+    const ev = compEventoDoAviso(e, item);
     if (ev) ev.envio = 'enviado';
     return true;
   } catch (err) {
     item.status = 'pendente'; item.tentativas = (item.tentativas || 0) + 1;
     item.erro = String(err.message || err).slice(0, 160);
     item.proximaTentativa = new Date(Date.now() + Math.min(3600000, 60000 * item.tentativas)).toISOString();
-    const ev = e.eventos.find(x => x.id === item.payload.eventoId);
+    const ev = compEventoDoAviso(e, item);
     if (ev) ev.envio = item.tentativas >= 5 ? 'falhou' : 'pendente';
     return false;
   }
 }
+// O campo envio do gasto diz quem lançou ('recebido' = a outra pessoa). Aviso
+// de ajuste, recusa ou cancelamento sobre o mesmo gasto não pode mexer nele.
+function compEventoDoAviso(e, item) {
+  if (!/^(gasto-dividido|acerto)/.test(item.payload.tipo || '')) return null;
+  return e.eventos.find(x => x.id === item.payload.eventoId);
+}
 async function compProcessarFila(env, e, forcar) {
+  // Avisos do mesmo gasto chegam na ordem: o cancelamento nunca antes do gasto.
+  const travados = new Set();
   for (const item of e.fila) {
     if (item.status === 'enviado') continue;
-    if (!forcar && item.proximaTentativa && item.proximaTentativa > new Date().toISOString()) continue;
-    await compEnviar(env, e, item);
+    const chave = item.parceiroId + ':' + item.payload.eventoId;
+    if (travados.has(chave)) continue;
+    if (!forcar && item.proximaTentativa && item.proximaTentativa > new Date().toISOString()) { travados.add(chave); continue; }
+    if (!await compEnviar(env, e, item)) travados.add(chave);
   }
   e.fila = e.fila.filter(f => f.status !== 'enviado' ||
     (f.enviadoEm && Date.now() - new Date(f.enviadoEm).getTime() < 86400000));
 }
-function compEnfileirar(e, parceiroId, payload) {
-  if (e.fila.some(f => f.id === payload.eventoId + ':' + parceiroId)) return;
-  e.fila.push({ id: payload.eventoId + ':' + parceiroId, parceiroId, payload,
+function compEnfileirar(e, parceiroId, payload, sufixo) {
+  const id = payload.eventoId + ':' + parceiroId + (sufixo ? ':' + sufixo : '');
+  if (e.fila.some(f => f.id === id)) return;
+  e.fila.push({ id, parceiroId, payload,
     status: 'pendente', tentativas: 0, criadoEm: new Date().toISOString() });
+}
+/* ---------- ajuste, recusa e cancelamento de um gasto dividido ----------
+   Quem recebeu o gasto pode pedir ajuste (com ou sem valor novo) ou recusar.
+   Quem lançou responde ao pedido, corrige os valores ou cancela. Enquanto o
+   pedido está aberto o gasto continua no saldo com o valor original; recusado
+   e cancelado saem do saldo dos dois e ficam no histórico. Só vale para gasto
+   em aberto que ainda não entrou em acerto. */
+const compR2 = v => Math.round(v * 100) / 100;
+const compIntacto = ev => (ev.restanteMinha ?? ev.parteMinha) === ev.parteMinha &&
+  (ev.restanteOutro ?? ev.parteOutro) === ev.parteOutro;
+function compAnotar(ev, por, acao, texto) {
+  ev.log = [...(ev.log || []), { em: new Date().toISOString(), por, acao,
+    texto: String(texto || '').slice(0, 200) }].slice(-8);
+}
+// Valores do ponto de vista deste app. Quem deve precisa ter parte maior que zero.
+function compValoresOk(total, parteMinha, parteOutro, pagador) {
+  if (![total, parteMinha, parteOutro].every(v => Number.isFinite(v) && v >= 0) || !(total > 0)) return false;
+  if (parteMinha + parteOutro > total + 0.05) return false;
+  return (pagador === 'eu' ? parteOutro : parteMinha) > 0;
+}
+function compAplicarValores(ev, total, parteMinha, parteOutro) {
+  const pagoMinha = ev.parteMinha - (ev.restanteMinha ?? ev.parteMinha);
+  const pagoOutro = ev.parteOutro - (ev.restanteOutro ?? ev.parteOutro);
+  ev.total = total; ev.parteMinha = parteMinha; ev.parteOutro = parteOutro;
+  ev.restanteMinha = Math.max(0, compR2(parteMinha - pagoMinha));
+  ev.restanteOutro = Math.max(0, compR2(parteOutro - pagoOutro));
+}
+// Itens do cupom que acompanham o gasto: lista curta e saneada. Lista que
+// não serve é descartada sem recusar o gasto.
+function compItens(lista, mapa) {
+  if (!Array.isArray(lista) || !lista.length || lista.length > 40) return null;
+  const saida = [];
+  for (const it of lista) {
+    const v = compR2(+(it && it.v)), q = it && typeof it.q === 'string' && Object.hasOwn(mapa, it.q) ? mapa[it.q] : null;
+    if (!q || !Number.isFinite(v) || v < 0 || v > 1e7) return null;
+    saida.push({ n: String(it.n || 'Item').slice(0, 40), v, q });
+  }
+  return saida;
+}
+// Ação do dono deste app sobre um gasto. Devolve { erro, status } ou
+// { aviso, sufixo } com o que avisar para a outra pessoa.
+function compAjustar(est, corpo) {
+  const ev = est.eventos.find(x => x.id === corpo.eventoId && x.tipo === 'gasto');
+  if (!ev) return { parar: true, erro: 'gasto não encontrado', status: 404 };
+  const meu = ev.envio !== 'recebido', acao = String(corpo.acao || '');
+  const motivo = String(corpo.motivo || '').trim().slice(0, 300);
+  const recusar = (erro, status) => ({ parar: true, erro, status: status || 400 });
+  if (ev.status === 'recusado' || ev.status === 'cancelado') return { parar: true, repetido: true };
+  // Manter o valor (negar o pedido) vale sempre; mudar o gasto, só enquanto ele não entrou em acerto.
+  const negando = acao === 'responder' && corpo.aceito !== true;
+  if (!negando && (ev.status !== 'pendente' || !compIntacto(ev)))
+    return recusar('este gasto já entrou em um acerto. Para corrigir, lance a diferença como um gasto novo', 409);
+  const agora = new Date().toISOString();
+  const emGrupo = Boolean(ev.grupoId || ev.grupoNome);
+  const base = { parId: ev.parceiroId, eventoId: ev.id };
+  if (acao === 'pedir') {
+    if (meu) return recusar('quem lançou o gasto corrige direto, sem pedir');
+    if (motivo.length < 3) return recusar('escreva o motivo; a outra pessoa vai ler');
+    const pedido = { id: compId('ped'), de: 'eu', motivo, em: agora, estado: 'aberto' };
+    if (corpo.parteMinha != null && corpo.parteMinha !== '') {
+      const minha = compR2(+corpo.parteMinha), outro = emGrupo ? ev.parteOutro : compR2(ev.total - minha);
+      if (!compValoresOk(ev.total, minha, outro, ev.pagador))
+        return recusar(ev.pagador === 'outro'
+          ? 'a sua parte precisa ser maior que zero e não passar do total. Se você não deve nada, use Recusar'
+          : 'a sua parte não pode passar do total nem zerar a parte da outra pessoa');
+      if (minha !== ev.parteMinha) { pedido.parteMinha = minha; pedido.parteOutro = outro; }
+    }
+    ev.pedido = pedido;
+    compAnotar(ev, 'eu', 'pediu', motivo);
+    return { aviso: { tipo: 'gasto-ajuste-pedido', ...base, pedidoId: pedido.id, motivo,
+      ...(pedido.parteMinha != null ? { parteRemetente: pedido.parteMinha } : {}) }, sufixo: pedido.id };
+  }
+  if (acao === 'responder') {
+    if (!meu) return recusar('só quem lançou o gasto responde ou corrige os valores');
+    const aberto = ev.pedido && ev.pedido.estado === 'aberto' && ev.pedido.de === 'outro' ? ev.pedido : null;
+    const ajusteId = compId('aj');
+    if (corpo.aceito !== true) {
+      if (!aberto) return recusar('não há pedido aberto neste gasto', 409);
+      aberto.estado = 'negado'; aberto.resposta = motivo; aberto.respondidoEm = agora;
+      compAnotar(ev, 'eu', 'manteve', motivo);
+      return { aviso: { tipo: 'gasto-ajuste-resposta', ...base, pedidoId: aberto.id, ajusteId, aceito: false, motivo,
+        total: ev.total, parteRemetente: ev.parteMinha, parteDestinatario: ev.parteOutro }, sufixo: ajusteId };
+    }
+    // Valores finais: os digitados agora; sem eles, os que a pessoa pediu.
+    let total = ev.total, minha, outro;
+    if (corpo.parteOutro != null && corpo.parteOutro !== '') {
+      if (!emGrupo && corpo.total != null && corpo.total !== '') total = compR2(Math.abs(+corpo.total));
+      outro = compR2(+corpo.parteOutro); minha = emGrupo ? ev.parteMinha : compR2(total - outro);
+    } else if (aberto && aberto.parteOutro != null) { minha = aberto.parteMinha; outro = aberto.parteOutro; }
+    else return recusar('diga o valor corrigido');
+    if (!compValoresOk(total, minha, outro, ev.pagador))
+      return recusar('valores inválidos: a parte de quem deve precisa ser maior que zero e as partes não podem passar do total');
+    if (!aberto && total === ev.total && minha === ev.parteMinha && outro === ev.parteOutro)
+      return recusar('os valores são os mesmos de antes');
+    // Aceitou o que foi pedido, ou respondeu com outro valor (a palavra final é de quem lançou).
+    const comoPedido = Boolean(aberto) && aberto.parteOutro != null && total === ev.total &&
+      minha === aberto.parteMinha && outro === aberto.parteOutro;
+    compAplicarValores(ev, total, minha, outro);
+    if (aberto) { aberto.estado = comoPedido ? 'aceito' : 'corrigido'; aberto.resposta = motivo; aberto.respondidoEm = agora; }
+    compAnotar(ev, 'eu', comoPedido ? 'aceitou' : 'corrigiu', motivo);
+    return { aviso: { tipo: 'gasto-ajuste-resposta', ...base, pedidoId: aberto ? aberto.id : null, ajusteId, aceito: true,
+      motivo, total, parteRemetente: minha, parteDestinatario: outro }, sufixo: ajusteId };
+  }
+  if (acao === 'recusar' || acao === 'cancelar') {
+    if (acao === 'recusar' && meu) return recusar('quem lançou o gasto cancela, não recusa');
+    if (acao === 'cancelar' && !meu) return recusar('só quem lançou o gasto pode cancelar. Você pode recusar');
+    if (acao === 'recusar' && motivo.length < 3) return recusar('escreva o motivo; a outra pessoa vai ler');
+    ev.status = acao === 'recusar' ? 'recusado' : 'cancelado';
+    ev.fim = { por: 'eu', motivo, em: agora };
+    if (ev.pedido && ev.pedido.estado === 'aberto') ev.pedido.estado = 'sem-efeito';
+    compAnotar(ev, 'eu', acao === 'recusar' ? 'recusou' : 'cancelou', motivo);
+    return { aviso: { tipo: acao === 'recusar' ? 'gasto-recusado' : 'gasto-cancelado', ...base, motivo },
+      sufixo: acao === 'recusar' ? 'recusa' : 'cancela' };
+  }
+  return recusar('ação não reconhecida');
+}
+// O mesmo, do lado de quem recebe o aviso. Repetição não muda nada.
+function compReceberAjuste(est, parceiroId, corpo) {
+  const sair = (dados, status) => ({ parar: true, status: status || 200, corpo: dados });
+  const ev = est.eventos.find(x => x.id === String(corpo.eventoId) && x.parceiroId === parceiroId && x.tipo === 'gasto');
+  if (!ev) return sair({ ok: true, desconhecido: true });
+  const meu = ev.envio !== 'recebido', agora = new Date().toISOString();
+  const motivo = String(corpo.motivo || '').trim().slice(0, 300);
+  const emGrupo = Boolean(ev.grupoId || ev.grupoNome);
+  if (corpo.tipo === 'gasto-ajuste-pedido') {
+    if (!meu) return sair({ ok: false, erro: 'só quem recebeu o gasto pede ajuste' }, 400);
+    const id = String(corpo.pedidoId || '').slice(0, 60);
+    if (!id) return sair({ ok: false, erro: 'pedido sem identificação' }, 400);
+    if (ev.pedido && ev.pedido.id === id) return sair({ ok: true, repetido: true });
+    if (ev.status !== 'pendente') return sair({ ok: true, ignorado: ev.status });
+    const pedido = { id, de: 'outro', motivo, em: agora, estado: 'aberto' };
+    if (corpo.parteRemetente != null) {
+      const outro = compR2(+corpo.parteRemetente), minha = emGrupo ? ev.parteMinha : compR2(ev.total - outro);
+      if (!compValoresOk(ev.total, minha, outro, ev.pagador))
+        return sair({ ok: false, erro: 'valores do pedido inválidos' }, 400);
+      pedido.parteMinha = minha; pedido.parteOutro = outro;
+    }
+    ev.pedido = pedido;
+    compAnotar(ev, 'outro', 'pediu', motivo);
+    return { corpo: { ok: true, registrado: true } };
+  }
+  if (corpo.tipo === 'gasto-ajuste-resposta') {
+    if (meu) return sair({ ok: false, erro: 'só quem lançou o gasto responde' }, 400);
+    const ajusteId = String(corpo.ajusteId || '').slice(0, 60);
+    if (!ajusteId) return sair({ ok: false, erro: 'resposta sem identificação' }, 400);
+    if ((ev.ajustesVistos || []).includes(ajusteId)) return sair({ ok: true, repetido: true });
+    if (ev.status === 'recusado' || ev.status === 'cancelado') return sair({ ok: true, ignorado: ev.status });
+    const aceito = corpo.aceito === true;
+    const doPedido = ev.pedido && ev.pedido.estado === 'aberto' && ev.pedido.id === String(corpo.pedidoId || '');
+    let comoPedido = false;
+    if (aceito) {
+      const [total, minha, outro] = [corpo.total, corpo.parteDestinatario, corpo.parteRemetente].map(v => compR2(+v));
+      if (!compValoresOk(total, minha, outro, ev.pagador))
+        return sair({ ok: false, erro: 'valores do ajuste inválidos' }, 400);
+      comoPedido = Boolean(doPedido) && ev.pedido.parteMinha != null && total === ev.total &&
+        minha === ev.pedido.parteMinha && outro === ev.pedido.parteOutro;
+      // Quem lançou já mudou o valor do lado dele: este lado acompanha, e o
+      // que já tinha sido baixado aqui continua baixado.
+      compAplicarValores(ev, total, minha, outro);
+      ev.status = (ev.pagador === 'eu' ? ev.restanteOutro : ev.restanteMinha) > 0 ? 'pendente' : 'pago';
+    }
+    if (doPedido) {
+      ev.pedido.estado = !aceito ? 'negado' : comoPedido ? 'aceito' : 'corrigido';
+      ev.pedido.resposta = motivo; ev.pedido.respondidoEm = agora;
+    }
+    ev.ajustesVistos = [...(ev.ajustesVistos || []), ajusteId].slice(-5);
+    compAnotar(ev, 'outro', !aceito ? 'manteve' : comoPedido ? 'aceitou' : 'corrigiu', motivo);
+    return { corpo: { ok: true, registrado: true } };
+  }
+  const recusa = corpo.tipo === 'gasto-recusado';
+  if (recusa !== meu) return sair({ ok: false, erro: recusa ? 'só quem recebeu o gasto recusa' : 'só quem lançou o gasto cancela' }, 400);
+  if (ev.status === 'recusado' || ev.status === 'cancelado') return sair({ ok: true, repetido: true });
+  if (ev.status !== 'pendente') return sair({ ok: true, ignorado: ev.status });
+  ev.status = recusa ? 'recusado' : 'cancelado';
+  ev.fim = { por: 'outro', motivo, em: agora };
+  if (ev.pedido && ev.pedido.estado === 'aberto') ev.pedido.estado = 'sem-efeito';
+  compAnotar(ev, 'outro', recusa ? 'recusou' : 'cancelou', motivo);
+  return { corpo: { ok: true, registrado: true } };
 }
 function compAlocarAcerto(e, parceiroId, valor, pagadorAcerto) {
   // pagadorAcerto 'outro': ele me pagou, baixa o que ele me devia.
@@ -1002,7 +1224,11 @@ async function rotaCompartilhadoPeer(request, env, url) {
   if (assinatura !== await compAssinar(parceiro.segredo, texto))
     return json({ ok: false, erro: 'assinatura inválida' }, 401);
   // Pergunta do outro app: o que esta versão sabe receber.
-  if (corpo.tipo === 'recursos') return json({ ok: true, recursos: ['pagou-outro'] });
+  if (corpo.tipo === 'recursos') return json({ ok: true, recursos: ['pagou-outro', 'ajuste'] });
+  if (['gasto-ajuste-pedido', 'gasto-ajuste-resposta', 'gasto-recusado', 'gasto-cancelado'].includes(corpo.tipo)) {
+    const { r } = await compMudar(env.DB, est => compReceberAjuste(est, parceiro.id, corpo));
+    return json(r.corpo, r.status || 200);
+  }
   // v2 diz quem pagou. 'destinatario' = quem recebe o aviso pagou e o
   // remetente deve a parte dele. Versão antiga recusa o tipo e o aviso
   // fica na fila, sem gravar saldo invertido.
@@ -1024,7 +1250,10 @@ async function rotaCompartilhadoPeer(request, env, url) {
       if (!g.parceiroIds.includes(parceiro.id)) g.parceiroIds.push(parceiro.id);
       grupoId = g.id;
     }
+    // Itens do cupom, do ponto de vista de quem recebe: 'r' é de quem mandou.
+    const itensRecebidos = grupoId ? null : compItens(corpo.itens, { r: 'outro', d: 'eu', m: 'meio' });
     e.eventos.push({ id: String(corpo.eventoId), parceiroId: parceiro.id, grupoId,
+      ...(itensRecebidos ? { itens: itensRecebidos } : {}),
       grupoNome: corpo.grupoNome || null, tipo: 'gasto',
       descricao: String(corpo.descricao || 'Gasto dividido').slice(0, 120),
       data: String(corpo.data || '').slice(0, 10), total: +corpo.total || 0,
@@ -1140,7 +1369,12 @@ async function rotaCompartilhadoDono(request, env, url) {
     if (!parceiro) return json({ ok: false, erro: 'pessoa pareada não encontrada' }, 404);
     const rr = await compPostar(parceiro.url, parceiro.segredo, { tipo: 'recursos', parId: parceiro.id });
     const recursos = rr.ok ? (rr.data.recursos || []) : [];
+    if (rr.ok && JSON.stringify(parceiro.recursos || []) !== JSON.stringify(recursos)) {
+      parceiro.recursos = recursos.filter(x => typeof x === 'string').slice(0, 20);
+      await compSalvar(env.DB, e);
+    }
     return json({ ok: true, nome: parceiro.nome, pagouOutro: recursos.includes('pagou-outro'),
+      ajuste: recursos.includes('ajuste'),
       alcancou: rr.ok || /não reconhecido/.test(rr.erro || ''), erro: rr.ok ? null : rr.erro });
   }
   if (url.pathname === '/api/compartilhado/dividir' && request.method === 'POST') {
@@ -1168,6 +1402,7 @@ async function rotaCompartilhadoDono(request, env, url) {
     const parteMinha = corpo.parteMinha != null && !grupo
       ? Math.round(+corpo.parteMinha * 100) / 100 : parteIgual;
     const criados = [];
+    const itens = grupo ? null : compItens(corpo.itens, { eu: 'eu', outro: 'outro', meio: 'meio' });
     const gastoId = compId('rateio');
     for (const parceiro of alvos) {
       const parteOutro = grupo ? parteIgual
@@ -1181,17 +1416,47 @@ async function rotaCompartilhadoDono(request, env, url) {
         data: String(corpo.data || new Date().toISOString().slice(0, 10)).slice(0, 10),
         total, parteMinha, parteOutro, restanteMinha: parteMinha, restanteOutro: parteOutro,
         pagador: outroPagou ? 'outro' : 'eu', status: 'pendente', envio: 'pendente',
+        ...(itens ? { itens } : {}),
         chave, criadoEm: new Date().toISOString() };
       e.eventos.push(ev); criados.push(ev.id);
       compEnfileirar(e, parceiro.id, { tipo: outroPagou ? 'gasto-dividido-v2' : 'gasto-dividido',
         pagou: outroPagou ? 'destinatario' : 'remetente', parId: parceiro.id,
         eventoId: ev.id, descricao: ev.descricao, data: ev.data, total,
         parteRemetente: parteMinha, parteDestinatario: parteOutro,
+        ...(itens ? { itens: itens.map(it => ({ n: it.n, v: it.v, q: { eu: 'r', outro: 'd', meio: 'm' }[it.q] })) } : {}),
         grupoNome: grupo?.nome || null, grupoTeto: grupo?.teto || 0 });
     }
     await compProcessarFila(env, e, true);
     await compSalvar(env.DB, e);
     return json({ ok: true, eventos: criados, resumo: compResumo(e) });
+  }
+  if (url.pathname === '/api/compartilhado/ajuste' && request.method === 'POST') {
+    const alvo = e.eventos.find(x => x.id === corpo.eventoId && x.tipo === 'gasto');
+    if (!alvo) return json({ ok: false, erro: 'gasto não encontrado' }, 404);
+    const parceiro = e.parceiros.find(p => p.id === alvo.parceiroId && p.ativo && p.segredo);
+    if (!parceiro) return json({ ok: false, erro: 'o pareamento com essa pessoa foi desfeito; não há para quem avisar' }, 400);
+    // A outra ponta precisa entender o aviso, senão um lado muda e o outro não.
+    let recursos = parceiro.recursos || [];
+    if (!recursos.includes('ajuste')) {
+      const rr = await compPostar(parceiro.url, parceiro.segredo, { tipo: 'recursos', parId: parceiro.id });
+      if (!rr.ok && !/não reconhecido/.test(rr.erro || ''))
+        return json({ ok: false, erro: 'Não consegui falar com o app de ' + parceiro.nome + ' agora: ' + rr.erro +
+          '. Nada foi mudado; tente de novo.' }, 502);
+      recursos = rr.ok ? (rr.data.recursos || []).filter(x => typeof x === 'string').slice(0, 20) : [];
+      if (!recursos.includes('ajuste'))
+        return json({ ok: false, semRecurso: true, erro: 'O app de ' + parceiro.nome + ' ainda não sabe receber pedido de ajuste, ' +
+          'recusa ou cancelamento. Peça para abrir o app, ir em Ajustes e tocar em Atualizar agora. Nada foi mudado.' }, 409);
+    }
+    const { e: novo, r } = await compMudar(env.DB, est => {
+      const p = est.parceiros.find(x => x.id === parceiro.id);
+      if (p && JSON.stringify(p.recursos || []) !== JSON.stringify(recursos)) p.recursos = recursos;
+      const feito = compAjustar(est, corpo);
+      if (feito.aviso) compEnfileirar(est, parceiro.id, feito.aviso, feito.sufixo);
+      return feito;
+    });
+    if (r.erro) return json({ ok: false, erro: r.erro }, r.status || 400);
+    if (!r.repetido) { await compProcessarFila(env, novo, true); await compSalvar(env.DB, novo); }
+    return json({ ok: true, repetido: Boolean(r.repetido), resumo: compResumo(novo) });
   }
   if ((url.pathname === '/api/compartilhado/acerto' || url.pathname === '/api/compartilhado/acerto-pix')
       && request.method === 'POST') {

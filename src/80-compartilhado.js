@@ -5,11 +5,14 @@
 function htmlCompartilhadoInicio() {
   const pend = compAtivos().filter(p => p.saldo !== 0);
   const fila = (dados?.compartilhadoResumo?.fila || []).length;
+  const pedidos = gastosComAtencao().filter(ev => pedidoAberto(ev)).length;
   const linha = pend.length ? pend.map(p => p.saldo > 0
       ? esc(p.nome) + ' deve <b class="pos">' + fmt(p.saldo) + '</b>'
       : 'Você deve <b class="neg">' + fmt(-p.saldo) + '</b> a ' + esc(p.nome)).join('<br>')
     : 'Dividir um gasto';
   return '<button type="button" class="card faixa ir-dividir"><span>' + linha +
+    (pedidos ? '<br><span class="small amb">' + pedidos + (pedidos === 1 ? ' pedido de ajuste espera' : ' pedidos de ajuste esperam') +
+      ' sua resposta</span>' : '') +
     (fila ? '<br><span class="small amb">' + fila + ' aviso(s) na fila de envio</span>' : '') +
     '</span><span class="chip on">Dividir</span></button>';
 }
@@ -74,6 +77,8 @@ async function ligarCompartilhado() {
   const caixa = $('#comp-conteudo');
   if (!caixa) return;
   const r = await atualizarCompartilhado(false);
+  // Chegou estado novo do servidor: saldos e gastos da aba Dividir acompanham.
+  if (r) refrescarGastos();
   if (!r) { caixa.innerHTML = '<p class="small">Não consegui carregar o compartilhado agora. ' +
     'Confira a internet e reabra a tela.</p>'; return; }
   const ativos = r.parceiros.filter(p => p.ativo);
@@ -134,19 +139,7 @@ async function ligarCompartilhado() {
       (g.dias ? ' · ' + fmt(g.mediaDia) + ' por dia em ' + g.dias + ' dia(s)' : '') +
       ' · saldo ' + (g.saldo > 0 ? 'a receber ' + fmt(g.saldo)
         : g.saldo < 0 ? 'a pagar ' + fmt(-g.saldo) : 'zerado') + '</div></div></div>'
-    ).join('') : '<p class="small">Nenhum grupo ainda.</p>') +
-    '<h3>Histórico compartilhado</h3>' +
-    (r.eventos.length ? r.eventos.slice(0, 20).map(ev => {
-      const nome = r.parceiros.find(p => p.id === ev.parceiroId)?.nome || 'Parceiro';
-      return '<div class="linha" style="align-items:flex-start"><div style="flex:1"><strong>' +
-        esc(ev.descricao) + '</strong><div class="small">' + dataBR(ev.data) + ' · ' + esc(nome) +
-        (ev.grupoNome ? ' · grupo ' + esc(ev.grupoNome) : '') + ' · total ' + fmt(ev.total) +
-        ' · sua parte ' + fmt(ev.parteMinha) + ' · parte dele(a) ' + fmt(ev.parteOutro) +
-        ' · ' + (ev.tipo === 'acerto' ? 'acerto' : ev.pagador === 'eu' ? 'você pagou' : 'ele(a) pagou') +
-        ' · ' + (ev.status === 'pago' ? 'baixado' : 'em aberto') +
-        (ev.envio && ev.envio !== 'recebido' ? ' · aviso ' + esc(ev.envio) : '') +
-        '</div></div></div>';
-    }).join('') : '<p class="small">Nenhum gasto dividido ainda.</p>');
+    ).join('') : '<p class="small">Nenhum grupo ainda.</p>');
   const msg = t => { const el = $('#comp-msg'); if (el) el.textContent = t; };
   const meuNome = () => $('#comp-meu-nome').value.trim();
   const destacarCampo = (el) => {

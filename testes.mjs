@@ -1464,7 +1464,150 @@ confere('divisão por item: o desconto entra na proporção e as partes fecham c
 const paraEnvio = JSON.parse(app(`JSON.stringify(cupomParaEnvio(Array.from({ length: 60 }, (_, i) => ({ nome: 'Item ' + i, valor: 1 + i, quem: ['eu', 'outro', 'meio'][i % 3] }))))`));
 confere('cupom comprido acompanha o gasto resumido em até 40 linhas, sem perder valor',
   paraEnvio.length === 40 && paraEnvio.reduce((t, x) => t + x.v, 0) === 1830 && paraEnvio.every(x => ['eu', 'outro', 'meio'].includes(x.q)));
+app(`dados.compartilhadoResumo = { parceiros: [{ id: 'p1', nome: '<b>Bia</b>' }], eventos: [], fila: [] }`);
+const linhaGasto = app(`htmlGastoLinha({ id: 'g1', tipo: 'gasto', parceiroId: 'p1', descricao: '<img src=x onerror=alert(1)>', data: '2026-12-20',
+  total: 10, parteMinha: 5, parteOutro: 5, restante: 5, pagador: 'eu', status: 'pendente', envio: 'recebido', grupoNome: '<i>g</i>' })`);
+confere('descrição, nome e grupo vindos do outro app saem como texto na lista de gastos',
+  !/<img|<b>|<i>/.test(linhaGasto) && linhaGasto.includes('&lt;img'));
 confere('sem lookbehind no código da tela (Safari antigo não abre o app inteiro)', !/\(\?<[=!]/.test(script));
+
+// Pedido de ajuste, resposta, recusa e cancelamento: dois apps de verdade, com SQLite, falando pela rede simulada.
+const bancoAjuste = () => { const sq = new DatabaseSync(':memory:');
+  return { sq, prepare: sql => { const st = { args: [], bind(...a) { st.args = a; return st; },
+      async run() { return { meta: { changes: Number(sq.prepare(sql).run(...st.args).changes) } }; },
+      async all() { return { results: sq.prepare(sql).all(...st.args) }; },
+      async first() { return sq.prepare(sql).get(...st.args) || null; } }; return st; },
+    batch: async ss => { const out = []; for (const x of ss) out.push(await x.run()); return out; } }; };
+const envsAj = Object.fromEntries(['iris', 'joao'].map(n => [n, { DB: bancoAjuste(), EMAIL_PERMITIDO: n + '@exemplo.com', ASSETS: { fetch: async () => new Response('app') } }]));
+const donoAj = n => async (rota, corpo) => { const res = await worker.fetch(new Request('https://' + n + '.exemplo.com' + rota, {
+    method: corpo ? 'POST' : 'GET', headers: { 'cf-access-authenticated-user-email': n + '@exemplo.com', 'content-type': 'application/json' },
+    body: corpo ? JSON.stringify(corpo) : undefined }), envsAj[n]);
+  return { status: res.status, ...(await res.json()) }; };
+const iris = donoAj('iris'), joao = donoAj('joao');
+const redeAj = { fora: new Set(), antigo: new Set(), passou: [] };
+globalThis.fetch = async (url, o = {}) => {
+  const n = String(url).match(/https:\/\/(\w+)\.exemplo\.com/)?.[1];
+  const corpo = JSON.parse(o.body || '{}');
+  if (!envsAj[n] || redeAj.fora.has(n)) throw new Error('rede fora');
+  if (redeAj.antigo.has(n) && corpo.tipo === 'recursos')
+    return new Response(JSON.stringify({ ok: true, recursos: ['pagou-outro'] }), { headers: { 'content-type': 'application/json' } });
+  redeAj.passou.push(corpo.tipo);
+  return worker.fetch(new Request(String(url), o), envsAj[n]);
+};
+const conviteAj = await iris('/api/compartilhado/convite', { nome: 'Íris' });
+await joao('/api/compartilhado/aceitar', { codigo: conviteAj.codigo, nome: 'João' });
+const idJoao = (await iris('/api/compartilhado/estado')).parceiros[0].id, idIris = (await joao('/api/compartilhado/estado')).parceiros[0].id;
+const gastoAj = async (quem, desc) => (await quem('/api/compartilhado/estado')).eventos.find(ev => ev.descricao === desc);
+const saldoAj = async quem => (await quem('/api/compartilhado/estado')).parceiros[0].saldo;
+const lancarAj = (desc, total, parteMinha, extra = {}) => iris('/api/compartilhado/dividir', { parceiroId: idJoao, descricao: desc, data: '2026-12-20', total, parteMinha, ...extra });
+const ajustar = (quem, eventoId, acao, extra = {}) => quem('/api/compartilhado/ajuste', { eventoId, acao, ...extra });
+
+redeAj.antigo.add('joao');
+await lancarAj('Teste', 10, 5);
+let gI = await gastoAj(iris, 'Teste'), gJ, rAj = await ajustar(iris, gI.id, 'cancelar');
+confere('app da outra pessoa sem o recurso de ajuste: a ação é negada com a explicação e nada muda',
+  rAj.status === 409 && rAj.semRecurso === true && /Atualizar agora/.test(rAj.erro) && (await gastoAj(iris, 'Teste')).status === 'pendente');
+redeAj.antigo.delete('joao'); redeAj.fora.add('joao');
+rAj = await ajustar(iris, gI.id, 'cancelar');
+confere('sem conseguir falar com o outro app na primeira vez: avisa e nada muda',
+  rAj.status === 502 && /Nada foi mudado/.test(rAj.erro) && (await gastoAj(iris, 'Teste')).status === 'pendente');
+redeAj.fora.delete('joao');
+rAj = await ajustar(iris, gI.id, 'cancelar', { motivo: 'era teste' });
+gI = await gastoAj(iris, 'Teste'); gJ = await gastoAj(joao, 'Teste');
+confere('quem lançou cancela: sai do saldo dos dois e o motivo chega ao outro lado',
+  rAj.ok && gI.status === 'cancelado' && gI.fim.por === 'eu' && gJ.status === 'cancelado' && gJ.fim.por === 'outro' &&
+  gJ.fim.motivo === 'era teste' && await saldoAj(iris) === 0 && await saldoAj(joao) === 0 &&
+  (await ajustar(iris, gI.id, 'cancelar')).repetido === true);
+
+await lancarAj('Mercado', 300, 150, { itens: [{ n: 'Arroz', v: 100, q: 'meio' }, { n: 'Cerveja', v: 100, q: 'outro' }, { n: 'Fraldas', v: 100, q: 'eu' }] });
+gJ = await gastoAj(joao, 'Mercado');
+confere('itens do cupom chegam ao outro lado com o dono de cada um visto do lado de lá',
+  gJ.itens.map(x => x.n + ':' + x.q).join() === 'Arroz:meio,Cerveja:eu,Fraldas:outro' &&
+  (await gastoAj(iris, 'Mercado')).itens.map(x => x.q).join() === 'meio,outro,eu');
+rAj = await ajustar(joao, gJ.id, 'pedir', { parteMinha: 100, motivo: 'Não bebi.' });
+gI = await gastoAj(iris, 'Mercado'); gJ = await gastoAj(joao, 'Mercado');
+confere('pedido de ajuste aparece nos dois lados e o saldo não muda enquanto está em discussão',
+  rAj.ok && gJ.pedido.estado === 'aberto' && gJ.pedido.de === 'eu' && gJ.pedido.parteMinha === 100 &&
+  gI.pedido.estado === 'aberto' && gI.pedido.de === 'outro' && gI.pedido.parteOutro === 100 && gI.pedido.motivo === 'Não bebi.' &&
+  await saldoAj(iris) === 150 && await saldoAj(joao) === -150 && gI.envio === 'enviado' && gJ.envio === 'recebido');
+rAj = await ajustar(iris, gI.id, 'responder', { aceito: true });
+gI = await gastoAj(iris, 'Mercado'); gJ = await gastoAj(joao, 'Mercado');
+confere('quem lançou aceita: valor e saldo novos nos dois lados, com o histórico do que aconteceu',
+  rAj.ok && gI.parteOutro === 100 && gI.parteMinha === 200 && gJ.parteMinha === 100 && gJ.parteOutro === 200 &&
+  gI.pedido.estado === 'aceito' && gJ.pedido.estado === 'aceito' && await saldoAj(iris) === 100 && await saldoAj(joao) === -100 &&
+  gI.log.map(x => x.por + ':' + x.acao).join() === 'outro:pediu,eu:aceitou' && gJ.log.map(x => x.por + ':' + x.acao).join() === 'eu:pediu,outro:aceitou');
+await ajustar(joao, gJ.id, 'pedir', { motivo: 'Acho que o total está errado.' });
+rAj = await ajustar(iris, gI.id, 'responder', { aceito: false, motivo: 'Conferi a nota.' });
+gJ = await gastoAj(joao, 'Mercado');
+confere('contestação sem valor, e quem lançou mantém: nada muda e a resposta chega',
+  rAj.ok && gJ.pedido.estado === 'negado' && gJ.pedido.resposta === 'Conferi a nota.' && gJ.parteMinha === 100 && await saldoAj(joao) === -100);
+await ajustar(joao, gJ.id, 'pedir', { parteMinha: 50, motivo: 'Acho que é 50.' });
+rAj = await ajustar(iris, gI.id, 'responder', { aceito: true, total: 280, parteOutro: 70, motivo: 'Fecho em 70.' });
+gI = await gastoAj(iris, 'Mercado'); gJ = await gastoAj(joao, 'Mercado');
+confere('resposta com valor diferente do pedido corrige os dois lados e não é contada como aceite',
+  rAj.ok && gI.total === 280 && gI.parteOutro === 70 && gI.parteMinha === 210 && gJ.total === 280 && gJ.parteMinha === 70 &&
+  gI.pedido.estado === 'corrigido' && gJ.pedido.estado === 'corrigido' && gJ.log.at(-1).acao === 'corrigiu' && await saldoAj(joao) === -70);
+confere('correção com os mesmos valores e valores sem sentido são negados',
+  (await ajustar(iris, gI.id, 'responder', { aceito: true, parteOutro: 70 })).status === 400 &&
+  (await ajustar(joao, gJ.id, 'pedir', { parteMinha: 0, motivo: 'zero' })).status === 400 &&
+  (await ajustar(joao, gJ.id, 'pedir', { parteMinha: 500, motivo: 'demais' })).status === 400 &&
+  (await ajustar(joao, gJ.id, 'pedir', { parteMinha: -5, motivo: 'negativo' })).status === 400 && (await gastoAj(joao, 'Mercado')).parteMinha === 70);
+confere('cada um só faz o que é do seu papel: quem recebeu não cancela nem responde, quem lançou não pede nem recusa',
+  (await ajustar(joao, gJ.id, 'cancelar')).status === 400 && (await ajustar(joao, gJ.id, 'responder', { aceito: true, parteOutro: 10 })).status === 400 &&
+  (await ajustar(iris, gI.id, 'recusar', { motivo: 'x' })).status === 400 && (await ajustar(iris, gI.id, 'pedir', { motivo: 'x' })).status === 400 &&
+  (await gastoAj(iris, 'Mercado')).status === 'pendente');
+
+await lancarAj('Uber', 80, 40);
+gJ = await gastoAj(joao, 'Uber');
+confere('recusar sem motivo não passa', (await ajustar(joao, gJ.id, 'recusar', { motivo: '' })).status === 400);
+rAj = await ajustar(joao, gJ.id, 'recusar', { motivo: 'Não fui nesse Uber.' });
+gI = await gastoAj(iris, 'Uber');
+confere('quem recebeu recusa: o gasto sai do saldo dos dois e quem lançou lê o motivo',
+  rAj.ok && gI.status === 'recusado' && gI.fim.por === 'outro' && gI.fim.motivo === 'Não fui nesse Uber.' &&
+  (await gastoAj(joao, 'Uber')).fim.por === 'eu' && await saldoAj(iris) === 70 && await saldoAj(joao) === -70 &&
+  (await ajustar(joao, gJ.id, 'recusar', { motivo: 'de novo' })).repetido === true);
+
+const segredoAj = JSON.parse(envsAj.iris.DB.sq.prepare('SELECT json FROM comp_estado WHERE id = 1').get().json).parceiros[0].segredo;
+const { createHmac } = await import('node:crypto');
+const avisarIris = async (obj, chave = segredoAj) => { const corpo = JSON.stringify(obj);
+  const res = await worker.fetch(new Request('https://iris.exemplo.com/api/muse/compartilhado/webhook', { method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-comp-assinatura': createHmac('sha256', chave).update(corpo).digest('hex') }, body: corpo }), envsAj.iris);
+  return { status: res.status, ...(await res.json()) }; };
+gI = await gastoAj(iris, 'Mercado');
+confere('aviso de recusa sem a assinatura do pareamento não entra',
+  (await avisarIris({ tipo: 'gasto-recusado', parId: idJoao, eventoId: gI.id, motivo: 'x' }, 'segredo-errado')).status === 401 &&
+  (await gastoAj(iris, 'Mercado')).status === 'pendente');
+confere('mesmo assinado, quem recebeu o gasto não cancela nem responde pelo webhook',
+  (await avisarIris({ tipo: 'gasto-cancelado', parId: idJoao, eventoId: gI.id })).status === 400 &&
+  (await avisarIris({ tipo: 'gasto-ajuste-resposta', parId: idJoao, eventoId: gI.id, ajusteId: 'aj-x', aceito: true,
+    total: 280, parteRemetente: 279, parteDestinatario: 1 })).status === 400 && (await gastoAj(iris, 'Mercado')).parteOutro === 70);
+const pedidoFixo = { tipo: 'gasto-ajuste-pedido', parId: idJoao, eventoId: gI.id, pedidoId: 'ped-fixo', motivo: 'repetido', parteRemetente: 60 };
+const logAntes = gI.log.length;
+confere('o mesmo pedido entregue duas vezes conta uma; aviso de gasto desconhecido não trava a fila de quem mandou',
+  (await avisarIris(pedidoFixo)).registrado === true && (await avisarIris(pedidoFixo)).repetido === true &&
+  (await gastoAj(iris, 'Mercado')).log.length === logAntes + 1 &&
+  (await avisarIris({ tipo: 'gasto-recusado', parId: idJoao, eventoId: 'nao-existe', motivo: 'x' })).desconhecido === true);
+await ajustar(iris, gI.id, 'responder', { aceito: false, motivo: 'fica como está' });
+
+redeAj.fora.add('joao');
+await lancarAj('Cinema', 50, 25);
+gI = await gastoAj(iris, 'Cinema');
+rAj = await ajustar(iris, gI.id, 'cancelar', { motivo: 'lancei errado' });
+confere('com o outro app fora do ar a ação vale aqui e os avisos ficam na fila',
+  rAj.ok && (await gastoAj(iris, 'Cinema')).status === 'cancelado' && rAj.resumo.fila.length === 2);
+redeAj.fora.delete('joao'); redeAj.passou.length = 0;
+await iris('/api/compartilhado/reenviar', {});
+confere('quando a rede volta os avisos chegam na ordem e o outro lado termina com o gasto cancelado',
+  redeAj.passou.join() === 'gasto-dividido,gasto-cancelado' && (await gastoAj(joao, 'Cinema')).status === 'cancelado' &&
+  (await iris('/api/compartilhado/estado')).fila.length === 0 && await saldoAj(joao) === -70);
+
+await iris('/api/compartilhado/acerto-pix', { parceiroId: idJoao, valor: 70, data: '2026-12-21' });
+gJ = await gastoAj(joao, 'Mercado');
+confere('gasto que já entrou em acerto não aceita ajuste, recusa nem cancelamento',
+  gJ.status === 'pago' && await saldoAj(joao) === 0 &&
+  (await ajustar(joao, gJ.id, 'pedir', { parteMinha: 10, motivo: 'tarde' })).status === 409 &&
+  (await ajustar(joao, gJ.id, 'recusar', { motivo: 'tarde' })).status === 409 &&
+  (await ajustar(iris, gJ.id, 'cancelar', { motivo: 'tarde' })).status === 409 && (await gastoAj(iris, 'Mercado')).status === 'pago');
 
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);

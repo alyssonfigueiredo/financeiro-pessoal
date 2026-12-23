@@ -264,6 +264,28 @@ textarea[readonly]{font-size:13px;color:var(--muted)}
 .cp-partes>div{min-width:0;background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:12px 14px}
 .cp-partes strong{display:block;font-size:20px;margin-top:2px;white-space:nowrap}
 .cupom-atalho{margin:12px 0 18px}
+/* Gastos divididos: uma linha tocável por gasto, com o estado em uma palavra. */
+.gasto-linha{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:8px 0;background:none;border:0;
+  border-bottom:1px solid var(--line);color:var(--text);font:inherit;text-align:left;cursor:pointer}
+.gasto-linha:last-child{border-bottom:0}
+.gasto-ini{width:38px;height:38px;flex:none;border-radius:13px;background:#17384e;color:var(--cyan);display:flex;
+  align-items:center;justify-content:center;font-weight:700}
+.gasto-meio{flex:1;min-width:0;display:grid;gap:2px}
+.gasto-titulo{font-size:14px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+.gasto-valor{flex:none;font-size:15px;font-weight:700;white-space:nowrap;text-align:right}
+.fora{color:var(--muted);text-decoration:line-through}
+.etq{display:inline-block;margin-left:4px;padding:1px 8px;border-radius:99px;border:1px solid currentColor;font-size:11px;
+  font-weight:600;white-space:nowrap}
+.gasto-secao{margin:6px 0 2px;font-size:12px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:var(--muted)}
+#div-gastos>.btn{margin-top:10px}
+.card[hidden]{display:none}
+.citacao{margin:6px 0 0;padding-left:10px;border-left:3px solid var(--amber);color:var(--text)}
+dialog .aviso{margin:12px 0}
+/* Ações da ficha do gasto: duas por linha; a que sobra ocupa a linha inteira. */
+.acoes2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0 4px}
+.acoes2 .btn{margin:0;padding-left:8px;padding-right:8px;white-space:normal;line-height:1.25}
+.acoes2 .btn:last-child:nth-child(odd){grid-column:1/-1}
+#div-atencao{border-color:rgba(245,200,110,.5)}
 /* Texto pequeno de aviso: a cor do aviso perdia para o cinza de .small, declarado depois. */
 .small.pos{color:var(--teal)} .small.neg{color:var(--red)} .small.amb{color:var(--amber)}
 </style>

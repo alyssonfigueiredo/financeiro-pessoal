@@ -123,6 +123,7 @@ async function enviarDivisao({ desc, data, total }, esc_) {
       corpo.pagou = 'outro';
       corpo.parteMinha = p.cada;
     } else corpo.parteMinha = centavos(total - p.cada);
+    if (porItem) corpo.itens = cupomParaEnvio(esc_.cupom.itens);
   }
   const r2 = await apiSync('/api/compartilhado/dividir', { method: 'POST', body: JSON.stringify(corpo) });
   dados.compartilhadoResumo = r2.resumo;
@@ -150,8 +151,8 @@ function nomesDaEscolha(esc_) {
 let convidarAberto = false;
 let gastoEscolhido = '';
 let escolhaTela = escolhaNova();
-// O que a pessoa já digitou sobrevive a um redesenho da aba (estado novo
-// vindo do servidor ou da nuvem).
+// O que a pessoa já digitou sobrevive a um redesenho da aba (resposta a um
+// pedido de ajuste, estado novo vindo do servidor ou da nuvem).
 let rascunhoDividir = { desc: '', valor: '' };
 const gastosRecentes = () => movs().filter(m => m.kind === 'expense' && (+m.amount || 0) < 0)
   .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 4);
@@ -159,9 +160,13 @@ const gastosRecentes = () => movs().filter(m => m.kind === 'expense' && (+m.amou
 function htmlSaldos() {
   const pend = compAtivos().filter(p => p.saldo !== 0);
   if (!pend.length) return compAtivos().length ? '<p class="pos">Ninguém deve nada.</p>' : '';
+  // Gasto com pedido de ajuste aberto continua no saldo com o valor de hoje; a tela avisa.
+  const discussao = p => compEventos().filter(ev => ev.parceiroId === p.id && pedidoAberto(ev)).length;
   return pend.map(p => '<div class="saldo-par"><div><div class="small">' +
     (p.saldo > 0 ? esc(p.nome) + ' deve para você' : 'Você deve para ' + esc(p.nome)) +
-    '</div><div class="val ' + (p.saldo > 0 ? 'pos' : 'neg') + '">' + fmt(Math.abs(p.saldo)) + '</div></div>' +
+    '</div><div class="val ' + (p.saldo > 0 ? 'pos' : 'neg') + '">' + fmt(Math.abs(p.saldo)) + '</div>' +
+    (discussao(p) ? '<div class="small amb">' + discussao(p) + (discussao(p) === 1 ? ' gasto' : ' gastos') + ' em discussão</div>' : '') +
+    '</div>' +
     '<div class="chips"><button type="button" class="chip saldo-texto" data-par="' + esc(p.id) + '">' +
     (p.saldo > 0 ? 'Cobrar' : 'Copiar resumo') + '</button>' +
     '<button type="button" class="chip saldo-quitar" data-par="' + esc(p.id) + '">' +
@@ -176,7 +181,9 @@ function telaDividir() {
     '</summary>' + htmlCompartilhadoAjustes() + '</details>';
   // Sem ninguém pareado não há o que dividir ainda: parear é a tela.
   if (!pareado) return pessoas;
-  return '<div class="card">' + htmlSaldos() + '</div>' +
+  const atencao = htmlGastosAtencao();
+  return '<div class="card" id="div-saldos">' + htmlSaldos() + '</div>' +
+    '<div class="card" id="div-atencao"' + (atencao ? '' : ' hidden') + '>' + atencao + '</div>' +
     '<div class="card"><h2>O que dividir?</h2><div class="chips">' +
     recentes.map(m => '<button type="button" class="chip gasto' + (gastoEscolhido === String(m.id) ? ' on' : '') +
       '" data-id="' + esc(m.id) + '">' + esc((m.desc || 'Sem descrição').slice(0, 22)) + '</button>').join('') +
@@ -186,6 +193,7 @@ function telaDividir() {
     '<div class="chips cupom-atalho"><button type="button" class="chip" id="div-cupom">Ler cupom</button></div>' +
     '<h2>Com quem?</h2><div id="div-escolha"></div>' +
     '<button class="btn" id="div-enviar">Dividir</button></div>' +
+    '<div class="card" id="div-gastos">' + htmlGastos() + '</div>' +
     pessoas;
 }
 
@@ -244,12 +252,17 @@ function ligarTelaDividir() {
       mostrarToast(aviso); setTimeout(esconderToast, 6000);
     } catch (e) { botao.disabled = false; alert(e.message); }
   });
-  document.querySelectorAll('.saldo-texto').forEach(b => b.addEventListener('click', async () => {
-    const texto = textoAcertoCompartilhado(compAtivos().find(p => p.id === b.dataset.par));
-    try { await navigator.clipboard.writeText(texto); mostrarToast('Texto copiado.'); setTimeout(esconderToast, 4000); }
-    catch { prompt('Copie o texto:', texto); }
-  }));
-  document.querySelectorAll('.saldo-quitar').forEach(b => b.addEventListener('click', async () => {
+  ligarGastos();
+  // Um ouvinte só na caixa dos saldos: ela é redesenhada quando chega estado novo do servidor.
+  $('#div-saldos').addEventListener('click', async ev => {
+    const b = ev.target.closest('.saldo-texto, .saldo-quitar');
+    if (!b) return;
+    if (b.classList.contains('saldo-texto')) {
+      const texto = textoAcertoCompartilhado(compAtivos().find(p => p.id === b.dataset.par));
+      try { await navigator.clipboard.writeText(texto); mostrarToast('Texto copiado.'); setTimeout(esconderToast, 4000); }
+      catch { prompt('Copie o texto:', texto); }
+      return;
+    }
     const p = compAtivos().find(x => x.id === b.dataset.par);
     const recebi = p.saldo > 0;
     if (!confirm((recebi ? 'Registrar que ' + p.nome + ' te pagou ' : 'Registrar que você pagou ') +
@@ -260,5 +273,5 @@ function ligarTelaDividir() {
         { method: 'POST', body: JSON.stringify({ parceiroId: p.id, valor: Math.abs(p.saldo), data: hojeISO() }) });
       dados.compartilhadoResumo = r.resumo; await salvar(); render();
     } catch (e) { b.disabled = false; alert('Não consegui registrar: ' + e.message); }
-  }));
+  });
 }
