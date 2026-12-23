@@ -1334,6 +1334,18 @@ confere('"05/12" em conta corrente não é parcela',
   app(`extrairParcela({ desc: 'LOJA 05/12', account: 'cc' })`) === '5/12');
 confere('regra com acento casa', app(`dados.config.catRules = { 'padaria são joão': 'alimentacao' };
   autocat('PADARIA SÃO JOÃO')`) === 'alimentacao');
+app('dados.config.catRules = {}');
+confere('palavra mais longa vence: Mercado Livre é Compras, supermercado continua Mercado',
+  app(`autocat('MERCADO LIVRE *PRODUTO')`) === 'compras' && app(`autocat('SUPERMERCADO EXEMPLO')`) === 'mercado' &&
+  app(`autocat('MERCADO DA ESQUINA')`) === 'mercado');
+confere('posto com "tim" no nome é Transporte, não Moradia', app(`autocat('POSTO TIM MAIA LTDA')`) === 'transporte');
+const classe = (desc, amount, account = 'manual') => app(`JSON.stringify(classificarAuto({ desc: ${JSON.stringify(desc)}, amount: ${amount}, account: ${JSON.stringify(account)} }))`);
+confere('DARF e INSS são despesa, não investimento',
+  ['DARF TESOURO NACIONAL', 'INSS PREVIDENCIA SOCIAL'].every(x => JSON.parse(classe(x, -100)).kind === 'expense'));
+confere('aplicação e resgate continuam neutros',
+  JSON.parse(classe('APLICACAO CDB', -1500)).kind === 'neutral' && JSON.parse(classe('RESGATE TESOURO DIRETO', 800)).kind === 'neutral');
+confere('adiantamento salarial é receita; empréstimo continua neutro',
+  JSON.parse(classe('ADIANTAMENTO SALARIAL', 2000)).kind === 'income' && JSON.parse(classe('EMPRESTIMO PESSOAL CREDITADO', 5000)).kind === 'neutral');
 
 // Dois aparelhos contra o servidor de verdade, com SQLite.
 const { DatabaseSync } = await import('node:sqlite');

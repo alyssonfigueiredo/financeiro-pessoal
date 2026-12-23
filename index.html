@@ -1067,11 +1067,16 @@ function autocat(desc) {
   if (rules[d]) return rules[d];
   const chaves = Object.keys(rules).sort((a, b) => b.length - a.length);
   for (const k of chaves) { if (k.length >= 4 && d.includes(k)) return rules[k]; }
+  // A palavra mais longa vence, em vez da primeira categoria da lista:
+  // "mercado livre" (Compras) antes de "mercado", "posto" antes de "tim".
+  let melhor = null;
   for (const c of categorias()) {
     for (const k of (c.kw || [])) {
-      if (casaPalavra(d, normDesc(k))) return c.id;
+      const n = normDesc(k);
+      if (casaPalavra(d, n) && (!melhor || n.length > melhor.n.length)) melhor = { id: c.id, n };
     }
   }
+  if (melhor) return melhor.id;
   return 'outros';
 }
 // Palavra-chave curta só vale como palavra inteira ("posto" não casa em
@@ -1316,7 +1321,10 @@ function classificarAuto(m) {
   if (!contaConsumo && /pagamento.*fatura|pgto.*fat|pagto.*cartao|pagamento.*cartao|fatura paga|debito automatico.*fatura|pag.*fatura|inclusao de pagamento|pagamento recebido|fatura.*cartao|credit card payment/.test(pluggyCat + ' ' + d)) {
     return { category: 'cartao', kind: 'neutral' };
   }
-  if (/aplicacao|resgate|investimento|\bcdb|tesouro|\bfundos?\b|poupanca|integralizacao|rende facil|debenture|\b(lci|lca)\b|previdencia|automatic investment|mutual funds|\bcambio\b/.test(pluggyCat + ' ' + d)) {
+  // DARF e INSS trazem "tesouro" e "previdencia" no nome e são gasto, não aplicação.
+  // (IOF de câmbio continua neutro: é regra da v2.0.11, com teste próprio.)
+  const tributo = /\b(darf|inss|gps|imposto|tributos?|receita federal)\b/.test(d);
+  if (!tributo && /aplicacao|resgate|investimento|\bcdb|tesouro|\bfundos?\b|poupanca|integralizacao|rende facil|debenture|\b(lci|lca)\b|previdencia|automatic investment|mutual funds|\bcambio\b/.test(pluggyCat + ' ' + d)) {
     return { category: 'investimentos', kind: 'neutral' };
   }
   if (/same person transfer|transferencia entre contas|mesma titularidade|conta corrente.*poupanca|poupanca.*conta corrente|transf.*conta propria|pix.*mesma titularidade/.test(pluggyCat + ' ' + d)) {
@@ -1352,7 +1360,8 @@ function classificarAuto(m) {
   // Crédito em conta corrente é receita por padrão; os neutros conhecidos
   // (transferência própria, fatura, aplicação/resgate, empréstimo) já
   // saíram acima. Sem isso, receita sem a palavra salário zerava o mês.
-  if (/emprestimo|financiamento|adiantamento/.test(d) && category === 'outros') {
+  // Adiantamento de salário é receita; só o adiantamento de crédito é empréstimo.
+  if (/emprestimo|financiamento|adiantamento/.test(d) && !/salari|13o|decimo terceiro|ferias/.test(d) && category === 'outros') {
     return { category: 'emprestimo', kind: 'neutral' };
   }
   return { category: category === 'outros' ? 'receita' : category, kind: 'income' };
