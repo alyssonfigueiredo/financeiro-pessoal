@@ -10,20 +10,24 @@ const lerValor = t => {
 };
 // A chave acompanha a tentativa: se o envio cair no meio e a pessoa tocar de
 // novo, o servidor reconhece e não lança o gasto duas vezes.
-const escolhaNova = () => ({ pessoas: new Set(), grupo: '', modo: 'igual', valor: '', pagou: 'eu',
+const escolhaNova = () => ({ pessoas: new Set(), grupo: '', modo: 'igual', valor: '', pagou: 'eu', cupom: null,
   chave: 'div-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) });
 
-// Quanto cada pessoa escolhida paga. "tudo" e "valor" só com uma pessoa.
+// Quanto cada pessoa escolhida paga. "tudo", "valor" e "itens" só com uma pessoa.
 function partesDivisao(total, esc_) {
   const grupo = compGrupos().find(g => g.id === esc_.grupo);
   const n = grupo ? grupo.parceiroIds.length : esc_.pessoas.size;
   if (!n) return { n: 0, cada: 0 };
   if (n === 1 && !grupo && esc_.modo === 'tudo') return { n, cada: total };
   if (n === 1 && !grupo && esc_.modo === 'valor') return { n, cada: centavos(lerValor(esc_.valor)) };
+  if (n === 1 && !grupo && esc_.modo === 'itens') {
+    const r = repartirCupom(esc_.cupom?.itens, total);
+    return { n, cada: esc_.pagou === 'outro' ? r.minha : r.outro };
+  }
   return { n, cada: centavos(total / (n + 1)) };
 }
 
-function htmlEscolha(esc_, total) {
+function htmlEscolha(esc_, total, comCupom) {
   const ativos = compAtivos();
   const chip = (attr, id, nome, on) => '<button type="button" class="chip' + (on ? ' on' : '') +
     '" ' + attr + '="' + esc(id) + '" aria-pressed="' + on + '">' + esc(nome) + '</button>';
@@ -40,7 +44,11 @@ function htmlEscolha(esc_, total) {
       chip('data-pagou', 'outro', (nomes[0] || 'A outra pessoa') + ' pagou', outro) + '</div>' : '') +
     (uma ? '<div class="chips">' + chip('data-modo', 'igual', 'Partes iguais', esc_.modo === 'igual') +
       chip('data-modo', 'tudo', outro ? 'Devo tudo' : 'Devolve tudo', esc_.modo === 'tudo') +
-      chip('data-modo', 'valor', 'Outro valor', esc_.modo === 'valor') + '</div>' : '') +
+      chip('data-modo', 'valor', 'Outro valor', esc_.modo === 'valor') +
+      (comCupom ? chip('data-modo', 'itens', 'Por item', esc_.modo === 'itens') : '') + '</div>' : '') +
+    (uma && comCupom && esc_.modo === 'itens' ? '<div class="chips"><button type="button" class="chip" data-cupom>' +
+      (esc_.cupom?.itens?.length ? esc_.cupom.itens.length + (esc_.cupom.itens.length === 1 ? ' item' : ' itens') +
+        ' do cupom · conferir' : 'Ler o cupom') + '</button></div>' : '') +
     (uma && esc_.modo === 'valor' ? '<input class="valor-parte" inputmode="decimal" aria-label="Parte da outra pessoa" ' +
       'placeholder="' + (outro ? 'Sua parte' : 'Parte de ' + esc(nomes[0] || '')) + ' (R$)" value="' + esc(esc_.valor) + '">' : '') +
     (p.n ? '<div class="linha"><span class="rot">' + esc(outro ? 'Você deve a ' + (nomes[0] || '')
@@ -49,9 +57,10 @@ function htmlEscolha(esc_, total) {
 }
 
 // Desenha o seletor dentro da caixa e redesenha a cada toque.
-function ligarEscolha(caixa, esc_, total, mudou) {
+// abrirCupom, quando existe, liga a divisão por item (só na aba Dividir).
+function ligarEscolha(caixa, esc_, total, mudou, abrirCupom) {
   const desenhar = () => {
-    caixa.innerHTML = htmlEscolha(esc_, total());
+    caixa.innerHTML = htmlEscolha(esc_, total(), Boolean(abrirCupom));
     const toque = (sel, fn) => caixa.querySelectorAll(sel).forEach(b => b.addEventListener('click', () => { fn(b); desenhar(); }));
     toque('[data-pessoa]', b => {
       const id = b.dataset.pessoa;
@@ -62,7 +71,12 @@ function ligarEscolha(caixa, esc_, total, mudou) {
       esc_.pessoas.clear();
       esc_.grupo = esc_.grupo === b.dataset.grupo ? '' : b.dataset.grupo;
     });
-    toque('[data-modo]', b => { esc_.modo = b.dataset.modo; });
+    toque('[data-modo]', b => {
+      esc_.modo = b.dataset.modo;
+      // "Por item" abre a lista para marcar de quem é cada item (ou o leitor, se ainda não há itens).
+      if (esc_.modo === 'itens') abrirCupom();
+    });
+    toque('[data-cupom]', () => abrirCupom());
     toque('[data-pagou]', b => { esc_.pagou = b.dataset.pagou; });
     caixa.querySelector('[data-convidar]')?.addEventListener('click', () => {
       fecharDlg(); view = 'dividir'; convidarAberto = true; render();
@@ -85,6 +99,8 @@ async function enviarDivisao({ desc, data, total }, esc_) {
   const p = partesDivisao(total, esc_);
   if (!(total > 0)) throw new Error('Digite o valor do gasto.');
   if (!p.n) throw new Error('Escolha com quem dividir.');
+  const porItem = p.n === 1 && !esc_.grupo && esc_.modo === 'itens';
+  if (porItem && !esc_.cupom?.itens?.length) throw new Error('Leia o cupom ou marque os itens antes de dividir.');
   const corpo = { descricao: desc || 'Gasto dividido', data, total, chave: esc_.chave };
   let grupoId = esc_.grupo;
   if (!grupoId && p.n > 1) {
@@ -134,6 +150,9 @@ function nomesDaEscolha(esc_) {
 let convidarAberto = false;
 let gastoEscolhido = '';
 let escolhaTela = escolhaNova();
+// O que a pessoa já digitou sobrevive a um redesenho da aba (estado novo
+// vindo do servidor ou da nuvem).
+let rascunhoDividir = { desc: '', valor: '' };
 const gastosRecentes = () => movs().filter(m => m.kind === 'expense' && (+m.amount || 0) < 0)
   .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 4);
 
@@ -164,6 +183,7 @@ function telaDividir() {
     '<button type="button" class="chip gasto' + (gastoEscolhido ? '' : ' on') + '" data-id="">Outro</button></div>' +
     '<input id="div-desc" placeholder="Descrição (ex.: jantar)">' +
     '<label class="valorzao"><span>R$</span><input id="div-valor" inputmode="decimal" aria-label="Valor" placeholder="0,00"></label>' +
+    '<div class="chips cupom-atalho"><button type="button" class="chip" id="div-cupom">Ler cupom</button></div>' +
     '<h2>Com quem?</h2><div id="div-escolha"></div>' +
     '<button class="btn" id="div-enviar">Dividir</button></div>' +
     pessoas;
@@ -175,11 +195,32 @@ function ligarTelaDividir() {
   if (!botao) return;
   const gasto = () => movs().find(m => String(m.id) === gastoEscolhido);
   const rotular = () => { const t = lerValor(valor.value); botao.textContent = t ? 'Dividir ' + fmt(t) : 'Dividir'; };
-  const redesenhar = ligarEscolha($('#div-escolha'), escolhaTela, () => lerValor(valor.value));
+  // Leitor de cupom: com uma pessoa escolhida (ou só uma pareada), reparte por
+  // item; com grupo ou várias pessoas, entrega só o total e a descrição.
+  const abrirCupom = () => {
+    const ativos = compAtivos();
+    if (!escolhaTela.grupo && !escolhaTela.pessoas.size && ativos.length === 1) escolhaTela.pessoas.add(ativos[0].id);
+    const uma = !escolhaTela.grupo && escolhaTela.pessoas.size === 1;
+    const m = gasto();
+    escolhaTela.cupom = escolhaTela.cupom || cupomNovo();
+    abrirLeitorCupom(escolhaTela.cupom, { nomeOutro: uma ? ativos.find(x => escolhaTela.pessoas.has(x.id))?.nome || '' : '',
+      totalFixo: m ? Math.abs(+m.amount) : 0 }, r => {
+      if (!m) {
+        valor.value = cupomCampo(r.total);
+        if (!desc.value.trim()) desc.value = r.loja || 'Cupom';
+        rascunhoDividir = { desc: desc.value, valor: valor.value };
+      }
+      if (r.porItem) escolhaTela.modo = 'itens';
+      rotular(); redesenhar();
+    });
+    redesenhar();
+  };
+  const redesenhar = ligarEscolha($('#div-escolha'), escolhaTela, () => lerValor(valor.value), null, abrirCupom);
+  $('#div-cupom').addEventListener('click', abrirCupom);
   const preencher = () => {
     const m = gasto();
-    desc.value = m?.desc || '';
-    valor.value = m ? Math.abs(+m.amount).toFixed(2).replace('.', ',') : '';
+    desc.value = m?.desc || rascunhoDividir.desc;
+    valor.value = m ? Math.abs(+m.amount).toFixed(2).replace('.', ',') : rascunhoDividir.valor;
     desc.hidden = Boolean(m);
     document.querySelectorAll('.chip.gasto').forEach(b => b.classList.toggle('on', b.dataset.id === gastoEscolhido));
     rotular(); redesenhar();
@@ -188,7 +229,8 @@ function ligarTelaDividir() {
   document.querySelectorAll('.chip.gasto').forEach(b => b.addEventListener('click', () => {
     gastoEscolhido = b.dataset.id; preencher();
   }));
-  valor.addEventListener('input', () => { rotular(); redesenhar(); });
+  desc.addEventListener('input', () => { if (!gasto()) rascunhoDividir.desc = desc.value; });
+  valor.addEventListener('input', () => { if (!gasto()) rascunhoDividir.valor = valor.value; rotular(); redesenhar(); });
   botao.addEventListener('click', async () => {
     const m = gasto();
     if (m?._dividido && !confirm('Este gasto já foi dividido com ' + m._dividido + '. Dividir de novo?')) return;
@@ -198,7 +240,7 @@ function ligarTelaDividir() {
       const aviso = await enviarDivisao({ desc: desc.value.trim(), data: m?.date || hojeISO(),
         total: lerValor(valor.value) }, escolhaTela);
       if (m) { m._dividido = nomes; await salvar(); }
-      gastoEscolhido = ''; escolhaTela = escolhaNova(); render();
+      gastoEscolhido = ''; escolhaTela = escolhaNova(); rascunhoDividir = { desc: '', valor: '' }; render();
       mostrarToast(aviso); setTimeout(esconderToast, 6000);
     } catch (e) { botao.disabled = false; alert(e.message); }
   });

@@ -1409,6 +1409,61 @@ confere('token válido do dono entra',
   await pedirAuto({ 'cf-access-jwt-assertion': await token(valido) }) === 200);
 confere('depois disso, cabeçalho forjado não entra mais', await pedirAuto(donoSemToken) === 403);
 
+// Leitor de cupom: o texto colado ou escaneado vira itens neste aparelho, sem serviço de fora.
+const cupom = texto => JSON.parse(app(`JSON.stringify(lerCupom(${JSON.stringify(texto)}))`));
+const valoresDe = c => c.itens.map(i => i.valor).join();
+let lido = cupom(`SUPERMERCADO EXEMPLO LTDA
+CNPJ: 12.345.678/0001-90  IE: 123.456.789.110
+Código Descrição Qtde UN Vl Unit Vl Total
+7891234560012 ARROZ BRANCO T1 5KG
+1 UN X 28,90 28,90
+7891234560029 CARNE MOIDA KG
+1,032 KG X 41,18 42,50
+7891234560036 CERVEJA LATA 350ML C/12
+2 UN X 29,95 59,90
+Qtde. total de itens 3
+Valor total R$ 131,30
+Desconto R$ 1,30
+Valor a Pagar R$ 130,00
+Cartão de Crédito 130,00
+3523 1212 3456 7800 0190 6500 1000 0123 4510 0012 3456
+Tributos Totais Incidentes (Lei Federal 12.741/2012): R$ 21,40`);
+confere('cupom de mercado: item em duas linhas, peso e código não viram dinheiro, total é o valor pago',
+  valoresDe(lido) === '28.9,42.5,59.9' && lido.total === 130 && lido.desconto === 1.3 && lido.totalLido && !lido.conferir &&
+  lido.itens[0].nome === 'Arroz branco t1 5kg' && lido.itens[2].qtd === 2 && lido.loja === 'Supermercado exemplo ltda');
+lido = cupom('RESTAURANTE EXEMPLO\nMESA 12\n2 CHOPP PILSEN 300ML 12,00 24,00\n1 PIZZA MARGUERITA G 62,00\n3 x REFRIGERANTE LATA 7,50 22,50\nSUBTOTAL 108,50\nSERVICO 10% 10,85\nTOTAL 119,35');
+confere('conta de restaurante: quantidade na frente e os 10% entram como acréscimo, não como item',
+  valoresDe(lido) === '24,62,22.5' && lido.itens[0].qtd === 2 && lido.itens[2].qtd === 3 && lido.acrescimo === 10.85 &&
+  lido.total === 119.35 && !lido.conferir);
+lido = cupom('PADARIA EXEMPLO\nPAO FRANCES KG\n8,40\nLEITE INTEGRAL 1L\n5,99\nTOTAL\n14,39');
+confere('valor na linha de baixo do nome, e total na linha de baixo da palavra', valoresDe(lido) === '8.4,5.99' && lido.total === 14.39 &&
+  lido.itens[1].nome === 'Leite integral 1l');
+lido = cupom('MERCADINHO EXEMPLO\nSABAO EM PO 1KG\nDETERGENTE 500ML\nESPONJA C/3\nAMACIANTE 2L\nTOTAL\n15,90\n4,98\n6,50\n12,90\n40,28');
+confere('texto lido em colunas (nomes num bloco, valores em outro) volta a casar nome com valor',
+  valoresDe(lido) === '15.9,4.98,6.5,12.9' && lido.total === 40.28 && !lido.conferir &&
+  lido.itens[0].nome === 'Sabao em po 1kg' && lido.itens[3].nome === 'Amaciante 2l');
+lido = cupom('mercado exemplo\narroz branco 5kg R$ 28, 90\nfeijao 1kg RS 8,49\nQUEIJO KG 0,350 KG X 59,90 (2.94) 20.97\n“TOTAL 58,36');
+confere('ruído de leitura por câmera: RS no lugar de R$, vírgula solta, ponto no lugar da vírgula, sujeira antes do total',
+  valoresDe(lido) === '28.9,8.49,20.97' && lido.total === 58.36 && lido.totalLido && !lido.conferir);
+lido = cupom('PAO 8,40\nLEITE 5,99\nCAFE 18,90');
+const comTotalSolto = cupom('PAO 8,40\nLEITE 5,99\nCAFE 18,90\n33,29');
+confere('sem linha de total a leitura avisa; valor solto igual à soma dos itens é o total',
+  lido.itens.length === 3 && lido.totalLido === false && lido.total === 33.29 &&
+  comTotalSolto.itens.length === 3 && comTotalSolto.totalLido === true && comTotalSolto.total === 33.29);
+lido = cupom('PIZZA 62,00\nREFRIGERANTE 7,50\nTOTAL 125,95');
+confere('soma dos itens que não fecha com o total pede conferência', lido.conferir === true && lido.diferenca === 56.45);
+confere('texto que não é cupom não vira item', cupom('Reunião às 10 horas na sala 2').itens.length === 0 && cupom('').itens.length === 0 &&
+  cupom('CNPJ 12.345.678/0001-90\nChave de acesso 3523 1212 3456').itens.length === 0);
+const partes = (itens, total) => JSON.parse(app(`JSON.stringify(repartirCupom(${JSON.stringify(itens)}, ${total}))`));
+const marcados = [{ valor: 28.9, quem: 'meio' }, { valor: 16.98, quem: 'meio' }, { valor: 59.9, quem: 'outro' }, { valor: 89.9, quem: 'eu' }, { valor: 18.4, quem: 'meio' }];
+confere('divisão por item: o desconto entra na proporção e as partes fecham com o total pago',
+  partes(marcados, 210).minha === 119.71 && partes(marcados, 210).outro === 90.29 &&
+  partes(marcados, 214.08).minha === 122.04 && partes(marcados, 214.08).outro === 92.04 &&
+  partes([{ valor: 50, quem: 'eu' }], 55).outro === 0 &&
+  [10.01, 33.33, 0.03, 99.99].every(t => { const r = partes([{ valor: t, quem: 'meio' }], t); return Math.round((r.minha + r.outro) * 100) === Math.round(t * 100); }));
+const paraEnvio = JSON.parse(app(`JSON.stringify(cupomParaEnvio(Array.from({ length: 60 }, (_, i) => ({ nome: 'Item ' + i, valor: 1 + i, quem: ['eu', 'outro', 'meio'][i % 3] }))))`));
+confere('cupom comprido acompanha o gasto resumido em até 40 linhas, sem perder valor',
+  paraEnvio.length === 40 && paraEnvio.reduce((t, x) => t + x.v, 0) === 1830 && paraEnvio.every(x => ['eu', 'outro', 'meio'].includes(x.q)));
 confere('sem lookbehind no código da tela (Safari antigo não abre o app inteiro)', !/\(\?<[=!]/.test(script));
 
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');

@@ -244,6 +244,26 @@ label:has(>input[type=checkbox]){display:flex;align-items:center;gap:10px;min-he
 #backups-lista{margin-top:10px}
 textarea{font-family:inherit;line-height:1.45}
 textarea[readonly]{font-size:13px;color:var(--muted)}
+/* Leitor de cupom: cada item com três opções de 44 px, sem cara de formulário. */
+.seg{display:flex;gap:8px}
+.seg button{flex:1;min-width:0;min-height:44px;padding:0 6px;border-radius:14px;border:1px solid var(--line);background:var(--card2);
+  color:var(--text);font:600 13px inherit;font-family:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--cyan);border-color:var(--cyan);color:#06202e}
+.cp-item{padding:8px 0 12px;border-bottom:1px solid var(--line)}
+.cp-item .seg{margin-top:8px}
+.cp-nome{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:44px;padding:0;
+  background:none;border:0;color:var(--text);font:inherit;font-size:14px;line-height:1.35;text-align:left;cursor:pointer}
+.cp-nome span{min-width:0;overflow-wrap:anywhere}
+.cp-nome strong{white-space:nowrap}
+.cp-edita{display:grid;grid-template-columns:minmax(0,1fr) 108px;gap:8px;margin:4px 0 10px}
+.cp-edita input{margin:0}
+.cp-edita .chips{grid-column:1/-1;margin:0;justify-content:flex-end}
+.cp-todos{display:grid;gap:6px;padding:4px 0 12px;border-bottom:1px solid var(--line)}
+#cp-lista+.btn{margin-top:12px}
+.cp-partes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.cp-partes>div{min-width:0;background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+.cp-partes strong{display:block;font-size:20px;margin-top:2px;white-space:nowrap}
+.cupom-atalho{margin:12px 0 18px}
 /* Texto pequeno de aviso: a cor do aviso perdia para o cinza de .small, declarado depois. */
 .small.pos{color:var(--teal)} .small.neg{color:var(--red)} .small.amb{color:var(--amber)}
 </style>
