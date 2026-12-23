@@ -132,7 +132,7 @@ function relatorioMensal(ym) {
   const atual = resumoMes(ym), anterior = resumoMes(somarMes(ym, -1));
   const porCat = lista => {
     const o = {};
-    for (const m of lista) if (m.kind === 'expense') o[m.category] = (o[m.category] || 0) - (+m.amount || 0);
+    for (const m of lista) if (m.kind === 'expense') o[m.category] = (o[m.category] || 0) - valorMes(m);
     return o;
   };
   const catAtual = porCat(atual.doMes), catAnterior = porCat(anterior.doMes);
@@ -240,7 +240,7 @@ function sugerirOrcamentos() {
     .map(c => {
       const valores = meses.map(ym => -movs()
         .filter(m => m.kind === 'expense' && m.category === c.id && String(m.date).startsWith(ym))
-        .reduce((s, m) => s + (+m.amount || 0), 0));
+        .reduce((s, m) => s + valorMes(m), 0));
       const comGasto = valores.filter(v => v > 0);
       const media = comGasto.length ? comGasto.reduce((s, v) => s + v, 0) / comGasto.length : 0;
       const sugerido = media > 0 ? Math.ceil(media * 1.1 / 10) * 10 : 0;
@@ -301,7 +301,7 @@ function relatorioImprimivel(ym) {
 function resumoViagem(viagem) {
   const lista = movs().filter(m => m.kind === 'expense'
     && m.date >= viagem.inicio && m.date <= viagem.fim);
-  const gasto = -lista.reduce((s, m) => s + (+m.amount || 0), 0);
+  const gasto = -lista.reduce((s, m) => s + valorMes(m), 0);
   const diasTotal = Math.max(1, diasEntre(viagem.inicio, viagem.fim) + 1);
   const diasPassados = Math.max(1, Math.min(diasTotal, diasEntre(viagem.inicio, hojeISO()) + 1));
   const porDia = {};

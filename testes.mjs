@@ -2,6 +2,8 @@
 // Rode com: node testes.mjs
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
+// A regra de quanto um gasto conta no mês vem do próprio app, para todos os trechos avaliados abaixo.
+globalThis.valorMes = eval('(' + fs.readFileSync('src/10-armazenamento.js', 'utf8').match(/const valorMes = ([\s\S]*?);\nfunction resumoMes/)[1] + ')');
 const worker = (await import('./_worker.js')).default;
 
 const tabelas = { estado: null, regras: [] };
@@ -1849,5 +1851,42 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
   }
 }
 
+
+// v2.0.20: acerto dos dois lados, crédito, grupo de três, gasto dividido contando só a parte da pessoa.
+{
+  let saida = '';
+  try { saida = execFileSync(process.execPath, ['testes-dividir.mjs', '_worker.js'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); }
+  catch (e) { saida = String(e.stdout || ''); }
+  confere('Dividir entre apps de verdade: acerto avisa o outro lado, crédito, fila e grupo de três (' +
+    (saida.match(/^OK/gm) || []).length + ' verificações)', /Tudo passou\s*$/.test(saida) && !/^FALHOU/m.test(saida));
+  if (/^FALHOU/m.test(saida)) console.log(saida.split('\n').filter(l => l.startsWith('FALHOU')).join('\n'));
+  confere('gasto dividido conta só a parte da pessoa; sem marca, conta cheio; receita e neutro não mudam',
+    valorMes({ kind: 'expense', amount: -200, _parteMinha: 100 }) === -100 &&
+    valorMes({ kind: 'expense', amount: -200, _parteMinha: 0 }) === 0 &&
+    valorMes({ kind: 'expense', amount: -200 }) === -200 &&
+    valorMes({ kind: 'expense', amount: -200, _parteMinha: 999 }) === -200 &&
+    valorMes({ kind: 'income', amount: 300, _parteMinha: 1 }) === 300 &&
+    valorMes({ kind: 'neutral', amount: -50, _parteMinha: 1 }) === -50);
+  const fDiv = fs.readFileSync('src/35-dividir.js', 'utf8');
+  const trecho = fDiv.slice(fDiv.indexOf('function parteDividida'), fDiv.indexOf('// Envia a divisão.'));
+  const movsT = [{ id: 'm1', kind: 'expense', amount: -200 }, { id: 'm2', kind: 'expense', amount: -90 }];
+  const api = eval('(() => { const centavos = v => Math.round(v * 100) / 100; const movs = () => movsT;' +
+    'const partesDivisao = (total, e) => ({ n: e.n, cada: e.cada });' + trecho + '; return { parteDividida, marcarDividida, sincronizarPartesDivididas }; })()');
+  let marca = api.parteDividida(movsT[0], { pagou: 'eu', chave: 'k1', n: 1, cada: 100 }, 200);
+  api.marcarDividida(movsT[0], 'Bruno', marca);
+  confere('dividir meio a meio marca a parte da pessoa na movimentação', movsT[0]._parteMinha === 100 && movsT[0]._divChaves.join() === 'k1');
+  confere('quando a outra pessoa pagou, a movimentação não é marcada', api.parteDividida(movsT[1], { pagou: 'outro', chave: 'k2', n: 1, cada: 45 }, 90) === null);
+  marca = api.parteDividida(movsT[1], { pagou: 'eu', chave: 'k3', n: 2, cada: 30 }, 90);
+  api.marcarDividida(movsT[1], 'grupo', marca);
+  confere('grupo de três: a parte da pessoa é o total menos as duas partes', movsT[1]._parteMinha === 30);
+  api.sincronizarPartesDivididas({ eventos: [{ chave: 'k1', tipo: 'gasto', pagador: 'eu', status: 'pendente', parteOutro: 60 }] });
+  confere('ajuste aceito no Dividir refaz a parte da pessoa', movsT[0]._parteMinha === 140 && movsT[1]._parteMinha === 30);
+  api.sincronizarPartesDivididas({ eventos: [{ chave: 'k1', tipo: 'gasto', pagador: 'eu', status: 'recusado', parteOutro: 60 }] });
+  confere('gasto recusado ou cancelado volta a contar cheio', movsT[0]._parteMinha === 200);
+  const fComp = fs.readFileSync('src/80-compartilhado.js', 'utf8');
+  confere('Pix parcial pergunta antes de baixar e o acerto ligado a gasto dividido vira neutro',
+    /function pixSugestoesCompartilhado/.test(fComp) && /function pixAcertoNeutro/.test(fComp) &&
+    /data-pix-sim/.test(fs.readFileSync('src/37-gasto.js', 'utf8')));
+}
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);

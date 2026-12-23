@@ -612,10 +612,14 @@ function somarMes(ym, delta) {
   const d = new Date(a, m-1+delta, 1);
   return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0');
 }
+// Gasto dividido conta só a minha parte nos totais do mês; o Extrato e o saldo
+// da conta seguem com o valor cheio, que é o que saiu do banco.
+const valorMes = m => m.kind === 'expense' && m._parteMinha != null && (+m.amount || 0) < 0
+  ? -Math.min(Math.abs(+m.amount || 0), Math.max(0, +m._parteMinha || 0)) : (+m.amount || 0);
 function resumoMes(ym) {
   const doMes = movs().filter(m => String(m.date).startsWith(ym));
   const receitas = doMes.filter(m => m.kind === 'income').reduce((s,m) => s + (+m.amount||0), 0);
-  const despesas = -doMes.filter(m => m.kind === 'expense').reduce((s,m) => s + (+m.amount||0), 0);
+  const despesas = -doMes.filter(m => m.kind === 'expense').reduce((s,m) => s + valorMes(m), 0);
   return { receitas, despesas, saldo: receitas - despesas, qtd: doMes.length, doMes };
 }
 
@@ -923,7 +927,7 @@ function graficoCurvaMes(ym) {
     const dia = +String(m.date).slice(8,10);
     if (dia >= 1 && dia <= ultimoDia) {
       if (m.kind === 'income') porDia[dia] += (+m.amount||0);
-      if (m.kind === 'expense') porDia[dia] += (+m.amount||0);
+      if (m.kind === 'expense') porDia[dia] += valorMes(m);
     }
   }
   let acumulado = 0;
@@ -1006,7 +1010,7 @@ function gastosPorCategoria(doMes) {
   const porCat = {};
   for (const m of doMes) {
     if (m.kind !== 'expense') continue;
-    porCat[m.category] = (porCat[m.category] || 0) - (+m.amount||0);
+    porCat[m.category] = (porCat[m.category] || 0) - valorMes(m);
   }
   return Object.entries(porCat).filter(([,v]) => v > 0).sort((a,b) => b[1]-a[1]);
 }
@@ -1149,7 +1153,7 @@ function linhaMov(m) {
   return `<div class="mov" data-id="${esc(m.id)}" role="button" tabindex="0">
     ${ladrilhoMov(m)}
     <div><div class="desc">${esc(descBonita(m.desc) || '(sem descrição)')}</div>
-    <div class="info">${esc(nomeCat(m.category))} · ${esc(nomeConta(m.account))}${m.kind==='neutral'?' · neutro':''}${m._dividido?` · <span class="pos">dividido com ${esc(m._dividido)}</span>`:''}</div></div>
+    <div class="info">${esc(nomeCat(m.category))} · ${esc(nomeConta(m.account))}${m.kind==='neutral'?' · neutro':''}${m._dividido?` · <span class="pos">dividido com ${esc(m._dividido)}${m._parteMinha != null ? ' · sua parte ' + fmt(+m._parteMinha) : ''}</span>`:''}</div></div>
     <div class="valor ${cls}">${fmt(v)}${m.parc ? `<span class="parc">${esc(String(m.parc).replace('/', ' de '))}</span>` : ''}</div>
   </div>`;
 }
@@ -1351,6 +1355,33 @@ function ligarEscolha(caixa, esc_, total, mudou, abrirCupom) {
   return desenhar;
 }
 
+// Quanto do gasto continua meu depois desta divisão, para os totais do mês.
+// Só quando eu paguei: se a outra pessoa pagou, o gasto do banco não é este.
+function parteDividida(m, esc_, total) {
+  if (!m || esc_.pagou === 'outro') return null;
+  const p = partesDivisao(total, esc_);
+  const base = m._parteMinha != null ? +m._parteMinha : Math.abs(+m.amount || 0);
+  return { chave: esc_.chave, parte: centavos(Math.max(0, base - p.cada * p.n)) };
+}
+function marcarDividida(m, nomes, marca) {
+  m._dividido = nomes;
+  if (marca) { m._parteMinha = marca.parte; m._divChaves = [...(m._divChaves || []), marca.chave]; }
+}
+// Ajuste, recusa ou cancelamento mudam a parte dos outros: refaz a minha a partir dos gastos do Dividir.
+function sincronizarPartesDivididas(resumo) {
+  const porChave = {};
+  for (const ev of resumo?.eventos || []) if (ev.chave && ev.tipo === 'gasto') (porChave[ev.chave] = porChave[ev.chave] || []).push(ev);
+  let mudou = false;
+  for (const m of movs()) {
+    if (!m._divChaves?.length || !m._divChaves.every(c => porChave[c])) continue;
+    const outros = m._divChaves.flatMap(c => porChave[c])
+      .filter(ev => ev.pagador === 'eu' && ev.status !== 'recusado' && ev.status !== 'cancelado')
+      .reduce((s, ev) => s + (+ev.parteOutro || 0), 0);
+    const parte = centavos(Math.max(0, Math.abs(+m.amount || 0) - outros));
+    if (parte !== m._parteMinha) { m._parteMinha = parte; mudou = true; }
+  }
+  return mudou;
+}
 // Envia a divisão. Várias pessoas soltas viram um grupo (reaproveitado depois).
 async function enviarDivisao({ desc, data, total }, esc_) {
   const p = partesDivisao(total, esc_);
@@ -1607,10 +1638,10 @@ function ligarDividirNovo() {
     if (m?._dividido && !confirm('Este gasto já foi dividido com ' + m._dividido + '. Dividir de novo?')) return;
     botao.disabled = true;
     try {
-      const nomes = nomesDaEscolha(escolhaTela);
+      const nomes = nomesDaEscolha(escolhaTela), marca = parteDividida(m, escolhaTela, lerValor(valor.value));
       const aviso = await enviarDivisao({ desc: m ? m.desc : desc.value.trim(), data: m?.date || hojeISO(),
         total: lerValor(valor.value) }, escolhaTela);
-      if (m) { m._dividido = nomes; await salvar(); }
+      if (m) { marcarDividida(m, nomes, marca); await salvar(); }
       gastoEscolhido = ''; escolhaTela = escolhaNova(); rascunhoDividir = { desc: '', valor: '' };
       irPara('dividir');
       mostrarToast(aviso); setTimeout(esconderToast, 6000);
@@ -2425,7 +2456,8 @@ function editarMov(id) {
     <div class="ficha-topo">${ladrilhoMov(m)}<div><h3>${esc(descBonita(m.desc) || '(sem descrição)')}</h3>
       <div class="sub">${esc(String(m.date).split('-').reverse().join('/'))} · ${esc(nomeConta(m.account))} · ${esc(nomeCat(m.category))}</div></div>
       <strong>${fmt(+m.amount||0)}</strong></div>
-    ${m._dividido ? `<p class="small pos">Dividido com ${esc(m._dividido)}</p>` : ''}
+    ${m._dividido ? `<p class="small pos">Dividido com ${esc(m._dividido)}${m._parteMinha != null ? ' · sua parte ' + fmt(+m._parteMinha) + ' (é o que conta no mês)' : ''}</p>` : ''}
+    ${m._acertoDe ? `<p class="small">Acerto de ${esc(m._acertoDe)} no Dividir: não conta como receita, porque o gasto dividido já conta só a sua parte.</p>` : ''}
     ${m.kind === 'expense' ? `<div class="rotulo">Dividir com</div><div id="e-escolha"></div>
       <button class="btn" id="e-enviar" hidden>Dividir</button>` : ''}
     <details class="bloco" ${m.kind === 'expense' ? '' : 'open'}><summary>Editar categoria, meta ou apagar</summary>
@@ -2452,9 +2484,9 @@ function editarMov(id) {
       if (m._dividido && !confirm('Este gasto já foi dividido com ' + m._dividido + '. Dividir de novo?')) return;
       enviar.disabled = true;
       try {
-        const nomes = nomesDaEscolha(escolha);
+        const nomes = nomesDaEscolha(escolha), marca = parteDividida(m, escolha, total);
         const aviso = await enviarDivisao({ desc: m.desc, data: m.date, total }, escolha);
-        m._dividido = nomes; await salvar(); fecharDlg(); render();
+        marcarDividida(m, nomes, marca); await salvar(); fecharDlg(); render();
         mostrarToast(aviso); setTimeout(esconderToast, 6000);
       } catch (e) { enviar.disabled = false; alert(e.message); }
     };
@@ -2708,7 +2740,7 @@ async function reclassificarAutomaticas() {
 function composicaoMesDados(ym) {
   ym = ym || mesAtual;
   const doMes = movs().filter(m => String(m.date).startsWith(ym));
-  const valor = m => +m.amount || 0;
+  const valor = valorMes;
   const somaSinal = f => doMes.filter(f).reduce((s, m) => s + valor(m), 0);
   const saidas = f => doMes.filter(m => f(m) && valor(m) < 0)
     .reduce((s, m) => s - valor(m), 0);
@@ -3486,7 +3518,7 @@ function detectarAvisos() {
   // Orçamento perto ou acima do limite no mês atual.
   const r = resumoMes(mesAtual || hojeISO().slice(0, 7));
   const porCat = {};
-  for (const m of r.doMes) if (m.kind === 'expense') porCat[m.category] = (porCat[m.category] || 0) - (+m.amount || 0);
+  for (const m of r.doMes) if (m.kind === 'expense') porCat[m.category] = (porCat[m.category] || 0) - valorMes(m);
   for (const c of categorias()) {
     if (!c.budget) continue;
     const gasto = porCat[c.id] || 0, pct = gasto / c.budget * 100;
@@ -3563,7 +3595,7 @@ function resumoSemanal() {
   const desde = new Date(Date.now() - 6 * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
   const semana = movs().filter(m => m.date >= desde && m.date <= ate);
   const receitas = semana.filter(m => m.kind === 'income').reduce((s, m) => s + (+m.amount || 0), 0);
-  const despesas = -semana.filter(m => m.kind === 'expense').reduce((s, m) => s + (+m.amount || 0), 0);
+  const despesas = -semana.filter(m => m.kind === 'expense').reduce((s, m) => s + valorMes(m), 0);
   const maiores = semana.filter(m => m.kind === 'expense')
     .sort((a, b) => (+a.amount || 0) - (+b.amount || 0)).slice(0, 3);
   return { desde, ate, receitas, despesas, saldo: receitas - despesas,
@@ -4253,7 +4285,7 @@ function relatorioMensal(ym) {
   const atual = resumoMes(ym), anterior = resumoMes(somarMes(ym, -1));
   const porCat = lista => {
     const o = {};
-    for (const m of lista) if (m.kind === 'expense') o[m.category] = (o[m.category] || 0) - (+m.amount || 0);
+    for (const m of lista) if (m.kind === 'expense') o[m.category] = (o[m.category] || 0) - valorMes(m);
     return o;
   };
   const catAtual = porCat(atual.doMes), catAnterior = porCat(anterior.doMes);
@@ -4361,7 +4393,7 @@ function sugerirOrcamentos() {
     .map(c => {
       const valores = meses.map(ym => -movs()
         .filter(m => m.kind === 'expense' && m.category === c.id && String(m.date).startsWith(ym))
-        .reduce((s, m) => s + (+m.amount || 0), 0));
+        .reduce((s, m) => s + valorMes(m), 0));
       const comGasto = valores.filter(v => v > 0);
       const media = comGasto.length ? comGasto.reduce((s, v) => s + v, 0) / comGasto.length : 0;
       const sugerido = media > 0 ? Math.ceil(media * 1.1 / 10) * 10 : 0;
@@ -4422,7 +4454,7 @@ function relatorioImprimivel(ym) {
 function resumoViagem(viagem) {
   const lista = movs().filter(m => m.kind === 'expense'
     && m.date >= viagem.inicio && m.date <= viagem.fim);
-  const gasto = -lista.reduce((s, m) => s + (+m.amount || 0), 0);
+  const gasto = -lista.reduce((s, m) => s + valorMes(m), 0);
   const diasTotal = Math.max(1, diasEntre(viagem.inicio, viagem.fim) + 1);
   const diasPassados = Math.max(1, Math.min(diasTotal, diasEntre(viagem.inicio, hojeISO()) + 1));
   const porDia = {};
@@ -4818,11 +4850,22 @@ async function atualizarCompartilhado(reRender) {
   try {
     const r = await apiSync('/api/compartilhado/estado?t=' + Date.now());
     dados.compartilhadoResumo = r;
+    sincronizarPartesDivididas(r);
     await salvar();
     await conferirPixCompartilhado(r);
     if (reRender) render();
     return r;
   } catch (e) { return null; }
+}
+// O Pix que acerta gasto dividido não é receita: o gasto já conta só a minha parte.
+// Só vale quando tudo o que essa pessoa me deve veio de gasto ligado a uma movimentação;
+// dívida lançada à mão continua como antes, para o mês não ficar com gasto cheio e sem a volta.
+function pixAcertoNeutro(m, parceiro, resumo) {
+  const ligadas = new Set(movs().flatMap(x => x._divChaves || []));
+  const abertos = (resumo?.eventos || []).filter(e => e.parceiroId === parceiro.id && e.tipo === 'gasto'
+    && e.status === 'pendente' && e.pagador === 'eu');
+  if (!abertos.length || !abertos.every(e => e.chave && ligadas.has(e.chave))) return;
+  m.kind = 'neutral'; m.category = 'a-receber'; m._autoKind = false; m._acertoDe = parceiro.nome;
 }
 async function conferirPixCompartilhado(resumo) {
   // Baixa automática: Pix recebido com nome do parceiro e valor igual ao
@@ -4844,6 +4887,7 @@ async function conferirPixCompartilhado(resumo) {
       const r = await apiSync('/api/compartilhado/acerto-pix', { method: 'POST',
         body: JSON.stringify({ parceiroId: p.id, valor: +m.amount, data: m.date,
           origemMovId: String(m.id) }) });
+      pixAcertoNeutro(m, p, resumo);
       baixados.add(String(m.id));
       dados.compartilhadoPixBaixados = [...baixados];
       dados.compartilhadoResumo = r.resumo;
@@ -4878,6 +4922,7 @@ async function responderPixCompartilhado(movId, sim) {
   if (sim) {
     const r = await apiSync('/api/compartilhado/acerto-pix', { method: 'POST',
       body: JSON.stringify({ parceiroId: s.parceiro.id, valor: +s.mov.amount, data: s.mov.date, origemMovId: String(s.mov.id) }) });
+    pixAcertoNeutro(s.mov, s.parceiro, dados.compartilhadoResumo);
     dados.compartilhadoPixBaixados = [...new Set([...(dados.compartilhadoPixBaixados || []), String(s.mov.id)])];
     dados.compartilhadoResumo = r.resumo;
   } else {

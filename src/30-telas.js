@@ -65,7 +65,7 @@ function graficoCurvaMes(ym) {
     const dia = +String(m.date).slice(8,10);
     if (dia >= 1 && dia <= ultimoDia) {
       if (m.kind === 'income') porDia[dia] += (+m.amount||0);
-      if (m.kind === 'expense') porDia[dia] += (+m.amount||0);
+      if (m.kind === 'expense') porDia[dia] += valorMes(m);
     }
   }
   let acumulado = 0;
@@ -148,7 +148,7 @@ function gastosPorCategoria(doMes) {
   const porCat = {};
   for (const m of doMes) {
     if (m.kind !== 'expense') continue;
-    porCat[m.category] = (porCat[m.category] || 0) - (+m.amount||0);
+    porCat[m.category] = (porCat[m.category] || 0) - valorMes(m);
   }
   return Object.entries(porCat).filter(([,v]) => v > 0).sort((a,b) => b[1]-a[1]);
 }
@@ -291,7 +291,7 @@ function linhaMov(m) {
   return `<div class="mov" data-id="${esc(m.id)}" role="button" tabindex="0">
     ${ladrilhoMov(m)}
     <div><div class="desc">${esc(descBonita(m.desc) || '(sem descrição)')}</div>
-    <div class="info">${esc(nomeCat(m.category))} · ${esc(nomeConta(m.account))}${m.kind==='neutral'?' · neutro':''}${m._dividido?` · <span class="pos">dividido com ${esc(m._dividido)}</span>`:''}</div></div>
+    <div class="info">${esc(nomeCat(m.category))} · ${esc(nomeConta(m.account))}${m.kind==='neutral'?' · neutro':''}${m._dividido?` · <span class="pos">dividido com ${esc(m._dividido)}${m._parteMinha != null ? ' · sua parte ' + fmt(+m._parteMinha) : ''}</span>`:''}</div></div>
     <div class="valor ${cls}">${fmt(v)}${m.parc ? `<span class="parc">${esc(String(m.parc).replace('/', ' de '))}</span>` : ''}</div>
   </div>`;
 }

@@ -24,11 +24,22 @@ async function atualizarCompartilhado(reRender) {
   try {
     const r = await apiSync('/api/compartilhado/estado?t=' + Date.now());
     dados.compartilhadoResumo = r;
+    sincronizarPartesDivididas(r);
     await salvar();
     await conferirPixCompartilhado(r);
     if (reRender) render();
     return r;
   } catch (e) { return null; }
+}
+// O Pix que acerta gasto dividido não é receita: o gasto já conta só a minha parte.
+// Só vale quando tudo o que essa pessoa me deve veio de gasto ligado a uma movimentação;
+// dívida lançada à mão continua como antes, para o mês não ficar com gasto cheio e sem a volta.
+function pixAcertoNeutro(m, parceiro, resumo) {
+  const ligadas = new Set(movs().flatMap(x => x._divChaves || []));
+  const abertos = (resumo?.eventos || []).filter(e => e.parceiroId === parceiro.id && e.tipo === 'gasto'
+    && e.status === 'pendente' && e.pagador === 'eu');
+  if (!abertos.length || !abertos.every(e => e.chave && ligadas.has(e.chave))) return;
+  m.kind = 'neutral'; m.category = 'a-receber'; m._autoKind = false; m._acertoDe = parceiro.nome;
 }
 async function conferirPixCompartilhado(resumo) {
   // Baixa automática: Pix recebido com nome do parceiro e valor igual ao
@@ -50,6 +61,7 @@ async function conferirPixCompartilhado(resumo) {
       const r = await apiSync('/api/compartilhado/acerto-pix', { method: 'POST',
         body: JSON.stringify({ parceiroId: p.id, valor: +m.amount, data: m.date,
           origemMovId: String(m.id) }) });
+      pixAcertoNeutro(m, p, resumo);
       baixados.add(String(m.id));
       dados.compartilhadoPixBaixados = [...baixados];
       dados.compartilhadoResumo = r.resumo;
@@ -84,6 +96,7 @@ async function responderPixCompartilhado(movId, sim) {
   if (sim) {
     const r = await apiSync('/api/compartilhado/acerto-pix', { method: 'POST',
       body: JSON.stringify({ parceiroId: s.parceiro.id, valor: +s.mov.amount, data: s.mov.date, origemMovId: String(s.mov.id) }) });
+    pixAcertoNeutro(s.mov, s.parceiro, dados.compartilhadoResumo);
     dados.compartilhadoPixBaixados = [...new Set([...(dados.compartilhadoPixBaixados || []), String(s.mov.id)])];
     dados.compartilhadoResumo = r.resumo;
   } else {

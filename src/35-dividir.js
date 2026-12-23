@@ -102,6 +102,33 @@ function ligarEscolha(caixa, esc_, total, mudou, abrirCupom) {
   return desenhar;
 }
 
+// Quanto do gasto continua meu depois desta divisão, para os totais do mês.
+// Só quando eu paguei: se a outra pessoa pagou, o gasto do banco não é este.
+function parteDividida(m, esc_, total) {
+  if (!m || esc_.pagou === 'outro') return null;
+  const p = partesDivisao(total, esc_);
+  const base = m._parteMinha != null ? +m._parteMinha : Math.abs(+m.amount || 0);
+  return { chave: esc_.chave, parte: centavos(Math.max(0, base - p.cada * p.n)) };
+}
+function marcarDividida(m, nomes, marca) {
+  m._dividido = nomes;
+  if (marca) { m._parteMinha = marca.parte; m._divChaves = [...(m._divChaves || []), marca.chave]; }
+}
+// Ajuste, recusa ou cancelamento mudam a parte dos outros: refaz a minha a partir dos gastos do Dividir.
+function sincronizarPartesDivididas(resumo) {
+  const porChave = {};
+  for (const ev of resumo?.eventos || []) if (ev.chave && ev.tipo === 'gasto') (porChave[ev.chave] = porChave[ev.chave] || []).push(ev);
+  let mudou = false;
+  for (const m of movs()) {
+    if (!m._divChaves?.length || !m._divChaves.every(c => porChave[c])) continue;
+    const outros = m._divChaves.flatMap(c => porChave[c])
+      .filter(ev => ev.pagador === 'eu' && ev.status !== 'recusado' && ev.status !== 'cancelado')
+      .reduce((s, ev) => s + (+ev.parteOutro || 0), 0);
+    const parte = centavos(Math.max(0, Math.abs(+m.amount || 0) - outros));
+    if (parte !== m._parteMinha) { m._parteMinha = parte; mudou = true; }
+  }
+  return mudou;
+}
 // Envia a divisão. Várias pessoas soltas viram um grupo (reaproveitado depois).
 async function enviarDivisao({ desc, data, total }, esc_) {
   const p = partesDivisao(total, esc_);
@@ -358,10 +385,10 @@ function ligarDividirNovo() {
     if (m?._dividido && !confirm('Este gasto já foi dividido com ' + m._dividido + '. Dividir de novo?')) return;
     botao.disabled = true;
     try {
-      const nomes = nomesDaEscolha(escolhaTela);
+      const nomes = nomesDaEscolha(escolhaTela), marca = parteDividida(m, escolhaTela, lerValor(valor.value));
       const aviso = await enviarDivisao({ desc: m ? m.desc : desc.value.trim(), data: m?.date || hojeISO(),
         total: lerValor(valor.value) }, escolhaTela);
-      if (m) { m._dividido = nomes; await salvar(); }
+      if (m) { marcarDividida(m, nomes, marca); await salvar(); }
       gastoEscolhido = ''; escolhaTela = escolhaNova(); rascunhoDividir = { desc: '', valor: '' };
       irPara('dividir');
       mostrarToast(aviso); setTimeout(esconderToast, 6000);

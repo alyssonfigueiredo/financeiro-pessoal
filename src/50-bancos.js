@@ -143,7 +143,7 @@ async function reclassificarAutomaticas() {
 function composicaoMesDados(ym) {
   ym = ym || mesAtual;
   const doMes = movs().filter(m => String(m.date).startsWith(ym));
-  const valor = m => +m.amount || 0;
+  const valor = valorMes;
   const somaSinal = f => doMes.filter(f).reduce((s, m) => s + valor(m), 0);
   const saidas = f => doMes.filter(m => f(m) && valor(m) < 0)
     .reduce((s, m) => s - valor(m), 0);

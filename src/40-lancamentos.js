@@ -23,7 +23,8 @@ function editarMov(id) {
     <div class="ficha-topo">${ladrilhoMov(m)}<div><h3>${esc(descBonita(m.desc) || '(sem descrição)')}</h3>
       <div class="sub">${esc(String(m.date).split('-').reverse().join('/'))} · ${esc(nomeConta(m.account))} · ${esc(nomeCat(m.category))}</div></div>
       <strong>${fmt(+m.amount||0)}</strong></div>
-    ${m._dividido ? `<p class="small pos">Dividido com ${esc(m._dividido)}</p>` : ''}
+    ${m._dividido ? `<p class="small pos">Dividido com ${esc(m._dividido)}${m._parteMinha != null ? ' · sua parte ' + fmt(+m._parteMinha) + ' (é o que conta no mês)' : ''}</p>` : ''}
+    ${m._acertoDe ? `<p class="small">Acerto de ${esc(m._acertoDe)} no Dividir: não conta como receita, porque o gasto dividido já conta só a sua parte.</p>` : ''}
     ${m.kind === 'expense' ? `<div class="rotulo">Dividir com</div><div id="e-escolha"></div>
       <button class="btn" id="e-enviar" hidden>Dividir</button>` : ''}
     <details class="bloco" ${m.kind === 'expense' ? '' : 'open'}><summary>Editar categoria, meta ou apagar</summary>
@@ -50,9 +51,9 @@ function editarMov(id) {
       if (m._dividido && !confirm('Este gasto já foi dividido com ' + m._dividido + '. Dividir de novo?')) return;
       enviar.disabled = true;
       try {
-        const nomes = nomesDaEscolha(escolha);
+        const nomes = nomesDaEscolha(escolha), marca = parteDividida(m, escolha, total);
         const aviso = await enviarDivisao({ desc: m.desc, data: m.date, total }, escolha);
-        m._dividido = nomes; await salvar(); fecharDlg(); render();
+        marcarDividida(m, nomes, marca); await salvar(); fecharDlg(); render();
         mostrarToast(aviso); setTimeout(esconderToast, 6000);
       } catch (e) { enviar.disabled = false; alert(e.message); }
     };
