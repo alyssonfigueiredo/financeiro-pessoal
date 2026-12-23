@@ -224,6 +224,26 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 dialog{overflow-x:hidden}
 /* Descrição de banco sem espaço não empurra o valor para fora. */
 .mov>div:not(.valor):not(.mov-icone),.ficha-topo>div,.linha>*:first-child{min-width:0;overflow-wrap:anywhere}
+/* Toque e respiro no iPhone (390 px): alvos de 44 px ou mais e botões vizinhos com 8 px ou mais. */
+.monthbar button{width:44px;height:44px}
+details.avisos>summary,#pessoas>summary{min-height:44px}
+details.bloco>summary,#pessoas>summary{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 0;list-style:none}
+details.bloco>summary::after,#pessoas>summary::after{content:"";flex:none;margin-left:auto;width:9px;height:9px;
+  border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);transition:transform .15s}
+details.bloco[open]>summary::after,#pessoas[open]>summary::after{transform:rotate(-135deg)}
+.secao-cabecalho{min-height:48px}
+input[type=checkbox]{min-width:22px;min-height:22px;margin:0;flex:none;accent-color:var(--cyan)}
+label:has(>input[type=checkbox]){display:flex;align-items:center;gap:10px;min-height:44px;color:var(--text);font-size:15px}
+/* Botões pequenos na mesma linha: sem o degrau de 10 px e com espaço entre eles. */
+.linha{gap:10px}
+.linha>.btn{flex:none;align-self:center;margin-top:0}
+.linha>.btn+.btn{margin-top:0}
+.linha>.btn{min-height:44px;font-size:14px;padding:0 12px!important}
+.saldo-par+.saldo-par{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.btn+.linha,.linha+.btn{margin-top:10px}
+#backups-lista{margin-top:10px}
+textarea{font-family:inherit;line-height:1.45}
+textarea[readonly]{font-size:13px;color:var(--muted)}
 </style>
 </head>
 <body>

@@ -244,7 +244,7 @@ function organizarAjustes() {
       const corpo = secao.querySelector('.secao-corpo');
       const deveAbrir = secao.dataset.secao === id && corpo.hidden;
       corpo.hidden = !deveAbrir;
-      const seta = secao.querySelector('.secao-cabecalho span:last-child');
+      const seta = secao.querySelector('.secao-cabecalho > span:last-child');
       if (seta) seta.textContent = deveAbrir ? '⌄' : '›';
     });
   };

@@ -65,7 +65,7 @@ function revelarAlvo(el) {
   for (let p = el.parentElement; p; p = p.parentElement) {
     if (p.classList.contains('secao-corpo') && p.hidden) {
       p.hidden = false;
-      const seta = p.parentElement.querySelector('.secao-cabecalho span:last-child');
+      const seta = p.parentElement.querySelector('.secao-cabecalho > span:last-child');
       if (seta) seta.textContent = '⌄';
     }
     if (p.tagName === 'DETAILS') p.open = true;
