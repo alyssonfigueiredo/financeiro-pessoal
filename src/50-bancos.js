@@ -603,7 +603,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.25';
+const VERSAO_APP = '2.0.26';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
@@ -730,7 +730,9 @@ function telaAjustes() {
     <h2>${esc(nome || 'Você')}</h2><span class="estado sem">${esc(location.host || '')}</span></div>
   <section class="card fixo"><h2>Aparência</h2>
     <div class="seg" role="group" aria-label="Aparência do app">${opTema('escuro', 'Escuro')}${opTema('claro', 'Claro')}${opTema('auto', 'Automático')}</div>
-    <p class="small">Vale para este aparelho. Automático acompanha o modo claro ou escuro do iPhone.</p></section>
+    <p class="small">Vale para este aparelho. Automático acompanha o modo claro ou escuro do iPhone.</p>
+    <label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="ocultar-parcelas-futuras" style="width:auto" ${dados?.config?.ocultarParcelasFuturas ? 'checked' : ''}> Ocultar parcelas futuras estimadas</label>
+    <p class="small">Tira de Cartões o total somado das parcelas que ainda vão vencer. O gráfico das próximas faturas, mês a mês, continua.</p></section>
   <div class="card"><h2>Seus dados</h2>
     <div class="linha"><span class="rot">Movimentações</span><span>${movs().length}</span></div>
     <div class="linha"><span class="rot">Período</span><span>${meses.length ? rotuloMes(meses[0]) + ' a ' + rotuloMes(meses[meses.length-1]) : 'sem dados'}</span></div>

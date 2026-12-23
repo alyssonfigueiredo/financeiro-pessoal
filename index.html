@@ -1363,7 +1363,7 @@ function telaCartoes() {
       <span class="small">${fmt(v).replace(/,\d\d$/, '')}</span>
       <div class="bars"><div class="b ${i ? 'desp' : 'atual'}" style="height:${Math.max(3, v/maior*70)}px;width:26px"></div></div>
       <div class="rot">${MESES[+somarMes(mesAtual, i).slice(5)-1].slice(0,3)}</div></div>`).join('')}</div>
-    <div class="linha"><span class="rot">Parcelas futuras estimadas</span><span class="amb">${fmt(futuras)} em ${qtdFuturas} ${qtdFuturas === 1 ? 'parcela' : 'parcelas'}</span></div></div>` : '';
+    ${dados?.config?.ocultarParcelasFuturas ? '' : `<div class="linha"><span class="rot">Parcelas futuras estimadas</span><span class="amb">${fmt(futuras)} em ${qtdFuturas} ${qtdFuturas === 1 ? 'parcela' : 'parcelas'}</span></div>`}</div>` : '';
   const itens = [...doMes].sort((a,b) => String(b.date).localeCompare(String(a.date))).slice(0, 5);
   const compras = itens.length ? `<div class="topo"><h2>Últimas compras</h2>${doMes.length > itens.length
       ? `<button type="button" class="lk" data-conta-extrato="${esc(c.id)}">Ver as ${doMes.length}</button>` : ''}</div>
@@ -3419,7 +3419,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.25';
+const VERSAO_APP = '2.0.26';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
@@ -3546,7 +3546,9 @@ function telaAjustes() {
     <h2>${esc(nome || 'Você')}</h2><span class="estado sem">${esc(location.host || '')}</span></div>
   <section class="card fixo"><h2>Aparência</h2>
     <div class="seg" role="group" aria-label="Aparência do app">${opTema('escuro', 'Escuro')}${opTema('claro', 'Claro')}${opTema('auto', 'Automático')}</div>
-    <p class="small">Vale para este aparelho. Automático acompanha o modo claro ou escuro do iPhone.</p></section>
+    <p class="small">Vale para este aparelho. Automático acompanha o modo claro ou escuro do iPhone.</p>
+    <label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="ocultar-parcelas-futuras" style="width:auto" ${dados?.config?.ocultarParcelasFuturas ? 'checked' : ''}> Ocultar parcelas futuras estimadas</label>
+    <p class="small">Tira de Cartões o total somado das parcelas que ainda vão vencer. O gráfico das próximas faturas, mês a mês, continua.</p></section>
   <div class="card"><h2>Seus dados</h2>
     <div class="linha"><span class="rot">Movimentações</span><span>${movs().length}</span></div>
     <div class="linha"><span class="rot">Período</span><span>${meses.length ? rotuloMes(meses[0]) + ' a ' + rotuloMes(meses[meses.length-1]) : 'sem dados'}</span></div>
@@ -6042,6 +6044,11 @@ function render() {
         await sincronizarAgora();
         mostrarStatusSync();
       } catch (e) { if (msg) msg.textContent = 'Não consegui vincular: ' + e.message; }
+    });
+    $('#ocultar-parcelas-futuras')?.addEventListener('change', async ev => {
+      if (!dados?.config) return;
+      dados.config.ocultarParcelasFuturas = ev.currentTarget.checked;
+      await salvar();
     });
     document.querySelectorAll('[data-tema-escolha]').forEach(b =>
       b.addEventListener('click', () => {

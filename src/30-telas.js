@@ -477,7 +477,7 @@ function telaCartoes() {
       <span class="small">${fmt(v).replace(/,\d\d$/, '')}</span>
       <div class="bars"><div class="b ${i ? 'desp' : 'atual'}" style="height:${Math.max(3, v/maior*70)}px;width:26px"></div></div>
       <div class="rot">${MESES[+somarMes(mesAtual, i).slice(5)-1].slice(0,3)}</div></div>`).join('')}</div>
-    <div class="linha"><span class="rot">Parcelas futuras estimadas</span><span class="amb">${fmt(futuras)} em ${qtdFuturas} ${qtdFuturas === 1 ? 'parcela' : 'parcelas'}</span></div></div>` : '';
+    ${dados?.config?.ocultarParcelasFuturas ? '' : `<div class="linha"><span class="rot">Parcelas futuras estimadas</span><span class="amb">${fmt(futuras)} em ${qtdFuturas} ${qtdFuturas === 1 ? 'parcela' : 'parcelas'}</span></div>`}</div>` : '';
   const itens = [...doMes].sort((a,b) => String(b.date).localeCompare(String(a.date))).slice(0, 5);
   const compras = itens.length ? `<div class="topo"><h2>Últimas compras</h2>${doMes.length > itens.length
       ? `<button type="button" class="lk" data-conta-extrato="${esc(c.id)}">Ver as ${doMes.length}</button>` : ''}</div>

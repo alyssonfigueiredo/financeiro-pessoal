@@ -429,6 +429,9 @@ sozinha, e tocar duas vezes em Dividir não lança o gasto em dobro.
 - **Parcelas do cartão**: em Você, Automações e alertas, a opção "Contar
   cada parcela do cartão no mês da fatura" faz toda parcela entrar como
   despesa do mês em que aparece. Vem desligada, como era antes.
+- **Ocultar parcelas futuras estimadas** (v2.0.26): em Você, Aparência, tira de
+  Cartões o total somado das parcelas a vencer; o gráfico mês a mês continua.
+  A escolha fica salva e a atualização automática respeita.
 - Avisos, confirmações e perguntas usam uma janela do próprio app, e toda
   janela tem um botão de fechar no topo. O ícone acompanha o visual novo.
 

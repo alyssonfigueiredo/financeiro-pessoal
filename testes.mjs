@@ -227,7 +227,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.25' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.26' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -886,9 +886,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.25 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.25'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.25'"));
+confere('versão 2.0.26 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.26'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.26'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
@@ -1918,6 +1918,10 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
     confere('rendimento automático da conta é neutro, como aplicação e resgate',
       classificar({ desc: 'RENDIMENTO AUTOMATICO', amount: 3.2, account: 'conta_1' }).kind === 'neutral');
   }
+  confere('preferência de ocultar parcelas futuras: interruptor em Você, linha de Cartões condicionada e gráfico mantido',
+    /id="ocultar-parcelas-futuras"/.test(fs.readFileSync('src/50-bancos.js', 'utf8')) &&
+    /ocultarParcelasFuturas \? '' : `<div class="linha"><span class="rot">Parcelas futuras estimadas/.test(fs.readFileSync('src/30-telas.js', 'utf8')) &&
+    /dados\.config\.ocultarParcelasFuturas = ev\.currentTarget\.checked/.test(fs.readFileSync('src/99-render.js', 'utf8')));
   const fontes = fs.readdirSync('src').filter(f => f.endsWith('.js')).map(f => fs.readFileSync('src/' + f, 'utf8')).join('\n');
   confere('nenhuma caixa do sistema: aviso, confirmação e pergunta usam a janela do app',
     !/(^|[^\w.])(alert|confirm|prompt)\(/m.test(fontes) && /<dialog id="dlg2"/.test(html) && /const confirmar = /.test(fontes));

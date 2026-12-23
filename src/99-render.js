@@ -176,6 +176,11 @@ function render() {
         mostrarStatusSync();
       } catch (e) { if (msg) msg.textContent = 'Não consegui vincular: ' + e.message; }
     });
+    $('#ocultar-parcelas-futuras')?.addEventListener('change', async ev => {
+      if (!dados?.config) return;
+      dados.config.ocultarParcelasFuturas = ev.currentTarget.checked;
+      await salvar();
+    });
     document.querySelectorAll('[data-tema-escolha]').forEach(b =>
       b.addEventListener('click', () => {
         aplicarTema(b.dataset.temaEscolha);
