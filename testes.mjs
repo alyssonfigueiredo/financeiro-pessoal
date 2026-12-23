@@ -172,7 +172,7 @@ confere('layout fintech: receitas, despesas, categorias e contas seguem clicáve
 
 // Atualização com um toque: GitHub e Cloudflare simulados.
 const TOKEN_TESTE = 'token-cf-secreto-de-teste';
-function cenarioAtualizacao({ tag = 'v2.1.0', cfErro = false } = {}) {
+function cenarioAtualizacao({ tag = 'v2.1.0', cfErro = false, cfStatus = 403 } = {}) {
   const chamadas = [];
   const arquivos = {
     'index.html': "<html><script>const VERSAO_APP = '2.1.0';</script></html>",
@@ -198,7 +198,7 @@ function cenarioAtualizacao({ tag = 'v2.1.0', cfErro = false } = {}) {
     }
     if (u.includes('api.cloudflare.com')) {
       if (cfErro) return jsonRes({ success: false,
-        errors: [{ message: 'Authentication error com ' + TOKEN_TESTE }] }, 403);
+        errors: [{ message: 'Authentication error com ' + TOKEN_TESTE }] }, cfStatus);
       if (u.endsWith('/upload-token')) return jsonRes({ success: true, result: { jwt: 'jwt-upload' } });
       if (u.endsWith('/pages/assets/check-missing')) {
         const hashes = JSON.parse(opcoes.body).hashes;
@@ -266,6 +266,22 @@ r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalh
 const textoErro = await r.text();
 confere('erro do Cloudflare vira mensagem legível sem o token',
   r.status === 502 && textoErro.includes('Cloudflare recusou') && !textoErro.includes(TOKEN_TESTE));
+confere('403 na leitura do projeto: diz a permissão que falta e a conta, não a lista genérica',
+  /a leitura do projeto \(HTTP 403\)/.test(textoErro) && textoErro.includes('Account, Cloudflare Pages, Edit') &&
+  textoErro.includes(envAtualizacao.CF_ACCOUNT_ID) &&
+  !textoErro.includes('Confira o token e as variáveis CF_ACCOUNT_ID e CF_PAGES_PROJECT'));
+cenarioAtualizacao({ cfErro: true, cfStatus: 404 });
+r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), envAtualizacao);
+let textoErroCf = await r.text();
+confere('404 na leitura do projeto: aponta o nome do projeto e a variável certa',
+  textoErroCf.includes('não achou o projeto ' + envAtualizacao.CF_PAGES_PROJECT) &&
+  textoErroCf.includes('CF_PAGES_PROJECT') && !textoErroCf.includes('Cloudflare Pages, Edit') &&
+  !textoErroCf.includes(TOKEN_TESTE));
+cenarioAtualizacao({ cfErro: true, cfStatus: 503 });
+r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), envAtualizacao);
+textoErroCf = await r.text();
+confere('503 do Cloudflare: diz que é instabilidade e não manda mexer em token',
+  textoErroCf.includes('instável') && !/token|CF_ACCOUNT_ID/.test(JSON.parse(textoErroCf).erro.split('. ').slice(1).join('. ')));
 
 const envInstalador = JSON.parse(execFileSync('python3', ['-c',
   "import instalar, json; print(json.dumps(instalar.montar_env_atualizacao(" +
@@ -1262,7 +1278,7 @@ confere('index.html está em dia com src/ (rode: node montar.mjs)', montar() ===
 const vm = await import('node:vm');
 function carregarApp(extra = {}) {
   const codigo = montar().match(/<script>([\s\S]*)<\/script>/)[1];
-  const ctx = vm.createContext({ console, Intl, URL, URLSearchParams, setTimeout, clearTimeout,
+  const ctx = vm.createContext({ console, Intl, URL, URLSearchParams, setTimeout, clearTimeout, AbortController,
     document: { querySelector: () => null, querySelectorAll: () => [] },
     window: {}, navigator: { onLine: false }, localStorage: { getItem: () => null, setItem() {} },
     location: { origin: 'https://app.exemplo.com', protocol: 'https:' }, ...extra });

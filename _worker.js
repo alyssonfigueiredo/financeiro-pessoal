@@ -370,12 +370,31 @@ function hashAsset(bytes, caminho) {
   return blake3Hex(entrada).slice(0, 32);
 }
 
+// O que conferir depende da etapa que falhou e do status que voltou; uma dica
+// só para tudo mandava a pessoa olhar três coisas quando o problema era uma.
+function dicaCf(etapa, status, env) {
+  const access = /Access|liberação/.test(etapa);
+  const permissao = access ? 'Account, Access: Apps and Policies, Edit' : 'Account, Cloudflare Pages, Edit';
+  if (status === 401 || status === 403)
+    return 'O Cloudflare não aceitou o token nesta etapa. Confira, nesta ordem: o secret CF_API_TOKEN é o ' +
+      'token que você criou; o token tem ' + permissao + '; e ele vale para a conta ' +
+      env.CF_ACCOUNT_ID + ' (CF_ACCOUNT_ID).';
+  if (status === 404)
+    return access ? 'O Cloudflare não achou a conta ' + env.CF_ACCOUNT_ID + '. Confira a variável CF_ACCOUNT_ID.'
+      : 'O Cloudflare não achou o projeto ' + env.CF_PAGES_PROJECT + ' na conta ' + env.CF_ACCOUNT_ID +
+        '. Confira as variáveis CF_PAGES_PROJECT (nome exato do projeto Pages) e CF_ACCOUNT_ID.';
+  if (status === 429) return 'O Cloudflare pediu para esperar. Tente de novo em alguns minutos.';
+  if (status >= 500) return 'O Cloudflare está instável agora. Tente de novo mais tarde.';
+  return 'Confira o token e as variáveis CF_ACCOUNT_ID e CF_PAGES_PROJECT.';
+}
 function erroCf(etapa, status, dados, env) {
   let detalhe = (dados?.errors && dados.errors[0] && dados.errors[0].message) || '';
   if (env.CF_API_TOKEN) detalhe = detalhe.split(env.CF_API_TOKEN).join('[token]');
-  return new Error('Cloudflare recusou ' + etapa + ' (HTTP ' + status + ')' +
-    (detalhe ? ': ' + String(detalhe).slice(0, 200) : '') +
-    '. Confira o token e as variáveis CF_ACCOUNT_ID e CF_PAGES_PROJECT.');
+  const fato = 'Cloudflare recusou ' + etapa + ' (HTTP ' + status + ')' +
+    (detalhe ? ': ' + String(detalhe).slice(0, 200) : '');
+  const erro = new Error(fato + '. ' + dicaCf(etapa, status, env));
+  erro.fato = fato; erro.etapa = etapa; erro.statusCf = status;
+  return erro;
 }
 async function cfJson(env, etapa, caminho, opcoes = {}, token) {
   const cabecalhos = { 'Authorization': 'Bearer ' + (token || env.CF_API_TOKEN),
@@ -450,8 +469,9 @@ async function garantirLiberacoesAccess(env, dominio, forcar) {
       registro.criados.push(corpo.domain);
     }
   } catch (err) {
-    registro.erro = String(err.message || err).replace(/\. Confira o token e as variáveis CF_ACCOUNT_ID e CF_PAGES_PROJECT\.$/, '')
-      .slice(0, 200) + '. ' + await diagnosticoTokenAccess(env);
+    registro.erro = String(err.fato || err.message || err).slice(0, 200) + '. ' +
+      (err.statusCf === 401 || err.statusCf === 403 || !err.statusCf
+        ? await diagnosticoTokenAccess(env) : dicaCf(err.etapa, err.statusCf, env));
   }
   const atual = await compEstado(env.DB);
   atual.accessAuto = registro;

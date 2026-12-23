@@ -333,9 +333,27 @@ function dadosPadrao() {
     versaoClassificacao: 4
   };
 }
+// Três falhas que antes chegavam como "Load failed" ou "HTTP 0": sessão do
+// Access vencida (o servidor responde com um redirecionamento para o login),
+// servidor que não responde no prazo e aparelho sem rede. Cada uma diz o que fazer.
+const ERRO_SESSAO = 'sua sessão no Cloudflare Access venceu. Feche o app, abra de novo para entrar e repita o que estava fazendo.';
 async function apiSync(rota, opcoes = {}) {
-  const res = await fetch(rota, { cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' }, ...opcoes });
+  const { prazo = 60000, ...resto } = opcoes;
+  const corte = new AbortController();
+  const relogio = setTimeout(() => corte.abort(), prazo);
+  let res;
+  try {
+    res = await fetch(rota, { cache: 'no-store', redirect: 'manual', signal: corte.signal,
+      headers: { 'Content-Type': 'application/json' }, ...resto });
+  } catch (e) {
+    const causa = e && e.name === 'AbortError' ? 'prazo' : navigator.onLine === false ? 'offline' : 'rede';
+    throw Object.assign(new Error(causa === 'prazo'
+      ? 'o servidor demorou mais de ' + Math.round(prazo / 1000) + ' segundos para responder. Tente de novo em instantes.'
+      : causa === 'offline' ? 'você está sem internet agora. O que fez no aparelho continua guardado.'
+      : 'não consegui falar com o seu servidor. Confira a internet; se ela estiver funcionando, feche o app e abra de novo.'), { causa });
+  } finally { clearTimeout(relogio); }
+  if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400))
+    throw Object.assign(new Error(ERRO_SESSAO), { causa: 'sessao' });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.ok === false) {
     const bruto = String(data.erro || ('HTTP ' + res.status));
@@ -475,7 +493,7 @@ async function sincronizarAgora(silencioso = false) {
     // Primeiro mescla o que já está no servidor (rápido). Assim, mesmo se a
     // busca nova nos bancos cair no meio, o app já fica atualizado.
     mescladas += await baixarEMesclar();
-    await apiSync('/api/sync', { method: 'POST', body: JSON.stringify({ dias: 60 }) });
+    await apiSync('/api/sync', { method: 'POST', body: JSON.stringify({ dias: 60 }), prazo: 180000 });
     mescladas += await baixarEMesclar();
     await reclassificarAutomaticas();
     dados.ultimaSync = new Date().toISOString();
@@ -591,7 +609,11 @@ async function verificarAtualizacao() {
       if (botao) botao.hidden = true;
     }
   } catch (e) {
-    status.textContent = 'Não consegui conferir a versão nova agora. Tento de novo depois, sem você precisar fazer nada.';
+    // Só entra na tela o motivo que a pessoa consegue resolver (sessão, internet, demora);
+    // erro técnico do servidor continua fora, como antes.
+    status.textContent = e && e.causa
+      ? 'Não consegui conferir a versão nova agora: ' + e.message
+      : 'Não consegui conferir a versão nova agora. Tento de novo depois, sem você precisar fazer nada.';
   }
 }
 async function atualizarAgoraApp() {
@@ -608,7 +630,7 @@ async function atualizarAgoraApp() {
   }, 1000);
   if (status) status.textContent = 'Atualizando: baixando a versão nova e publicando na sua cópia. Não feche o app.';
   try {
-    const r = await apiSync('/api/atualizar', { method: 'POST', body: '{}' });
+    const r = await apiSync('/api/atualizar', { method: 'POST', body: '{}', prazo: 180000 });
     clearInterval(relogio);
     if (r.atualizado && dados) { prefsAuto().versaoAnterior = r.de; await salvar(); }
     if (r.jaAtualizado) {

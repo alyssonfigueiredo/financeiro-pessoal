@@ -332,7 +332,7 @@ function ligarAutomacoes() {
     if (!versao || !confirm('Voltar para a versão ' + versao + '? Dados e conexões ficam.')) return;
     botao.disabled = true; botao.textContent = 'Aguarde, voltando...';
     try {
-      const r = await apiSync('/api/voltar', { method: 'POST', body: JSON.stringify({ versao }) });
+      const r = await apiSync('/api/voltar', { method: 'POST', body: JSON.stringify({ versao }), prazo: 180000 });
       prefsAuto().atualizacaoAutomatica = false; prefsAuto().versaoAnterior = null;
       await salvar();
       alert('Versão ' + r.para + ' publicada de volta. A atualização automática foi desligada. Feche e reabra o app.');
@@ -422,7 +422,7 @@ async function atualizacaoAutomaticaAoAbrir() {
     prefsAuto().versaoAnterior = r.versaoAtual;
     await salvar();
     mostrarToast('Atualizando o app para a versão ' + r.versaoDisponivel + '...');
-    const resultado = await apiSync('/api/atualizar', { method: 'POST', body: '{}' });
+    const resultado = await apiSync('/api/atualizar', { method: 'POST', body: '{}', prazo: 180000 });
     esconderToast();
     if (resultado.atualizado) {
       prefsAuto().ultimoErroAtualizacao = null; await salvar();
