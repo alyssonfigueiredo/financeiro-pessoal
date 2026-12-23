@@ -429,6 +429,13 @@ sozinha, e tocar duas vezes em Dividir não lança o gasto em dobro.
 - **Parcelas do cartão**: em Você, Automações e alertas, a opção "Contar
   cada parcela do cartão no mês da fatura" faz toda parcela entrar como
   despesa do mês em que aparece. Vem desligada, como era antes.
+- **Saldos** (v2.0.27): o Início mostra o saldo que o banco informa em cada conta
+  sincronizada e um cartão com o total; fatura de cartão aparece à parte e não
+  entra no total. Precisa do servidor desta versão.
+- **Mês em que cada coisa conta** (v2.0.27), em Você, Automações, desligado por padrão:
+  compra do cartão no mês em que a fatura vence (com o dia de vencimento do cartão,
+  digitado, lido da fatura em PDF ou foto, ou informado pelo banco) e salário
+  recebido até o 5º dia útil contando no mês anterior.
 - **Ocultar parcelas futuras estimadas** (v2.0.26): em Você, Aparência, tira de
   Cartões o total somado das parcelas a vencer; o gráfico mês a mês continua.
   A escolha fica salva e a atualização automática respeita.

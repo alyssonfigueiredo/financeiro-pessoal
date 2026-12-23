@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 // A regra de quanto um gasto conta no mês vem do próprio app, para todos os trechos avaliados abaixo.
+globalThis.mesDe = m => String(m?.date || '').slice(0, 7);
 globalThis.valorMes = eval('(' + fs.readFileSync('src/10-armazenamento.js', 'utf8').match(/const valorMes = ([\s\S]*?);\nfunction resumoMes/)[1] + ')');
 const worker = (await import('./_worker.js')).default;
 
@@ -227,7 +228,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.26' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.27' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -886,9 +887,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.26 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.26'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.26'"));
+confere('versão 2.0.27 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.27'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.27'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
@@ -1798,7 +1799,7 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
   r = await abrirTela('/outro.txt');
   confere('arquivo fora da lista vem da cópia instalada', r.headers.get('x-origem') === 'instalada');
 
-  oficial = { versao: '2.0.27', tag: 'v2.0.27', servidor_minimo: '2.0.27' };
+  oficial = { versao: '2.0.29', tag: 'v2.0.29', servidor_minimo: '2.0.29' };
   info = await reconferir();
   r = await abrirTela();
   confere('versão que mexe no servidor: tela instalada e pede publicação',
@@ -1860,6 +1861,14 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
 }
 
 
+// v2.0.27: saldos de cada conta, no servidor real com o banco simulado.
+{
+  let saida = '';
+  try { saida = execFileSync(process.execPath, ['testes-saldos.mjs', '_worker.js'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); }
+  catch (e) { saida = String(e.stdout || ''); }
+  confere('Saldos no servidor de verdade: soma por conta, cartão à parte, troca sem duplicar, só com login (' +
+    (saida.match(/^OK/gm) || []).length + ' verificações)', /Tudo passou\s*$/.test(saida) && !/^FALHOU/m.test(saida));
+}
 // v2.0.23: acerto dos dois lados, crédito, grupo de três, gasto dividido contando só a parte da pessoa.
 {
   let saida = '';
@@ -1922,6 +1931,48 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
     /id="ocultar-parcelas-futuras"/.test(fs.readFileSync('src/50-bancos.js', 'utf8')) &&
     /ocultarParcelasFuturas \? '' : `<div class="linha"><span class="rot">Parcelas futuras estimadas/.test(fs.readFileSync('src/30-telas.js', 'utf8')) &&
     /dados\.config\.ocultarParcelasFuturas = ev\.currentTarget\.checked/.test(fs.readFileSync('src/99-render.js', 'utf8')));
+  {
+    // Mês de competência: avalia o código real de src/10-armazenamento.js.
+    const arm = fs.readFileSync('src/10-armazenamento.js', 'utf8');
+    const trecho = arm.slice(arm.indexOf('const ehSalarioMov'), arm.indexOf('function mesesDisponiveis'));
+    const somar = arm.slice(arm.indexOf('function somarMes'), arm.indexOf('}', arm.indexOf('function somarMes')) + 1);
+    const fazer = cfg => new Function('dados', somar + trecho + '; return { mesDe, quintoDiaUtil, diasFatura };')({ config: cfg });
+    const contasT = [{ id: 'cc', vencimentoDia: 10, fechamentoDia: 3 }, { id: 'cc2', vencimentoDia: 5 }, { id: 'cc3' }];
+    const desl = fazer({ contas: contasT });
+    const lig = fazer({ contas: contasT, cartaoNoVencimento: true, salarioQuintoDiaUtil: true });
+    confere('opções desligadas: tudo conta no mês da data',
+      desl.mesDe({ date: '2026-12-02', account: 'cc', kind: 'expense' }) === '2026-12' &&
+      desl.mesDe({ date: '2026-12-03', kind: 'income', desc: 'SALARIO' }) === '2026-12');
+    confere('cartão no vencimento: compra até o fechamento conta no mês em que a fatura vence; depois, no seguinte',
+      lig.mesDe({ date: '2026-12-03', account: 'cc' }) === '2026-12' &&
+      lig.mesDe({ date: '2026-12-04', account: 'cc' }) === '2027-01' &&
+      lig.mesDe({ date: '2026-11-20', account: 'cc' }) === '2026-12');
+    confere('cartão só com vencimento usa fechamento 7 dias antes; cartão sem vencimento segue a data da compra',
+      lig.diasFatura(contasT[1]).fecha === 28 &&
+      lig.mesDe({ date: '2026-11-28', account: 'cc2' }) === '2026-12' &&
+      lig.mesDe({ date: '2026-11-29', account: 'cc2' }) === '2027-01' &&
+      lig.mesDe({ date: '2026-11-29', account: 'cc3' }) === '2026-11');
+    confere('quinto dia útil pula fim de semana e feriado fixo',
+      lig.quintoDiaUtil('2026-12') === 7 && lig.quintoDiaUtil('2027-01') === 8 && lig.quintoDiaUtil('2026-05') === 8);
+    confere('salário até o 5º dia útil conta no mês anterior; depois dele e outras receitas ficam na data',
+      lig.mesDe({ date: '2026-12-07', kind: 'income', desc: 'Pagamento de Salário' }) === '2026-11' &&
+      lig.mesDe({ date: '2026-12-08', kind: 'income', desc: 'Pagamento de Salário' }) === '2026-12' &&
+      lig.mesDe({ date: '2027-01-05', kind: 'income', desc: 'PROVENTOS' }) === '2026-12' &&
+      lig.mesDe({ date: '2026-12-02', kind: 'income', desc: 'Pix recebido Ana' }) === '2026-12' &&
+      lig.mesDe({ date: '2026-12-02', kind: 'expense', desc: 'salario da diarista' }) === '2026-12');
+    const aut = fs.readFileSync('src/60-automacoes.js', 'utf8');
+    const diasDaFatura = new Function(aut.slice(aut.indexOf('function diasDaFatura'), aut.indexOf('// Fatura em PDF')) + '; return diasDaFatura;')();
+    const d1 = diasDaFatura('FATURA\nData de vencimento: 10/12/2026\nFechamento da fatura 03/12/2026\nTotal R$ 1.234,56');
+    const d2 = diasDaFatura('Vencimento 05 DEZ 2026  Melhor dia de compra: 29');
+    const d3 = diasDaFatura('Esta fatura vence em 15/01. Limite total R$ 5.000,00');
+    confere('leitura da fatura: acha vencimento e fechamento, usa o melhor dia de compra, e não inventa quando não tem',
+      d1.vencimentoDia === 10 && d1.fechamentoDia === 3 && d2.vencimentoDia === 5 && d2.fechamentoDia === 28 &&
+      d3.vencimentoDia === 15 && d3.fechamentoDia === 0 && diasDaFatura('nada aqui').vencimentoDia === 0);
+    const w = fs.readFileSync('./_worker.js', 'utf8');
+    confere('saldos: servidor guarda o saldo de cada conta do banco e entrega em /api/saldos; app mostra o total sem somar cartão',
+      /CREATE TABLE IF NOT EXISTS saldos/.test(w) && /url\.pathname === '\/api\/saldos'/.test(w) && /INSERT OR REPLACE INTO saldos/.test(w) &&
+      /c\.saldoTipo !== 'CREDIT'/.test(fs.readFileSync('src/30-telas.js', 'utf8')) && /await baixarSaldos\(\);/.test(fs.readFileSync('src/50-bancos.js', 'utf8')));
+  }
   const fontes = fs.readdirSync('src').filter(f => f.endsWith('.js')).map(f => fs.readFileSync('src/' + f, 'utf8')).join('\n');
   confere('nenhuma caixa do sistema: aviso, confirmação e pergunta usam a janela do app',
     !/(^|[^\w.])(alert|confirm|prompt)\(/m.test(fontes) && /<dialog id="dlg2"/.test(html) && /const confirmar = /.test(fontes));

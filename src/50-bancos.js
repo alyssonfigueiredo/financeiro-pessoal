@@ -142,7 +142,7 @@ async function reclassificarAutomaticas() {
 }
 function composicaoMesDados(ym) {
   ym = ym || mesAtual;
-  const doMes = movs().filter(m => String(m.date).startsWith(ym));
+  const doMes = movs().filter(m => mesDe(m) === ym);
   const valor = valorMes;
   const somaSinal = f => doMes.filter(f).reduce((s, m) => s + valor(m), 0);
   const saidas = f => doMes.filter(m => f(m) && valor(m) < 0)
@@ -467,6 +467,26 @@ async function mesclarSincronizadas(lista) {
   if (novas) await salvar();
   return novas;
 }
+// Saldo que o banco informa em cada conta. Servidor antigo não tem a rota: segue sem.
+async function baixarSaldos() {
+  let r;
+  try { r = await apiSync('/api/saldos'); } catch { return 0; }
+  let n = 0;
+  for (const s of (r && r.saldos) || []) {
+    const c = contas().find(x => x.id === s.conta);
+    if (!c || !Number.isFinite(+s.saldo)) continue;
+    c.saldoBanco = +s.saldo; c.saldoTipo = s.tipo === 'CREDIT' ? 'CREDIT' : 'BANK'; c.saldoEm = s.at || null;
+    if (c.saldoTipo === 'CREDIT') {
+      c.limiteLivre = Number.isFinite(+s.limite) && s.limite !== null ? +s.limite : undefined;
+      // Dias da fatura informados pelo banco só preenchem o que está vazio.
+      const diaSP = iso => { const t = Date.parse(iso); return Number.isFinite(t) ? +new Date(t - 3 * 3600000).toISOString().slice(8, 10) : 0; };
+      if (!c.vencimentoDia && diaSP(s.vence)) { c.vencimentoDia = diaSP(s.vence); c.diasDoBanco = true; }
+      if (!c.fechamentoDia && diaSP(s.fecha)) { c.fechamentoDia = diaSP(s.fecha); c.diasDoBanco = true; }
+    }
+    n++;
+  }
+  return n;
+}
 let sincronizando = false;
 function mostrarToast(texto) {
   const t = $('#toast');
@@ -520,6 +540,7 @@ async function sincronizarAgora(silencioso = false) {
     mescladas += await baixarEMesclar();
     await apiSync('/api/sync', { method: 'POST', body: JSON.stringify({ dias: 60 }), prazo: 180000 });
     mescladas += await baixarEMesclar();
+    await baixarSaldos();
     await reclassificarAutomaticas();
     dados.ultimaSync = new Date().toISOString();
     await salvar();
@@ -603,7 +624,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.26';
+const VERSAO_APP = '2.0.27';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');

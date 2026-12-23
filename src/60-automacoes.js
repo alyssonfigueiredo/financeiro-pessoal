@@ -14,6 +14,77 @@ const hojeISO = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Americ
 function diasEntre(a, b) { return Math.round((new Date(b) - new Date(a)) / 86400000); }
 const dataBR = iso => String(iso || '').split('-').reverse().join('/');
 
+// Dias de vencimento e de fechamento lidos do texto de uma fatura de cartão.
+function diasDaFatura(texto) {
+  const t = String(texto || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+  const DATA = '[^0-9]{0,40}?(\\d{1,2})\\s*(?:[\\/.-]\\s*\\d{1,2}|(?:de\\s+)?(?:jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez))';
+  const dia = re => { const a = t.match(re), d = a ? +a[1] : 0; return d >= 1 && d <= 31 ? d : 0; };
+  const vencimentoDia = dia(new RegExp('venc(?:imento|e em|e)' + DATA));
+  let fechamentoDia = dia(new RegExp('fecha(?:mento|da em| em)' + DATA));
+  if (!fechamentoDia) {
+    // Melhor dia de compra é o dia seguinte ao fechamento.
+    const melhor = dia(/melhor (?:dia|data)(?: de| para| p\/)? ?compras?[^0-9]{0,20}?(\d{1,2})/);
+    if (melhor) fechamentoDia = melhor === 1 ? 31 : melhor - 1;
+  }
+  return { vencimentoDia, fechamentoDia };
+}
+// Fatura em PDF: o texto é lido no próprio aparelho, o arquivo não sai dele.
+// O leitor de PDF só é baixado no primeiro uso.
+const PDF_CDN = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
+function carregarPdf() {
+  if (window.pdfjsLib) return Promise.resolve();
+  return new Promise((ok, falha) => {
+    const s = document.createElement('script');
+    s.src = PDF_CDN + 'pdf.min.js';
+    s.crossOrigin = 'anonymous';
+    s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_CDN + 'pdf.worker.min.js'; ok(); };
+    s.onerror = () => { s.remove(); falha(new Error('sem leitor')); };
+    document.head.appendChild(s);
+  });
+}
+async function textoDoPdf(arquivo, senha) {
+  await carregarPdf();
+  const doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(await arquivo.arrayBuffer()), password: senha || undefined }).promise;
+  let texto = '';
+  for (let p = 1; p <= Math.min(doc.numPages, 3); p++) {
+    const conteudo = await (await doc.getPage(p)).getTextContent();
+    texto += conteudo.items.map(i => i.str).join(' ') + '\n';
+  }
+  return texto;
+}
+async function lerDiasDaFaturaArquivo(arquivo, contaId) {
+  const c = contas().find(x => x.id === contaId);
+  if (!c || !arquivo) return;
+  let texto = '';
+  mostrarToast('Lendo a fatura no aparelho...');
+  try {
+    if (/pdf/i.test(arquivo.type) || /\.pdf$/i.test(arquivo.name || '')) {
+      try { texto = await textoDoPdf(arquivo); }
+      catch (e) {
+        if (e?.name !== 'PasswordException') throw e;
+        esconderToast();
+        const senha = await perguntar('Esta fatura tem senha (em geral, os primeiros dígitos do CPF). Digite para abrir; ela não sai do aparelho.');
+        if (!senha) return;
+        mostrarToast('Lendo a fatura no aparelho...');
+        texto = await textoDoPdf(arquivo, senha);
+      }
+    } else texto = await textoDaFoto(arquivo, () => {});
+  } catch (e) {
+    esconderToast();
+    avisar(e?.name === 'PasswordException' ? 'A senha não abriu a fatura.'
+      : 'Não consegui ler esse arquivo' + (e?.message === 'sem leitor' ? ': o leitor não baixou, confira a internet' : '') + '. Você pode digitar os dias nos campos.');
+    return;
+  }
+  esconderToast();
+  const d = diasDaFatura(texto);
+  if (!d.vencimentoDia) { avisar('Não achei o vencimento nessa fatura. Digite o dia no campo.'); return; }
+  const ok = await confirmar('Achei na fatura de ' + c.name + ': vencimento dia ' + d.vencimentoDia +
+    (d.fechamentoDia ? ' e fechamento dia ' + d.fechamentoDia : '. O fechamento não aparece; o app usa 7 dias antes do vencimento') + '. Salvar?', 'Salvar');
+  if (!ok) return;
+  c.vencimentoDia = d.vencimentoDia;
+  if (d.fechamentoDia) c.fechamentoDia = d.fechamentoDia;
+  await salvar(); render();
+}
 function parseValorBR(texto) {
   const m = String(texto || '').replace(/\s/g, '').match(/R?\$?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2})/i);
   if (!m) return null;

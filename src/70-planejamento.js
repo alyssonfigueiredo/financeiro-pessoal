@@ -271,7 +271,7 @@ function sugerirOrcamentos() {
   return categorias().filter(c => !['cartao', 'investimentos', 'emprestimo', 'a-receber'].includes(c.id))
     .map(c => {
       const valores = meses.map(ym => -movs()
-        .filter(m => m.kind === 'expense' && m.category === c.id && String(m.date).startsWith(ym))
+        .filter(m => m.kind === 'expense' && m.category === c.id && mesDe(m) === ym)
         .reduce((s, m) => s + valorMes(m), 0));
       const comGasto = valores.filter(v => v > 0);
       const media = comGasto.length ? comGasto.reduce((s, v) => s + v, 0) / comGasto.length : 0;
@@ -478,8 +478,11 @@ function htmlPlanejamentoAjustes() {
         '<label>Dia de fechamento de ' + esc(c.name) + '</label>' +
         '<input class="fat-fechamento" data-conta="' + esc(c.id) + '" type="number" min="1" max="31" value="' + (c.fechamentoDia || '') + '">' +
         '<label>Dia de vencimento</label>' +
-        '<input class="fat-vencimento" data-conta="' + esc(c.id) + '" type="number" min="1" max="31" value="' + (c.vencimentoDia || '') + '">';
+        '<input class="fat-vencimento" data-conta="' + esc(c.id) + '" type="number" min="1" max="31" value="' + (c.vencimentoDia || '') + '">' +
+        '<button type="button" class="btn sec fat-ler" data-conta="' + esc(c.id) + '">Ler os dias da fatura (PDF ou foto)</button>';
     }).join('') +
+    '<input type="file" id="fat-arquivo" accept="application/pdf,image/*" hidden>' +
+    '<p class="small">O arquivo é lido no aparelho e não é enviado a lugar nenhum. Você confirma os dias antes de salvar.</p>' +
     '<label>Limite de alerta da fatura (R$, 0 = sem alerta)</label>' +
     '<input id="fat-limite" type="number" inputmode="decimal" step="0.01" min="0" value="' + (p.limiteFatura || 0) + '">' +
     '<button class="btn sec" id="fat-salvar">Salvar dias e limite da fatura</button>'
@@ -590,6 +593,14 @@ function ligarPlanejamento() {
       valor: Math.max(0, +$('#sal-valor').value || 0) };
     await salvar(); render();
     avisar('Salário previsto salvo. Ele aparece no calendário financeiro.');
+  });
+  document.querySelectorAll('.fat-ler').forEach(b => b.addEventListener('click', () => {
+    const inp = $('#fat-arquivo'); if (!inp) return;
+    inp.dataset.conta = b.dataset.conta; inp.value = ''; inp.click();
+  }));
+  $('#fat-arquivo')?.addEventListener('change', ev => {
+    const inp = ev.currentTarget;
+    lerDiasDaFaturaArquivo(inp.files && inp.files[0], inp.dataset.conta);
   });
   $('#fat-salvar')?.addEventListener('click', async () => {
     document.querySelectorAll('.fat-fechamento').forEach(inp => {

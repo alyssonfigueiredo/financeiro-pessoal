@@ -272,6 +272,12 @@ function telaInicio() {
     `<span class="delta ${variacao < 0 ? 'baixo' : ''}">${ic('sobe')}${Math.abs(variacao)}% ${variacao > 0 ? 'acima' : 'abaixo'} do mês anterior</span>`;
   const contasHtml = contas().map(c => {
     const daConta = r.doMes.filter(m => m.account === c.id);
+    if (Number.isFinite(c.saldoBanco)) {
+      const cartao = c.saldoTipo === 'CREDIT';
+      return `<div class="conta-card clicavel" data-conta="${esc(c.id)}" role="button" tabindex="0" aria-label="Ver movimentações de ${esc(c.name)}">
+      <small>${esc(c.type || 'Conta')}</small><div class="nome-conta">${esc(c.name)}</div>
+      <div class="valor-conta ${!cartao && c.saldoBanco < 0 ? 'neg' : ''}">${fmt(c.saldoBanco)}</div><small>${cartao ? 'fatura em aberto' + (Number.isFinite(c.limiteLivre) ? ' · limite livre ' + fmt(c.limiteLivre) : '') : 'saldo no banco'}</small></div>`;
+    }
     const saldoInformado = c.balance ?? c.saldo;
     if (saldoInformado === undefined && !daConta.length) return '';
     const movimento = daConta.reduce((soma,m) =>
@@ -282,6 +288,12 @@ function telaInicio() {
       <small>${esc(c.type || 'Conta')}</small><div class="nome-conta">${esc(c.name)}</div>
       <div class="valor-conta ${valor < 0 ? 'neg' : ''}">${fmt(valor)}</div><small>${rotulo}</small></div>`;
   }).join('');
+  // Painel de saldos: o total soma só as contas; fatura de cartão fica de fora.
+  const comSaldo = contas().filter(c => Number.isFinite(c.saldoBanco) && c.saldoTipo !== 'CREDIT');
+  const totalSaldo = comSaldo.reduce((s, c) => s + c.saldoBanco, 0);
+  const saldoEm = comSaldo.map(c => c.saldoEm || '').sort().pop();
+  const totalSaldoHtml = comSaldo.length ? `<div class="conta-card total-saldo"><small>${comSaldo.length === 1 ? '1 conta' : comSaldo.length + ' contas'}</small><div class="nome-conta">Total em contas</div>
+      <div class="valor-conta ${totalSaldo < 0 ? 'neg' : ''}">${fmt(totalSaldo)}</div><small>${saldoEm ? 'atualizado em ' + dataBR(new Date(Date.parse(saldoEm) - 3 * 3600000).toISOString().slice(0, 10)).slice(0, 5) : 'saldo no banco'}</small></div>` : '';
   const recentes = [...r.doMes]
     .sort((a,b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)))
     .slice(0, 4);
@@ -310,13 +322,14 @@ function telaInicio() {
     <div class="kpi hero-kpi clicavel" data-kind="expense" role="button" tabindex="0" aria-label="Ver gastos por categoria"><div class="rot">Saiu${ic('pizza')}</div>
       <div class="val"><span class="dinheiro">${dinheiro(r.despesas)}</span></div><div class="leg">${ic('sai', 'neg')}por categoria</div></div>
   </div>`}
+  ${comSaldo.length ? `<div class="secao-titulo">Saldos</div><div class="contas-carrossel">${totalSaldoHtml}${contasHtml}</div>` : ''}
   ${htmlAvisosInicio()}${htmlCompartilhadoInicio()}
   <div class="topo"><h2>Últimos lançamentos</h2><button type="button" class="lk" data-ir="movs">Ver extrato</button></div>
   <section class="folha">${recentesHtml}</section>
   <details class="mais" id="mais-inicio" ${maisAberto ? 'open' : ''}>
     <summary class="card faixa">${ladrilho('grafico', '', 'acc')}<span class="item-meio"><strong>Mais do mês</strong>
       <span class="small">Contas, previsão, metas e como o mês é composto</span></span>${ic('seta-b')}</summary>
-    ${contasHtml ? `<div class="secao-titulo">Contas</div><div class="contas-carrossel">${contasHtml}</div>` : ''}
+    ${contasHtml && !comSaldo.length ? `<div class="secao-titulo">Contas</div><div class="contas-carrossel">${contasHtml}</div>` : ''}
     <div class="card"><h2>Saldo dia a dia</h2>${graficoCurvaMes(mesAtual)}
     <p class="small">${r.qtd} movimentações no mês. Pagamento de fatura e transferência entre suas contas não entram como despesa.</p></div>
     ${htmlAutomacoesInicio()}${htmlPlanejamentoInicio()}${htmlComposicaoMes()}
@@ -372,7 +385,7 @@ function telaGastos() {
 function movsFiltradas() {
   const busca = filtros.busca.toLowerCase().trim();
   return movs()
-    .filter(m => String(m.date).startsWith(mesAtual))
+    .filter(m => mesDe(m) === mesAtual)
     .filter(m => !filtros.kind || m.kind === filtros.kind)
     .filter(m => !filtros.category || m.category === filtros.category)
     .filter(m => !filtros.account || m.account === filtros.account)
@@ -386,7 +399,7 @@ function linhaMov(m) {
   return `<div class="mov" data-id="${esc(m.id)}" role="button" tabindex="0">
     ${ladrilhoMov(m)}
     <div><div class="desc">${esc(descBonita(m.desc) || '(sem descrição)')}</div>
-    <div class="info">${esc(nomeCat(m.category))} · ${esc(nomeConta(m.account))}${m.kind==='neutral'?' · neutro':''}${m._dividido?` · <span class="pos">dividido com ${esc(m._dividido)}${m._parteMinha != null ? ' · sua parte ' + fmt(+m._parteMinha) : ''}</span>`:''}</div></div>
+    <div class="info">${esc(nomeCat(m.category))} · ${esc(nomeConta(m.account))}${m.kind==='neutral'?' · neutro':''}${mesDe(m) !== String(m.date).slice(0, 7) ? ' · conta em ' + esc(MESES[+mesDe(m).slice(5) - 1]) : ''}${m._dividido?` · <span class="pos">dividido com ${esc(m._dividido)}${m._parteMinha != null ? ' · sua parte ' + fmt(+m._parteMinha) : ''}</span>`:''}</div></div>
     <div class="valor ${cls}">${fmt(v)}${m.parc ? `<span class="parc">${esc(String(m.parc).replace('/', ' de '))}</span>` : ''}</div>
   </div>`;
 }
@@ -435,7 +448,7 @@ function telaCartoes() {
   const topo = `<div class="topo"><h2>Seus cartões</h2><button type="button" class="lk" data-ir="ajustes" data-secao="bancos">${ic('mais')}Conectar banco</button></div>`;
   if (!cartoes.length) return topo + '<div class="card"><p class="small vazio">Nenhum cartão por aqui ainda. Conecte o banco do cartão para as compras aparecerem.</p></div>';
   const calc = c => {
-    const doMes = movs().filter(m => m.account === c.id && String(m.date).startsWith(mesAtual));
+    const doMes = movs().filter(m => m.account === c.id && mesDe(m) === mesAtual);
     const total = -doMes.filter(m => (+m.amount||0) < 0).reduce((s,m) => s + (+m.amount||0), 0);
     // Parcelas futuras estimadas a partir das parcelas já vistas (x/y).
     let futuras = 0, qtdFuturas = 0;

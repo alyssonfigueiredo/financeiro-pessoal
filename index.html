@@ -303,6 +303,7 @@ details.mais>summary{margin-bottom:12px}
 .contas-carrossel::-webkit-scrollbar,.cc-trilho::-webkit-scrollbar,.pessoas::-webkit-scrollbar{display:none}
 .conta-card{flex:0 0 min(72vw,230px);scroll-snap-align:start;min-height:118px;padding:16px;border-radius:20px;border:1px solid var(--line);background:var(--s1)}
 .conta-card small{color:var(--ink2);font-size:12px}
+.conta-card.total-saldo{background:var(--s2);border-color:var(--acc-text)}
 .conta-card .nome-conta{font-weight:650;font-size:15px;margin-top:2px;overflow-wrap:anywhere}
 .conta-card .valor-conta{font-size:22px;font-weight:750;letter-spacing:-.03em;margin-top:18px;white-space:nowrap}
 
@@ -621,8 +622,48 @@ const catPorId = id => categorias().find(c => c.id === id);
 const nomeCat = id => catPorId(id)?.name || id || 'sem categoria';
 const corCat = id => catPorId(id)?.color || '#5ecfb0';
 
+// Mês em que a movimentação conta. Sem as opções de Você ligadas, é o mês da data.
+// - Cartão no vencimento: a compra conta no mês em que a fatura dela vence
+//   (precisa do dia de vencimento do cartão).
+// - Salário até o 5º dia útil: conta no mês anterior, que é o mês trabalhado.
+const ehSalarioMov = m => m.kind === 'income' && /salario|remuner|proventos|folha de pag/.test(
+  String(m.desc || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+// Quinto dia útil: segunda a sexta, sem os feriados nacionais de data fixa.
+const FERIADOS_FIXOS = ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25'];
+function quintoDiaUtil(ym) {
+  const [a, n] = ym.split('-').map(Number);
+  let uteis = 0;
+  for (let d = 1; d <= 15; d++) {
+    const semana = new Date(Date.UTC(a, n - 1, d)).getUTCDay();
+    if (semana === 0 || semana === 6 || FERIADOS_FIXOS.includes(ym.slice(5) + '-' + String(d).padStart(2, '0'))) continue;
+    if (++uteis === 5) return d;
+  }
+  return 7;
+}
+// Dias da fatura de um cartão. Sem o fechamento, vale 7 dias antes do vencimento.
+function diasFatura(c) {
+  const vence = +c?.vencimentoDia || 0;
+  if (!vence) return null;
+  let fecha = +c.fechamentoDia || 0;
+  if (!fecha) { fecha = vence - 7; if (fecha < 1) fecha += 30; }
+  return { fecha, vence, fechamentoInformado: Boolean(+c.fechamentoDia) };
+}
+function mesDe(m) {
+  const data = String(m?.date || ''), ym = data.slice(0, 7), dia = +data.slice(8, 10);
+  const cfg = dados?.config;
+  if (!cfg || !/^\d{4}-\d{2}$/.test(ym) || !dia) return ym;
+  if (cfg.cartaoNoVencimento) {
+    const f = diasFatura((cfg.contas || []).find(x => x.id === m.account));
+    if (f) {
+      const mesFecha = dia <= f.fecha ? ym : somarMes(ym, 1);
+      return f.vence > f.fecha ? mesFecha : somarMes(mesFecha, 1);
+    }
+  }
+  if (cfg.salarioQuintoDiaUtil && ehSalarioMov(m) && dia <= quintoDiaUtil(ym)) return somarMes(ym, -1);
+  return ym;
+}
 function mesesDisponiveis() {
-  const s = new Set(movs().map(m => String(m.date).slice(0,7)));
+  const s = new Set(movs().map(m => mesDe(m)));
   return [...s].filter(m => /^\d{4}-\d{2}$/.test(m)).sort();
 }
 function rotuloMes(ym) {
@@ -639,7 +680,7 @@ function somarMes(ym, delta) {
 const valorMes = m => m.kind === 'expense' && m._parteMinha != null && (+m.amount || 0) < 0
   ? -Math.min(Math.abs(+m.amount || 0), Math.max(0, +m._parteMinha || 0)) : (+m.amount || 0);
 function resumoMes(ym) {
-  const doMes = movs().filter(m => String(m.date).startsWith(ym));
+  const doMes = movs().filter(m => mesDe(m) === ym);
   const receitas = doMes.filter(m => m.kind === 'income').reduce((s,m) => s + (+m.amount||0), 0);
   const despesas = -doMes.filter(m => m.kind === 'expense').reduce((s,m) => s + valorMes(m), 0);
   return { receitas, despesas, saldo: receitas - despesas, qtd: doMes.length, doMes };
@@ -1158,6 +1199,12 @@ function telaInicio() {
     `<span class="delta ${variacao < 0 ? 'baixo' : ''}">${ic('sobe')}${Math.abs(variacao)}% ${variacao > 0 ? 'acima' : 'abaixo'} do mês anterior</span>`;
   const contasHtml = contas().map(c => {
     const daConta = r.doMes.filter(m => m.account === c.id);
+    if (Number.isFinite(c.saldoBanco)) {
+      const cartao = c.saldoTipo === 'CREDIT';
+      return `<div class="conta-card clicavel" data-conta="${esc(c.id)}" role="button" tabindex="0" aria-label="Ver movimentações de ${esc(c.name)}">
+      <small>${esc(c.type || 'Conta')}</small><div class="nome-conta">${esc(c.name)}</div>
+      <div class="valor-conta ${!cartao && c.saldoBanco < 0 ? 'neg' : ''}">${fmt(c.saldoBanco)}</div><small>${cartao ? 'fatura em aberto' + (Number.isFinite(c.limiteLivre) ? ' · limite livre ' + fmt(c.limiteLivre) : '') : 'saldo no banco'}</small></div>`;
+    }
     const saldoInformado = c.balance ?? c.saldo;
     if (saldoInformado === undefined && !daConta.length) return '';
     const movimento = daConta.reduce((soma,m) =>
@@ -1168,6 +1215,12 @@ function telaInicio() {
       <small>${esc(c.type || 'Conta')}</small><div class="nome-conta">${esc(c.name)}</div>
       <div class="valor-conta ${valor < 0 ? 'neg' : ''}">${fmt(valor)}</div><small>${rotulo}</small></div>`;
   }).join('');
+  // Painel de saldos: o total soma só as contas; fatura de cartão fica de fora.
+  const comSaldo = contas().filter(c => Number.isFinite(c.saldoBanco) && c.saldoTipo !== 'CREDIT');
+  const totalSaldo = comSaldo.reduce((s, c) => s + c.saldoBanco, 0);
+  const saldoEm = comSaldo.map(c => c.saldoEm || '').sort().pop();
+  const totalSaldoHtml = comSaldo.length ? `<div class="conta-card total-saldo"><small>${comSaldo.length === 1 ? '1 conta' : comSaldo.length + ' contas'}</small><div class="nome-conta">Total em contas</div>
+      <div class="valor-conta ${totalSaldo < 0 ? 'neg' : ''}">${fmt(totalSaldo)}</div><small>${saldoEm ? 'atualizado em ' + dataBR(new Date(Date.parse(saldoEm) - 3 * 3600000).toISOString().slice(0, 10)).slice(0, 5) : 'saldo no banco'}</small></div>` : '';
   const recentes = [...r.doMes]
     .sort((a,b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)))
     .slice(0, 4);
@@ -1196,13 +1249,14 @@ function telaInicio() {
     <div class="kpi hero-kpi clicavel" data-kind="expense" role="button" tabindex="0" aria-label="Ver gastos por categoria"><div class="rot">Saiu${ic('pizza')}</div>
       <div class="val"><span class="dinheiro">${dinheiro(r.despesas)}</span></div><div class="leg">${ic('sai', 'neg')}por categoria</div></div>
   </div>`}
+  ${comSaldo.length ? `<div class="secao-titulo">Saldos</div><div class="contas-carrossel">${totalSaldoHtml}${contasHtml}</div>` : ''}
   ${htmlAvisosInicio()}${htmlCompartilhadoInicio()}
   <div class="topo"><h2>Últimos lançamentos</h2><button type="button" class="lk" data-ir="movs">Ver extrato</button></div>
   <section class="folha">${recentesHtml}</section>
   <details class="mais" id="mais-inicio" ${maisAberto ? 'open' : ''}>
     <summary class="card faixa">${ladrilho('grafico', '', 'acc')}<span class="item-meio"><strong>Mais do mês</strong>
       <span class="small">Contas, previsão, metas e como o mês é composto</span></span>${ic('seta-b')}</summary>
-    ${contasHtml ? `<div class="secao-titulo">Contas</div><div class="contas-carrossel">${contasHtml}</div>` : ''}
+    ${contasHtml && !comSaldo.length ? `<div class="secao-titulo">Contas</div><div class="contas-carrossel">${contasHtml}</div>` : ''}
     <div class="card"><h2>Saldo dia a dia</h2>${graficoCurvaMes(mesAtual)}
     <p class="small">${r.qtd} movimentações no mês. Pagamento de fatura e transferência entre suas contas não entram como despesa.</p></div>
     ${htmlAutomacoesInicio()}${htmlPlanejamentoInicio()}${htmlComposicaoMes()}
@@ -1258,7 +1312,7 @@ function telaGastos() {
 function movsFiltradas() {
   const busca = filtros.busca.toLowerCase().trim();
   return movs()
-    .filter(m => String(m.date).startsWith(mesAtual))
+    .filter(m => mesDe(m) === mesAtual)
     .filter(m => !filtros.kind || m.kind === filtros.kind)
     .filter(m => !filtros.category || m.category === filtros.category)
     .filter(m => !filtros.account || m.account === filtros.account)
@@ -1272,7 +1326,7 @@ function linhaMov(m) {
   return `<div class="mov" data-id="${esc(m.id)}" role="button" tabindex="0">
     ${ladrilhoMov(m)}
     <div><div class="desc">${esc(descBonita(m.desc) || '(sem descrição)')}</div>
-    <div class="info">${esc(nomeCat(m.category))} · ${esc(nomeConta(m.account))}${m.kind==='neutral'?' · neutro':''}${m._dividido?` · <span class="pos">dividido com ${esc(m._dividido)}${m._parteMinha != null ? ' · sua parte ' + fmt(+m._parteMinha) : ''}</span>`:''}</div></div>
+    <div class="info">${esc(nomeCat(m.category))} · ${esc(nomeConta(m.account))}${m.kind==='neutral'?' · neutro':''}${mesDe(m) !== String(m.date).slice(0, 7) ? ' · conta em ' + esc(MESES[+mesDe(m).slice(5) - 1]) : ''}${m._dividido?` · <span class="pos">dividido com ${esc(m._dividido)}${m._parteMinha != null ? ' · sua parte ' + fmt(+m._parteMinha) : ''}</span>`:''}</div></div>
     <div class="valor ${cls}">${fmt(v)}${m.parc ? `<span class="parc">${esc(String(m.parc).replace('/', ' de '))}</span>` : ''}</div>
   </div>`;
 }
@@ -1321,7 +1375,7 @@ function telaCartoes() {
   const topo = `<div class="topo"><h2>Seus cartões</h2><button type="button" class="lk" data-ir="ajustes" data-secao="bancos">${ic('mais')}Conectar banco</button></div>`;
   if (!cartoes.length) return topo + '<div class="card"><p class="small vazio">Nenhum cartão por aqui ainda. Conecte o banco do cartão para as compras aparecerem.</p></div>';
   const calc = c => {
-    const doMes = movs().filter(m => m.account === c.id && String(m.date).startsWith(mesAtual));
+    const doMes = movs().filter(m => m.account === c.id && mesDe(m) === mesAtual);
     const total = -doMes.filter(m => (+m.amount||0) < 0).reduce((s,m) => s + (+m.amount||0), 0);
     // Parcelas futuras estimadas a partir das parcelas já vistas (x/y).
     let futuras = 0, qtdFuturas = 0;
@@ -2958,7 +3012,7 @@ async function reclassificarAutomaticas() {
 }
 function composicaoMesDados(ym) {
   ym = ym || mesAtual;
-  const doMes = movs().filter(m => String(m.date).startsWith(ym));
+  const doMes = movs().filter(m => mesDe(m) === ym);
   const valor = valorMes;
   const somaSinal = f => doMes.filter(f).reduce((s, m) => s + valor(m), 0);
   const saidas = f => doMes.filter(m => f(m) && valor(m) < 0)
@@ -3283,6 +3337,26 @@ async function mesclarSincronizadas(lista) {
   if (novas) await salvar();
   return novas;
 }
+// Saldo que o banco informa em cada conta. Servidor antigo não tem a rota: segue sem.
+async function baixarSaldos() {
+  let r;
+  try { r = await apiSync('/api/saldos'); } catch { return 0; }
+  let n = 0;
+  for (const s of (r && r.saldos) || []) {
+    const c = contas().find(x => x.id === s.conta);
+    if (!c || !Number.isFinite(+s.saldo)) continue;
+    c.saldoBanco = +s.saldo; c.saldoTipo = s.tipo === 'CREDIT' ? 'CREDIT' : 'BANK'; c.saldoEm = s.at || null;
+    if (c.saldoTipo === 'CREDIT') {
+      c.limiteLivre = Number.isFinite(+s.limite) && s.limite !== null ? +s.limite : undefined;
+      // Dias da fatura informados pelo banco só preenchem o que está vazio.
+      const diaSP = iso => { const t = Date.parse(iso); return Number.isFinite(t) ? +new Date(t - 3 * 3600000).toISOString().slice(8, 10) : 0; };
+      if (!c.vencimentoDia && diaSP(s.vence)) { c.vencimentoDia = diaSP(s.vence); c.diasDoBanco = true; }
+      if (!c.fechamentoDia && diaSP(s.fecha)) { c.fechamentoDia = diaSP(s.fecha); c.diasDoBanco = true; }
+    }
+    n++;
+  }
+  return n;
+}
 let sincronizando = false;
 function mostrarToast(texto) {
   const t = $('#toast');
@@ -3336,6 +3410,7 @@ async function sincronizarAgora(silencioso = false) {
     mescladas += await baixarEMesclar();
     await apiSync('/api/sync', { method: 'POST', body: JSON.stringify({ dias: 60 }), prazo: 180000 });
     mescladas += await baixarEMesclar();
+    await baixarSaldos();
     await reclassificarAutomaticas();
     dados.ultimaSync = new Date().toISOString();
     await salvar();
@@ -3419,7 +3494,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.26';
+const VERSAO_APP = '2.0.27';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
@@ -3612,6 +3687,77 @@ const hojeISO = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Americ
 function diasEntre(a, b) { return Math.round((new Date(b) - new Date(a)) / 86400000); }
 const dataBR = iso => String(iso || '').split('-').reverse().join('/');
 
+// Dias de vencimento e de fechamento lidos do texto de uma fatura de cartão.
+function diasDaFatura(texto) {
+  const t = String(texto || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+  const DATA = '[^0-9]{0,40}?(\\d{1,2})\\s*(?:[\\/.-]\\s*\\d{1,2}|(?:de\\s+)?(?:jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez))';
+  const dia = re => { const a = t.match(re), d = a ? +a[1] : 0; return d >= 1 && d <= 31 ? d : 0; };
+  const vencimentoDia = dia(new RegExp('venc(?:imento|e em|e)' + DATA));
+  let fechamentoDia = dia(new RegExp('fecha(?:mento|da em| em)' + DATA));
+  if (!fechamentoDia) {
+    // Melhor dia de compra é o dia seguinte ao fechamento.
+    const melhor = dia(/melhor (?:dia|data)(?: de| para| p\/)? ?compras?[^0-9]{0,20}?(\d{1,2})/);
+    if (melhor) fechamentoDia = melhor === 1 ? 31 : melhor - 1;
+  }
+  return { vencimentoDia, fechamentoDia };
+}
+// Fatura em PDF: o texto é lido no próprio aparelho, o arquivo não sai dele.
+// O leitor de PDF só é baixado no primeiro uso.
+const PDF_CDN = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
+function carregarPdf() {
+  if (window.pdfjsLib) return Promise.resolve();
+  return new Promise((ok, falha) => {
+    const s = document.createElement('script');
+    s.src = PDF_CDN + 'pdf.min.js';
+    s.crossOrigin = 'anonymous';
+    s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_CDN + 'pdf.worker.min.js'; ok(); };
+    s.onerror = () => { s.remove(); falha(new Error('sem leitor')); };
+    document.head.appendChild(s);
+  });
+}
+async function textoDoPdf(arquivo, senha) {
+  await carregarPdf();
+  const doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(await arquivo.arrayBuffer()), password: senha || undefined }).promise;
+  let texto = '';
+  for (let p = 1; p <= Math.min(doc.numPages, 3); p++) {
+    const conteudo = await (await doc.getPage(p)).getTextContent();
+    texto += conteudo.items.map(i => i.str).join(' ') + '\n';
+  }
+  return texto;
+}
+async function lerDiasDaFaturaArquivo(arquivo, contaId) {
+  const c = contas().find(x => x.id === contaId);
+  if (!c || !arquivo) return;
+  let texto = '';
+  mostrarToast('Lendo a fatura no aparelho...');
+  try {
+    if (/pdf/i.test(arquivo.type) || /\.pdf$/i.test(arquivo.name || '')) {
+      try { texto = await textoDoPdf(arquivo); }
+      catch (e) {
+        if (e?.name !== 'PasswordException') throw e;
+        esconderToast();
+        const senha = await perguntar('Esta fatura tem senha (em geral, os primeiros dígitos do CPF). Digite para abrir; ela não sai do aparelho.');
+        if (!senha) return;
+        mostrarToast('Lendo a fatura no aparelho...');
+        texto = await textoDoPdf(arquivo, senha);
+      }
+    } else texto = await textoDaFoto(arquivo, () => {});
+  } catch (e) {
+    esconderToast();
+    avisar(e?.name === 'PasswordException' ? 'A senha não abriu a fatura.'
+      : 'Não consegui ler esse arquivo' + (e?.message === 'sem leitor' ? ': o leitor não baixou, confira a internet' : '') + '. Você pode digitar os dias nos campos.');
+    return;
+  }
+  esconderToast();
+  const d = diasDaFatura(texto);
+  if (!d.vencimentoDia) { avisar('Não achei o vencimento nessa fatura. Digite o dia no campo.'); return; }
+  const ok = await confirmar('Achei na fatura de ' + c.name + ': vencimento dia ' + d.vencimentoDia +
+    (d.fechamentoDia ? ' e fechamento dia ' + d.fechamentoDia : '. O fechamento não aparece; o app usa 7 dias antes do vencimento') + '. Salvar?', 'Salvar');
+  if (!ok) return;
+  c.vencimentoDia = d.vencimentoDia;
+  if (d.fechamentoDia) c.fechamentoDia = d.fechamentoDia;
+  await salvar(); render();
+}
 function parseValorBR(texto) {
   const m = String(texto || '').replace(/\s/g, '').match(/R?\$?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2})/i);
   if (!m) return null;
@@ -4043,6 +4189,14 @@ function htmlAutomacoesAjustes() {
     '<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="parcelas-no-mes" style="width:auto" ' +
     (dados?.config?.parcelasNoMes ? 'checked' : '') + '> Contar cada parcela do cartão no mês da fatura</label>' +
     '<p class="small">Desligado, só a primeira parcela de uma compra entra nas despesas. Ligue se o seu banco manda cada parcela na fatura do mês com o valor da parcela: aí toda parcela conta como despesa do mês em que aparece. O que você corrigiu na mão não muda.</p>' +
+    '<label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="cartao-no-vencimento" style="width:auto" ' +
+    (dados?.config?.cartaoNoVencimento ? 'checked' : '') + '> Contar compra do cartão no mês em que a fatura vence</label>' +
+    '<p class="small">Desligado, a compra conta no mês em que foi feita. Ligado, conta no mês do vencimento da fatura dela. Só vale para cartão com o dia de vencimento informado em Planejar, Fatura (dá para digitar ou ler da fatura em PDF ou foto); sem o dia de fechamento, o app usa 7 dias antes do vencimento. ' +
+    (() => { const cc = (dados?.config?.contas || []).filter(c => /cart/i.test(c.type || '')), ok = cc.filter(c => +c.vencimentoDia).length;
+      return cc.length ? ok + ' de ' + cc.length + (cc.length === 1 ? ' cartão tem' : ' cartões têm') + ' o vencimento informado.' : ''; })() + '</p>' +
+    '<label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="salario-quinto-dia" style="width:auto" ' +
+    (dados?.config?.salarioQuintoDiaUtil ? 'checked' : '') + '> Salário recebido até o 5º dia útil conta no mês anterior</label>' +
+    '<p class="small">Vale para crédito com salário, remuneração, proventos ou folha de pagamento na descrição. Dia útil aqui é de segunda a sexta, fora os feriados nacionais de data fixa. No Extrato a data continua a do banco.</p>' +
     (p.ultimaAplicacao
       ? '<button class="btn sec" id="desfazer-retroativo">Desfazer última correção em massa (' +
         p.ultimaAplicacao.antes.length + ' movimentações)</button>' : '') +
@@ -4240,6 +4394,14 @@ function ligarAutomacoes() {
       prefsAuto().avisosIgnorados.push(b.dataset.aviso);
       await salvar(); render();
     }));
+  $('#cartao-no-vencimento')?.addEventListener('change', async ev => {
+    dados.config.cartaoNoVencimento = ev.currentTarget.checked;
+    await salvar(); render();
+  });
+  $('#salario-quinto-dia')?.addEventListener('change', async ev => {
+    dados.config.salarioQuintoDiaUtil = ev.currentTarget.checked;
+    await salvar(); render();
+  });
   $('#parcelas-no-mes')?.addEventListener('change', async ev => {
     dados.config.parcelasNoMes = ev.currentTarget.checked;
     await salvar(); await reclassificarAutomaticas(); render();
@@ -4660,7 +4822,7 @@ function sugerirOrcamentos() {
   return categorias().filter(c => !['cartao', 'investimentos', 'emprestimo', 'a-receber'].includes(c.id))
     .map(c => {
       const valores = meses.map(ym => -movs()
-        .filter(m => m.kind === 'expense' && m.category === c.id && String(m.date).startsWith(ym))
+        .filter(m => m.kind === 'expense' && m.category === c.id && mesDe(m) === ym)
         .reduce((s, m) => s + valorMes(m), 0));
       const comGasto = valores.filter(v => v > 0);
       const media = comGasto.length ? comGasto.reduce((s, v) => s + v, 0) / comGasto.length : 0;
@@ -4867,8 +5029,11 @@ function htmlPlanejamentoAjustes() {
         '<label>Dia de fechamento de ' + esc(c.name) + '</label>' +
         '<input class="fat-fechamento" data-conta="' + esc(c.id) + '" type="number" min="1" max="31" value="' + (c.fechamentoDia || '') + '">' +
         '<label>Dia de vencimento</label>' +
-        '<input class="fat-vencimento" data-conta="' + esc(c.id) + '" type="number" min="1" max="31" value="' + (c.vencimentoDia || '') + '">';
+        '<input class="fat-vencimento" data-conta="' + esc(c.id) + '" type="number" min="1" max="31" value="' + (c.vencimentoDia || '') + '">' +
+        '<button type="button" class="btn sec fat-ler" data-conta="' + esc(c.id) + '">Ler os dias da fatura (PDF ou foto)</button>';
     }).join('') +
+    '<input type="file" id="fat-arquivo" accept="application/pdf,image/*" hidden>' +
+    '<p class="small">O arquivo é lido no aparelho e não é enviado a lugar nenhum. Você confirma os dias antes de salvar.</p>' +
     '<label>Limite de alerta da fatura (R$, 0 = sem alerta)</label>' +
     '<input id="fat-limite" type="number" inputmode="decimal" step="0.01" min="0" value="' + (p.limiteFatura || 0) + '">' +
     '<button class="btn sec" id="fat-salvar">Salvar dias e limite da fatura</button>'
@@ -4979,6 +5144,14 @@ function ligarPlanejamento() {
       valor: Math.max(0, +$('#sal-valor').value || 0) };
     await salvar(); render();
     avisar('Salário previsto salvo. Ele aparece no calendário financeiro.');
+  });
+  document.querySelectorAll('.fat-ler').forEach(b => b.addEventListener('click', () => {
+    const inp = $('#fat-arquivo'); if (!inp) return;
+    inp.dataset.conta = b.dataset.conta; inp.value = ''; inp.click();
+  }));
+  $('#fat-arquivo')?.addEventListener('change', ev => {
+    const inp = ev.currentTarget;
+    lerDiasDaFaturaArquivo(inp.files && inp.files[0], inp.dataset.conta);
   });
   $('#fat-salvar')?.addEventListener('click', async () => {
     document.querySelectorAll('.fat-fechamento').forEach(inp => {

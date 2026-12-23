@@ -122,6 +122,14 @@ function htmlAutomacoesAjustes() {
     '<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="parcelas-no-mes" style="width:auto" ' +
     (dados?.config?.parcelasNoMes ? 'checked' : '') + '> Contar cada parcela do cartão no mês da fatura</label>' +
     '<p class="small">Desligado, só a primeira parcela de uma compra entra nas despesas. Ligue se o seu banco manda cada parcela na fatura do mês com o valor da parcela: aí toda parcela conta como despesa do mês em que aparece. O que você corrigiu na mão não muda.</p>' +
+    '<label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="cartao-no-vencimento" style="width:auto" ' +
+    (dados?.config?.cartaoNoVencimento ? 'checked' : '') + '> Contar compra do cartão no mês em que a fatura vence</label>' +
+    '<p class="small">Desligado, a compra conta no mês em que foi feita. Ligado, conta no mês do vencimento da fatura dela. Só vale para cartão com o dia de vencimento informado em Planejar, Fatura (dá para digitar ou ler da fatura em PDF ou foto); sem o dia de fechamento, o app usa 7 dias antes do vencimento. ' +
+    (() => { const cc = (dados?.config?.contas || []).filter(c => /cart/i.test(c.type || '')), ok = cc.filter(c => +c.vencimentoDia).length;
+      return cc.length ? ok + ' de ' + cc.length + (cc.length === 1 ? ' cartão tem' : ' cartões têm') + ' o vencimento informado.' : ''; })() + '</p>' +
+    '<label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="salario-quinto-dia" style="width:auto" ' +
+    (dados?.config?.salarioQuintoDiaUtil ? 'checked' : '') + '> Salário recebido até o 5º dia útil conta no mês anterior</label>' +
+    '<p class="small">Vale para crédito com salário, remuneração, proventos ou folha de pagamento na descrição. Dia útil aqui é de segunda a sexta, fora os feriados nacionais de data fixa. No Extrato a data continua a do banco.</p>' +
     (p.ultimaAplicacao
       ? '<button class="btn sec" id="desfazer-retroativo">Desfazer última correção em massa (' +
         p.ultimaAplicacao.antes.length + ' movimentações)</button>' : '') +
@@ -319,6 +327,14 @@ function ligarAutomacoes() {
       prefsAuto().avisosIgnorados.push(b.dataset.aviso);
       await salvar(); render();
     }));
+  $('#cartao-no-vencimento')?.addEventListener('change', async ev => {
+    dados.config.cartaoNoVencimento = ev.currentTarget.checked;
+    await salvar(); render();
+  });
+  $('#salario-quinto-dia')?.addEventListener('change', async ev => {
+    dados.config.salarioQuintoDiaUtil = ev.currentTarget.checked;
+    await salvar(); render();
+  });
   $('#parcelas-no-mes')?.addEventListener('change', async ev => {
     dados.config.parcelasNoMes = ev.currentTarget.checked;
     await salvar(); await reclassificarAutomaticas(); render();

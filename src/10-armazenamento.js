@@ -49,8 +49,48 @@ const catPorId = id => categorias().find(c => c.id === id);
 const nomeCat = id => catPorId(id)?.name || id || 'sem categoria';
 const corCat = id => catPorId(id)?.color || '#5ecfb0';
 
+// Mês em que a movimentação conta. Sem as opções de Você ligadas, é o mês da data.
+// - Cartão no vencimento: a compra conta no mês em que a fatura dela vence
+//   (precisa do dia de vencimento do cartão).
+// - Salário até o 5º dia útil: conta no mês anterior, que é o mês trabalhado.
+const ehSalarioMov = m => m.kind === 'income' && /salario|remuner|proventos|folha de pag/.test(
+  String(m.desc || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+// Quinto dia útil: segunda a sexta, sem os feriados nacionais de data fixa.
+const FERIADOS_FIXOS = ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25'];
+function quintoDiaUtil(ym) {
+  const [a, n] = ym.split('-').map(Number);
+  let uteis = 0;
+  for (let d = 1; d <= 15; d++) {
+    const semana = new Date(Date.UTC(a, n - 1, d)).getUTCDay();
+    if (semana === 0 || semana === 6 || FERIADOS_FIXOS.includes(ym.slice(5) + '-' + String(d).padStart(2, '0'))) continue;
+    if (++uteis === 5) return d;
+  }
+  return 7;
+}
+// Dias da fatura de um cartão. Sem o fechamento, vale 7 dias antes do vencimento.
+function diasFatura(c) {
+  const vence = +c?.vencimentoDia || 0;
+  if (!vence) return null;
+  let fecha = +c.fechamentoDia || 0;
+  if (!fecha) { fecha = vence - 7; if (fecha < 1) fecha += 30; }
+  return { fecha, vence, fechamentoInformado: Boolean(+c.fechamentoDia) };
+}
+function mesDe(m) {
+  const data = String(m?.date || ''), ym = data.slice(0, 7), dia = +data.slice(8, 10);
+  const cfg = dados?.config;
+  if (!cfg || !/^\d{4}-\d{2}$/.test(ym) || !dia) return ym;
+  if (cfg.cartaoNoVencimento) {
+    const f = diasFatura((cfg.contas || []).find(x => x.id === m.account));
+    if (f) {
+      const mesFecha = dia <= f.fecha ? ym : somarMes(ym, 1);
+      return f.vence > f.fecha ? mesFecha : somarMes(mesFecha, 1);
+    }
+  }
+  if (cfg.salarioQuintoDiaUtil && ehSalarioMov(m) && dia <= quintoDiaUtil(ym)) return somarMes(ym, -1);
+  return ym;
+}
 function mesesDisponiveis() {
-  const s = new Set(movs().map(m => String(m.date).slice(0,7)));
+  const s = new Set(movs().map(m => mesDe(m)));
   return [...s].filter(m => /^\d{4}-\d{2}$/.test(m)).sort();
 }
 function rotuloMes(ym) {
@@ -67,7 +107,7 @@ function somarMes(ym, delta) {
 const valorMes = m => m.kind === 'expense' && m._parteMinha != null && (+m.amount || 0) < 0
   ? -Math.min(Math.abs(+m.amount || 0), Math.max(0, +m._parteMinha || 0)) : (+m.amount || 0);
 function resumoMes(ym) {
-  const doMes = movs().filter(m => String(m.date).startsWith(ym));
+  const doMes = movs().filter(m => mesDe(m) === ym);
   const receitas = doMes.filter(m => m.kind === 'income').reduce((s,m) => s + (+m.amount||0), 0);
   const despesas = -doMes.filter(m => m.kind === 'expense').reduce((s,m) => s + valorMes(m), 0);
   return { receitas, despesas, saldo: receitas - despesas, qtd: doMes.length, doMes };

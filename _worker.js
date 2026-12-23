@@ -39,6 +39,9 @@ async function garantirTabelas(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS nuvem (
       id TEXT PRIMARY KEY, json TEXT, alt INTEGER, seq INTEGER)`),
     db.prepare('CREATE INDEX IF NOT EXISTS nuvem_seq ON nuvem (seq)'),
+    db.prepare(`CREATE TABLE IF NOT EXISTS saldos (
+      conta TEXT PRIMARY KEY, nome TEXT, tipo TEXT, saldo REAL, limite REAL,
+      vence TEXT, fecha TEXT, at TEXT)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS backups (
       id INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT, movimentacoes INTEGER,
       created_at TEXT)`)
@@ -100,6 +103,7 @@ async function sincronizar(env, dias, origem = 'app') {
   const desde = new Date(Date.now() - dias * 86400000).toISOString().slice(0, 10);
   let novas = 0, lidas = 0;
   const contasVistas = [];
+  const saldosLidos = []; // saldo que o banco informa em cada conta
   const lidasPorConta = new Map(); // conta do painel -> contas do Pluggy lidas
   const buscas = await Promise.allSettled(itens.map(async (item) => {
     const itemInfo = await pluggyGet(apiKey, '/items/' + encodeURIComponent(item.item_id)).catch(() => ({}));
@@ -108,6 +112,13 @@ async function sincronizar(env, dias, origem = 'app') {
     for (const conta of (contas.results || [])) {
       const contaId = mapearConta(conta, instituicao);
       contasVistas.push(contaId);
+      if (Number.isFinite(+conta.balance) && conta.balance !== null) {
+        const cd = conta.creditData || {};
+        saldosLidos.push({ conta: contaId, nome: conta.name || instituicao || contaId,
+          tipo: conta.type === 'CREDIT' ? 'CREDIT' : 'BANK', saldo: +conta.balance,
+          limite: Number.isFinite(+cd.availableCreditLimit) && cd.availableCreditLimit !== null ? +cd.availableCreditLimit : null,
+          vence: cd.balanceDueDate || null, fecha: cd.balanceCloseDate || null });
+      }
       const txsDaConta = [];
       let cursor = null;
       for (let pagina = 0; pagina < 10; pagina++) {
@@ -126,6 +137,18 @@ async function sincronizar(env, dias, origem = 'app') {
       lidasPorConta.get(contaId).push({ nome: conta.name || instituicao || contaId, txs: txsDaConta });
     }
   }));
+  // Contas do banco que caem na mesma conta do painel somam o saldo.
+  const saldoPorConta = new Map();
+  for (const s of saldosLidos) {
+    const a = saldoPorConta.get(s.conta);
+    if (a) { a.saldo += s.saldo; if (s.limite !== null) a.limite = (a.limite || 0) + s.limite; }
+    else saldoPorConta.set(s.conta, { ...s });
+  }
+  const agoraSaldo = new Date().toISOString();
+  for (const s of saldoPorConta.values()) {
+    await db.prepare('INSERT OR REPLACE INTO saldos (conta, nome, tipo, saldo, limite, vence, fecha, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(s.conta, s.nome, s.tipo, Math.round(s.saldo * 100) / 100, s.limite, s.vence, s.fecha, agoraSaldo).run();
+  }
   // Folga de 2 dias: a data em São Paulo pode cair antes do corte em UTC.
   const corte = new Date(Date.parse(desde) - 2 * 86400000).toISOString().slice(0, 10);
   for (const [contaId, fontes] of lidasPorConta) {
@@ -210,7 +233,7 @@ async function sincronizar(env, dias, origem = 'app') {
    pela atualização automática, atrás do Access e do e-mail permitido.
    Desde a v2.0.23 isto só é preciso quando a versão nova mexe no servidor
    (servidor_minimo no versao.json): a tela vem sozinha da release. */
-const VERSAO_ATUAL = '2.0.26';
+const VERSAO_ATUAL = '2.0.27';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],
@@ -1889,6 +1912,11 @@ export default {
           'SELECT id, date, desc, amount, account, account_name, category, kind, parc, payment_type, purchase_date, bill_id FROM movimentacoes WHERE date >= ? ORDER BY date'
         ).bind(desde).all();
         return json({ ok: true, movimentacoes: results || [] });
+      }
+      if (url.pathname === '/api/saldos' && request.method === 'GET') {
+        await garantirTabelas(env.DB);
+        const { results } = await env.DB.prepare('SELECT conta, nome, tipo, saldo, limite, vence, fecha, at FROM saldos').all();
+        return json({ ok: true, saldos: results || [] });
       }
       if (url.pathname === '/api/estado' && request.method === 'POST') {
         const corpo = await request.json().catch(() => null);
