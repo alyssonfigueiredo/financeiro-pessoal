@@ -39,7 +39,7 @@ function passosTour() {
       texto: 'Cole o texto do e-mail ou boleto e o app tenta achar valor, vencimento e descrição. Você confere antes de salvar.' });
   if (generica) {
     passos.push(
-      { view: 'ajustes', seletor: '#atualizar-app', titulo: 'Atualização do app',
+      { view: 'ajustes', seletor: '#atualizacao-status', titulo: 'Atualização do app',
         texto: 'Quando houver versão nova, ela aparece aqui. Com o token ativado, atualizar é um toque; se quiser, ligue a atualização automática nas Automações.' },
       { view: 'ajustes', seletor: null, titulo: 'Modo Muse',
         texto: 'Se você usa o Muse, dá para ligar seu assistente ao Financeiro para ler resumos, sugerir categorias e criar regras com sua aprovação. O passo a passo está no README do projeto.' });
@@ -118,6 +118,10 @@ function mostrarPassoTour() {
   if (dados && movs().length || passo.view === 'ajustes' || (dados && passo.view === 'planejar')) {
     if (view !== passo.view) { view = passo.view; render(); }
   }
+  // Sem lançamentos a tela do passo ainda não existe: o passo explica sem destacar nada, em vez
+  // de marcar um elemento qualquer da tela que estiver aberta. A barra de baixo existe em todas.
+  const fixoNaBarra = Boolean(passo.seletor && document.querySelector(passo.seletor)?.closest('nav'));
+  const seletor = view === passo.view || fixoNaBarra ? passo.seletor : null;
   requestAnimationFrame(() => {
     tourSoltar?.();
     document.getElementById('tour-camada')?.remove();
@@ -140,10 +144,10 @@ function mostrarPassoTour() {
       '<button class="btn" id="tour-avancar" style="' + botao + '">' + (ultimo ? 'Concluir' : 'Avançar') + '</button>' +
       '</div></div>';
     document.body.appendChild(camada);
-    posicionarTour(passo.seletor, true);
+    posicionarTour(seletor, true);
     // A tela muda sozinha (sincronização, rolagem, teclado): o destaque acompanha.
-    const seguir = () => posicionarTour(passo.seletor, false);
-    const observador = new ResizeObserver(() => posicionarTour(passo.seletor, true));
+    const seguir = () => posicionarTour(seletor, false);
+    const observador = new ResizeObserver(() => posicionarTour(seletor, true));
     observador.observe(document.getElementById('app'));
     window.addEventListener('scroll', seguir, { passive: true });
     window.addEventListener('resize', seguir);

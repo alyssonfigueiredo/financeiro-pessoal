@@ -1609,5 +1609,18 @@ confere('gasto que já entrou em acerto não aceita ajuste, recusa nem cancelame
   (await ajustar(joao, gJ.id, 'recusar', { motivo: 'tarde' })).status === 409 &&
   (await ajustar(iris, gJ.id, 'cancelar', { motivo: 'tarde' })).status === 409 && (await gastoAj(iris, 'Mercado')).status === 'pago');
 
+// Tour: cada passo aponta para algo que existe nas telas de hoje e que não nasce escondido.
+const passosDoTour = JSON.parse(app(`JSON.stringify(passosTour())`));
+const alvosRuins = passosDoTour.filter(p => p.seletor).filter(p => {
+  const ids = [...p.seletor.matchAll(/#([\w-]+)/g)].map(m => m[1]), classes = [...p.seletor.matchAll(/\.([\w-]+)/g)].map(m => m[1]);
+  return ids.some(id => !html.includes('id="' + id + '"') || new RegExp('id="' + id + '"[^>]*\\shidden').test(html)) ||
+    classes.some(c => !new RegExp('class="[^"]*\\b' + c + '\\b').test(html));
+}).map(p => p.titulo + ' ' + p.seletor);
+confere('tour: todo passo aponta para um elemento que existe e não nasce escondido (' + passosDoTour.length + ' passos)',
+  passosDoTour.length >= 12 && alvosRuins.length === 0, alvosRuins);
+confere('tour: passo de tela que ainda não abriu não destaca elemento da tela errada, e as telas do passo existem',
+  html.includes('const seletor = view === passo.view || fixoNaBarra ? passo.seletor : null;') && !/posicionarTour\(passo\.seletor/.test(html) &&
+  passosDoTour.every(p => ['inicio', 'movs', 'cartoes', 'planejar', 'dividir', 'ajustes'].includes(p.view)));
+
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);
