@@ -224,7 +224,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.20' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.21' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -883,9 +883,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.20 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.20'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.20'"));
+confere('versão 2.0.21 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.21'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.21'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.

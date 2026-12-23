@@ -81,6 +81,14 @@ header.ola h1{font-size:20px;letter-spacing:-.02em}
 .av .foto{width:100%;height:100%;border-radius:50%;object-fit:cover}
 label.av{cursor:pointer}
 .projecao{margin-top:12px}
+.proj-grupo{border-bottom:1px solid var(--line)}
+.proj-grupo>summary{list-style:none;cursor:pointer;border:0}
+.proj-grupo>summary::-webkit-details-marker{display:none}
+.proj-grupo .rot{display:inline-flex;align-items:center;gap:6px}
+.proj-grupo .rot svg{width:16px;height:16px}
+.proj-grupo[open] .rot svg{transform:rotate(180deg)}
+.proj-item{font-size:13px;color:var(--ink2);padding-left:12px;border:0}
+.proj-item>span:first-child{min-width:0;overflow-wrap:anywhere}
 .foto-acoes{display:flex;gap:18px}
 .av.eu{background:linear-gradient(135deg,var(--acc),var(--acc2));color:var(--acc-ink);cursor:pointer}
 .av.tracejado{background:none;border:1.5px dashed var(--line2);color:var(--ink2)}
@@ -1038,17 +1046,20 @@ function projecaoMes(ym) {
   const soma = lista => lista.reduce((s, x) => s + x, 0);
   const valorDe = m => Math.abs(+m.amount || 0);
   const lancado = resumoMes(ym);
-  const parcelas = soma(ultimasParcelas().filter(({ m, n, total }) => {
+  const itens = { lancado: [], parcelas: [], recorrentes: [], contas: [], variavel: [] };
+  for (const { m, n, total } of ultimasParcelas()) {
     const mesMov = String(m.date).slice(0, 7);
     const passo = (a - +mesMov.slice(0, 4)) * 12 + (+ym.slice(5) - +mesMov.slice(5));
-    return (+m.amount || 0) < 0 && m.kind !== 'income' && passo > 0 && n + passo <= total;
-  }).map(x => valorDe(x.m)));
+    if ((+m.amount || 0) < 0 && m.kind !== 'income' && passo > 0 && n + passo <= total)
+      itens.parcelas.push([(descBonita(m.desc) || 'Compra').replace(/\s*\d{1,2}\/\d{1,2}\s*$/, '') + ' (' + (n + passo) + ' de ' + total + ')', valorDe(m)]);
+  }
+  const parcelas = soma(itens.parcelas.map(x => x[1]));
   const grupos = {};
   for (const m of movs()) {
     if (m.kind !== 'expense' || m.parc) continue;
     const k = chaveRecorrente(m);
     if (k.length < 4) continue;
-    grupos[k] = grupos[k] || { meses: {} };
+    grupos[k] = grupos[k] || { meses: {}, desc: m.desc };
     const mes = String(m.date).slice(0, 7);
     grupos[k].meses[mes] = (grupos[k].meses[mes] || 0) + valorDe(m);
   }
@@ -1065,35 +1076,44 @@ function projecaoMes(ym) {
     if (g.meses[ym]) continue;
     const v = meses.map(x => g.meses[x]).sort((x, y) => x - y);
     recorrentes += v[Math.floor(v.length / 2)];
+    itens.recorrentes.push([descBonita(g.desc), v[Math.floor(v.length / 2)]]);
   }
-  const contasMes = soma(prefsAuto().contasPagar
-    .filter(c => !c.paga && String(c.vencimento).startsWith(ym)).map(c => Math.abs(+c.valor || 0)));
+  for (const c of prefsAuto().contasPagar)
+    if (!c.paga && String(c.vencimento).startsWith(ym)) itens.contas.push([c.descricao, Math.abs(+c.valor || 0)]);
+  const contasMes = soma(itens.contas.map(x => x[1]));
   const bases = [1, 2, 3].map(i => resumoMes(somarMes(hojeYm, -i))).filter(r => r.qtd);
-  const media = bases.length ? soma(bases.map(r =>
-    soma(r.doMes.filter(m => m.kind === 'expense' && !m.parc && !fixas.has(chaveRecorrente(m)))
-      .map(m => -(+m.amount || 0))))) / bases.length : 0;
-  // O que já está lançado no mês abate a estimativa do gasto variável.
-  const lancadoVariavel = soma(lancado.doMes
-    .filter(m => m.kind === 'expense' && !m.parc && !fixas.has(chaveRecorrente(m))).map(m => -(+m.amount || 0)));
-  const variavel = Math.max(0, media - lancadoVariavel);
+  // Média do gasto variável por categoria; o que já foi lançado no mês abate.
+  const ehVariavel = m => m.kind === 'expense' && !m.parc && !fixas.has(chaveRecorrente(m));
+  const porCat = lista => lista.filter(ehVariavel)
+    .reduce((o, m) => (o[m.category] = (o[m.category] || 0) - (+m.amount || 0), o), {});
+  const medias = porCat(bases.flatMap(r => r.doMes)), feitos = porCat(lancado.doMes);
+  for (const [cat, v] of Object.entries(medias)) {
+    const falta = v / bases.length - (feitos[cat] || 0);
+    if (falta > 0.005) itens.variavel.push([nomeCat(cat), falta]);
+  }
+  const variavel = soma(itens.variavel.map(x => x[1]));
+  for (const m of lancado.doMes)
+    if (m.kind === 'expense') itens.lancado.push([descBonita(m.desc) || 'Gasto', -(+m.amount || 0)]);
   const jaLancado = Math.max(0, lancado.despesas);
   const total = jaLancado + parcelas + contasMes + recorrentes + variavel;
   const salario = salarioPrevisto();
   const receitas = Math.max(lancado.receitas, salario ? salario.valor : 0);
   return { distancia, jaLancado, parcelas, contas: contasMes, recorrentes, variavel, total,
-    receitas, sobra: receitas ? receitas - total : null, meses: bases.length };
+    receitas, sobra: receitas ? receitas - total : null, meses: bases.length, itens };
 }
 function htmlProjecao(ym) {
   const p = projecaoMes(ym);
   const orc = categorias().reduce((s, c) => s + (+c.budget || 0), 0);
-  const linha = (rotulo, v) => v > 0.005
-    ? `<div class="linha"><span class="rot">${rotulo}</span><span class="dinheiro">${fmt(v)}</span></div>` : '';
+  const linha = (rotulo, v, itens) => v > 0.005
+    ? `<details class="proj-grupo"><summary class="linha"><span class="rot">${rotulo}${ic('seta-b')}</span><span class="dinheiro">${fmt(v)}</span></summary>${
+      itens.sort((x, y) => y[1] - x[1]).map(([nome, valor]) =>
+        `<div class="linha proj-item"><span>${esc(nome)}</span><span class="dinheiro">${fmt(valor)}</span></div>`).join('')}</details>` : '';
   return `<div class="rotulo">Previsão de gastos em ${esc(MESES[+ym.slice(5) - 1])}</div>
     <div class="saldo-grande"><span class="dinheiro">${dinheiro(p.total)}</span></div>
     ${orc > 0 ? `<div class="hero-sub">${Math.round(p.total / orc * 100)}% do orçamento de ${fmt(orc)}</div>` : ''}
-    <div class="projecao">${linha('Já lançado', p.jaLancado)}${linha('Parcelas', p.parcelas)}${linha('Recorrentes', p.recorrentes)}${linha('Contas a pagar', p.contas)}${linha('Demais gastos (média)', p.variavel)}
+    <div class="projecao">${linha('Já lançado', p.jaLancado, p.itens.lancado)}${linha('Parcelas', p.parcelas, p.itens.parcelas)}${linha('Recorrentes', p.recorrentes, p.itens.recorrentes)}${linha('Contas a pagar', p.contas, p.itens.contas)}${linha('Demais gastos (média)', p.variavel, p.itens.variavel)}
     ${p.sobra === null ? '' : `<div class="linha"><span class="rot">Deve sobrar</span><strong class="dinheiro ${p.sobra < 0 ? 'neg' : 'pos'}">${fmt(p.sobra)}</strong></div>`}</div>
-    <p class="small">Estimativa${p.meses ? ' com base nos últimos ' + (p.meses === 1 ? '1 mês' : p.meses + ' meses') : ''}. Muda conforme novos lançamentos.</p>`;
+    <p class="small">Estimativa${p.meses ? ' com base nos últimos ' + (p.meses === 1 ? '1 mês' : p.meses + ' meses') : ''}. Toque em um valor para ver do que é feito.</p>`;
 }
 // Foto do perfil: recortada em quadrado e reduzida antes de guardar.
 const fotoPerfil = () => /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(dados?.fotoPerfil || '') ? dados.fotoPerfil : '';
@@ -2000,6 +2020,45 @@ function cupomParaEnvio(itens) {
    total), para reabrir e corrigir sem ler tudo de novo. Com nomeOutro, cada
    item é marcado como meu, da outra pessoa ou meio a meio; sem ele (grupo
    ou ninguém escolhido), o leitor só entrega o total e a descrição. */
+// Foto do cupom: o texto é reconhecido no próprio aparelho (Tesseract), a
+// imagem não sai dele. O leitor só é baixado no primeiro uso.
+const OCR_CDN = 'https://cdn.jsdelivr.net/npm/';
+function carregarOcr() {
+  if (window.Tesseract) return Promise.resolve();
+  return new Promise((ok, falha) => {
+    const s = document.createElement('script');
+    s.src = OCR_CDN + 'tesseract.js@6.0.1/dist/tesseract.min.js';
+    s.crossOrigin = 'anonymous';
+    s.onload = () => ok();
+    s.onerror = () => { s.remove(); falha(new Error('sem leitor')); };
+    document.head.appendChild(s);
+  });
+}
+async function textoDaFoto(arquivo, andamento) {
+  await carregarOcr();
+  const url = URL.createObjectURL(arquivo);
+  const tela = document.createElement('canvas');
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const escala = Math.min(1, 2200 / Math.max(img.naturalWidth, img.naturalHeight));
+    tela.width = Math.round(img.naturalWidth * escala);
+    tela.height = Math.round(img.naturalHeight * escala);
+    tela.getContext('2d').drawImage(img, 0, 0, tela.width, tela.height);
+  } finally { URL.revokeObjectURL(url); }
+  const leitor = await window.Tesseract.createWorker('por', 1, {
+    workerPath: OCR_CDN + 'tesseract.js@6.0.1/dist/worker.min.js',
+    corePath: OCR_CDN + 'tesseract.js-core@6.0.0',
+    langPath: OCR_CDN + '@tesseract.js-data/por@1.0.0/4.0.0_best_int',
+    logger: m => { if (m.status === 'recognizing text') andamento(Math.round(m.progress * 100)); }
+  });
+  try {
+    // Cupom é uma coluna só, com o preço na mesma linha do item.
+    await leitor.setParameters({ tessedit_pageseg_mode: '4', preserve_interword_spaces: '1' });
+    return (await leitor.recognize(tela)).data.text;
+  } finally { await leitor.terminate(); }
+}
 const cupomNovo = () => ({ texto: '', itens: [], total: 0, loja: '', semTotal: false, conferir: false });
 const cupomCampo = v => v > 0 ? (Math.round(v * 100) / 100).toFixed(2).replace('.', ',') : '';
 function abrirLeitorCupom(c, { nomeOutro, totalFixo }, aoUsar) {
@@ -2011,8 +2070,11 @@ function abrirLeitorCupom(c, { nomeOutro, totalFixo }, aoUsar) {
 
   const passoTexto = () => {
     const dlg = abrirDlg('<h3>Ler cupom</h3>' +
-      '<p class="sub">Toque na caixa e escolha Escanear Texto para apontar a câmera para o cupom. ' +
-      'Se a opção não aparecer, abra a foto do cupom, copie o texto e cole aqui.</p>' +
+      '<p class="sub">Tire uma foto do cupom inteiro, reto e com boa luz, ou cole o texto dele.</p>' +
+      '<label class="btn" for="cp-camera">Tirar foto</label>' +
+      '<input type="file" id="cp-camera" accept="image/*" capture="environment" hidden>' +
+      '<label class="btn sec" for="cp-galeria">Escolher foto</label>' +
+      '<input type="file" id="cp-galeria" accept="image/*" hidden>' +
       '<textarea id="cp-texto" rows="7" aria-label="Texto do cupom" placeholder="Texto do cupom">' + esc(c.texto) + '</textarea>' +
       '<div class="chips"><button type="button" class="chip" id="cp-colar">Colar</button>' +
       '<button type="button" class="chip" id="cp-limpar">Limpar</button></div>' +
@@ -2020,8 +2082,27 @@ function abrirLeitorCupom(c, { nomeOutro, totalFixo }, aoUsar) {
       '<button class="btn" id="cp-ler">Separar os itens</button>' +
       '<button class="btn sec" id="cp-manual">Digitar os itens</button>' +
       '<button class="btn sec" id="cp-fechar">Fechar</button>' +
-      '<p class="small">A leitura é feita neste aparelho, sem serviço de fora.</p>');
+      '<p class="small">A leitura é feita neste aparelho: a foto não é enviada. Na primeira vez, baixa o leitor (precisa de internet).</p>');
     const caixa = $('#cp-texto', dlg), msg = t => { aviso = t; $('#cp-msg', dlg).textContent = t; };
+    let lendo = false;
+    const lerFoto = async ev => {
+      const arquivo = ev.target.files[0];
+      ev.target.value = '';
+      if (!arquivo || lendo) return;
+      lendo = true;
+      msg('Preparando o leitor...');
+      try {
+        const texto = await textoDaFoto(arquivo, p => msg('Lendo a foto... ' + p + '%'));
+        if (!caixa.isConnected) return;
+        caixa.value = texto.trim();
+        msg('');
+        if (caixa.value) $('#cp-ler', dlg).click();
+        else msg('Não achei texto nessa foto. Tente outra, mais de perto.');
+      } catch { msg('Não consegui ler a foto. Confira a internet e tente de novo, ou cole o texto.'); }
+      finally { lendo = false; }
+    };
+    $('#cp-camera', dlg).onchange = lerFoto;
+    $('#cp-galeria', dlg).onchange = lerFoto;
     $('#cp-colar', dlg).onclick = async () => {
       try { caixa.value = await navigator.clipboard.readText(); msg(''); }
       catch { msg('Não consegui colar sozinho. Toque na caixa e escolha Colar.'); caixa.focus(); }
@@ -3212,7 +3293,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.20';
+const VERSAO_APP = '2.0.21';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
@@ -4184,7 +4265,7 @@ function ultimasParcelas() {
   for (const m of movs()) {
     const p = String(m.parc || '').match(/^(\d+)\/(\d+)$/);
     if (!p) continue;
-    const k = [m.account, raizDesc(m.desc), +p[2], Math.round(Math.abs(+m.amount || 0))].join('|');
+    const k = [m.account, raizDesc(String(m.desc || '').replace(/(?:parc(?:ela)?\.?\s*)?\d{1,2}\s*(?:\/|de)\s*\d{1,2}\s*$/i, '')), +p[2], Math.round(Math.abs(+m.amount || 0))].join('|');
     const atual = porCompra.get(k);
     if (!atual || +p[1] > atual.n) porCompra.set(k, { m, n: +p[1], total: +p[2] });
   }

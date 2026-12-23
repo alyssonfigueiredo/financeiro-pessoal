@@ -273,6 +273,45 @@ function cupomParaEnvio(itens) {
    total), para reabrir e corrigir sem ler tudo de novo. Com nomeOutro, cada
    item é marcado como meu, da outra pessoa ou meio a meio; sem ele (grupo
    ou ninguém escolhido), o leitor só entrega o total e a descrição. */
+// Foto do cupom: o texto é reconhecido no próprio aparelho (Tesseract), a
+// imagem não sai dele. O leitor só é baixado no primeiro uso.
+const OCR_CDN = 'https://cdn.jsdelivr.net/npm/';
+function carregarOcr() {
+  if (window.Tesseract) return Promise.resolve();
+  return new Promise((ok, falha) => {
+    const s = document.createElement('script');
+    s.src = OCR_CDN + 'tesseract.js@6.0.1/dist/tesseract.min.js';
+    s.crossOrigin = 'anonymous';
+    s.onload = () => ok();
+    s.onerror = () => { s.remove(); falha(new Error('sem leitor')); };
+    document.head.appendChild(s);
+  });
+}
+async function textoDaFoto(arquivo, andamento) {
+  await carregarOcr();
+  const url = URL.createObjectURL(arquivo);
+  const tela = document.createElement('canvas');
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const escala = Math.min(1, 2200 / Math.max(img.naturalWidth, img.naturalHeight));
+    tela.width = Math.round(img.naturalWidth * escala);
+    tela.height = Math.round(img.naturalHeight * escala);
+    tela.getContext('2d').drawImage(img, 0, 0, tela.width, tela.height);
+  } finally { URL.revokeObjectURL(url); }
+  const leitor = await window.Tesseract.createWorker('por', 1, {
+    workerPath: OCR_CDN + 'tesseract.js@6.0.1/dist/worker.min.js',
+    corePath: OCR_CDN + 'tesseract.js-core@6.0.0',
+    langPath: OCR_CDN + '@tesseract.js-data/por@1.0.0/4.0.0_best_int',
+    logger: m => { if (m.status === 'recognizing text') andamento(Math.round(m.progress * 100)); }
+  });
+  try {
+    // Cupom é uma coluna só, com o preço na mesma linha do item.
+    await leitor.setParameters({ tessedit_pageseg_mode: '4', preserve_interword_spaces: '1' });
+    return (await leitor.recognize(tela)).data.text;
+  } finally { await leitor.terminate(); }
+}
 const cupomNovo = () => ({ texto: '', itens: [], total: 0, loja: '', semTotal: false, conferir: false });
 const cupomCampo = v => v > 0 ? (Math.round(v * 100) / 100).toFixed(2).replace('.', ',') : '';
 function abrirLeitorCupom(c, { nomeOutro, totalFixo }, aoUsar) {
@@ -284,8 +323,11 @@ function abrirLeitorCupom(c, { nomeOutro, totalFixo }, aoUsar) {
 
   const passoTexto = () => {
     const dlg = abrirDlg('<h3>Ler cupom</h3>' +
-      '<p class="sub">Toque na caixa e escolha Escanear Texto para apontar a câmera para o cupom. ' +
-      'Se a opção não aparecer, abra a foto do cupom, copie o texto e cole aqui.</p>' +
+      '<p class="sub">Tire uma foto do cupom inteiro, reto e com boa luz, ou cole o texto dele.</p>' +
+      '<label class="btn" for="cp-camera">Tirar foto</label>' +
+      '<input type="file" id="cp-camera" accept="image/*" capture="environment" hidden>' +
+      '<label class="btn sec" for="cp-galeria">Escolher foto</label>' +
+      '<input type="file" id="cp-galeria" accept="image/*" hidden>' +
       '<textarea id="cp-texto" rows="7" aria-label="Texto do cupom" placeholder="Texto do cupom">' + esc(c.texto) + '</textarea>' +
       '<div class="chips"><button type="button" class="chip" id="cp-colar">Colar</button>' +
       '<button type="button" class="chip" id="cp-limpar">Limpar</button></div>' +
@@ -293,8 +335,27 @@ function abrirLeitorCupom(c, { nomeOutro, totalFixo }, aoUsar) {
       '<button class="btn" id="cp-ler">Separar os itens</button>' +
       '<button class="btn sec" id="cp-manual">Digitar os itens</button>' +
       '<button class="btn sec" id="cp-fechar">Fechar</button>' +
-      '<p class="small">A leitura é feita neste aparelho, sem serviço de fora.</p>');
+      '<p class="small">A leitura é feita neste aparelho: a foto não é enviada. Na primeira vez, baixa o leitor (precisa de internet).</p>');
     const caixa = $('#cp-texto', dlg), msg = t => { aviso = t; $('#cp-msg', dlg).textContent = t; };
+    let lendo = false;
+    const lerFoto = async ev => {
+      const arquivo = ev.target.files[0];
+      ev.target.value = '';
+      if (!arquivo || lendo) return;
+      lendo = true;
+      msg('Preparando o leitor...');
+      try {
+        const texto = await textoDaFoto(arquivo, p => msg('Lendo a foto... ' + p + '%'));
+        if (!caixa.isConnected) return;
+        caixa.value = texto.trim();
+        msg('');
+        if (caixa.value) $('#cp-ler', dlg).click();
+        else msg('Não achei texto nessa foto. Tente outra, mais de perto.');
+      } catch { msg('Não consegui ler a foto. Confira a internet e tente de novo, ou cole o texto.'); }
+      finally { lendo = false; }
+    };
+    $('#cp-camera', dlg).onchange = lerFoto;
+    $('#cp-galeria', dlg).onchange = lerFoto;
     $('#cp-colar', dlg).onclick = async () => {
       try { caixa.value = await navigator.clipboard.readText(); msg(''); }
       catch { msg('Não consegui colar sozinho. Toque na caixa e escolha Colar.'); caixa.focus(); }

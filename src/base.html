@@ -81,6 +81,14 @@ header.ola h1{font-size:20px;letter-spacing:-.02em}
 .av .foto{width:100%;height:100%;border-radius:50%;object-fit:cover}
 label.av{cursor:pointer}
 .projecao{margin-top:12px}
+.proj-grupo{border-bottom:1px solid var(--line)}
+.proj-grupo>summary{list-style:none;cursor:pointer;border:0}
+.proj-grupo>summary::-webkit-details-marker{display:none}
+.proj-grupo .rot{display:inline-flex;align-items:center;gap:6px}
+.proj-grupo .rot svg{width:16px;height:16px}
+.proj-grupo[open] .rot svg{transform:rotate(180deg)}
+.proj-item{font-size:13px;color:var(--ink2);padding-left:12px;border:0}
+.proj-item>span:first-child{min-width:0;overflow-wrap:anywhere}
 .foto-acoes{display:flex;gap:18px}
 .av.eu{background:linear-gradient(135deg,var(--acc),var(--acc2));color:var(--acc-ink);cursor:pointer}
 .av.tracejado{background:none;border:1.5px dashed var(--line2);color:var(--ink2)}
