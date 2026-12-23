@@ -98,12 +98,7 @@ function render() {
     $('#olho')?.addEventListener('click', () => { alternarValores(); render(); });
     $('#atalho-lancar')?.addEventListener('click', () => novoLancamento());
     $('#atalho-cupom')?.addEventListener('click', () => abrirDividirNovo({ cupom: true }));
-    // Avisos: um por vez; o contador mostra o próximo sem redesenhar a tela.
-    const itens = [...document.querySelectorAll('#avisos-inicio .alerta-item')];
-    itens.forEach((item, i) => item.querySelector('.pager')?.addEventListener('click', () => {
-      item.hidden = true;
-      itens[(i + 1) % itens.length].hidden = false;
-    }));
+    $('#avisos-todos')?.addEventListener('click', abrirAvisos);
     document.querySelectorAll('.aviso-ir[data-mov]').forEach(b =>
       b.addEventListener('click', () => editarMov(b.dataset.mov)));
   }

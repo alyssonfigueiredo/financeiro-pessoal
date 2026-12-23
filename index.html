@@ -81,6 +81,11 @@ header.ola h1{font-size:20px;letter-spacing:-.02em}
 .av .foto{width:100%;height:100%;border-radius:50%;object-fit:cover}
 label.av{cursor:pointer}
 .projecao{margin-top:12px}
+.aviso-bloco{padding:12px 0;border-bottom:1px solid var(--line)}
+.aviso-bloco p{margin:4px 0 8px}
+.aviso-mov{width:100%;background:none;border:0;border-top:1px solid var(--line);color:inherit;font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.aviso-mov>span{min-width:0;overflow-wrap:anywhere}
+.aviso-bloco .chip{margin-top:8px}
 .proj-grupo{border-bottom:1px solid var(--line)}
 .proj-grupo>summary{list-style:none;cursor:pointer;border:0}
 .proj-grupo>summary::-webkit-details-marker{display:none}
@@ -993,6 +998,33 @@ function linhaMovRecente(m) {
 }
 let maisAberto = false;
 // Um aviso por vez, com o que fazer a respeito; o contador passa para o próximo.
+// Os avisos apontam o que vale conferir. Aqui aparecem todos, com os
+// lançamentos envolvidos para corrigir ou apagar, e Dispensar em cada um.
+const todosAvisos = () => [...detectarAvisos(), ...detectarForaPadrao()];
+function abrirAvisos() {
+  const avisos = todosAvisos();
+  if (!avisos.length) { fecharDlg(); return render(); }
+  const porId = new Map(movs().map(m => [String(m.id), m]));
+  const dlg = abrirDlg('<h3>Avisos (' + avisos.length + ')</h3>' +
+    '<p class="sub">Toque em um lançamento para corrigir ou apagar.</p>' +
+    avisos.map(a => '<div class="aviso-bloco"><strong>' + esc(a.titulo) + '</strong><p class="small">' + esc(a.detalhe) + '</p>' +
+      (a.movs || []).map(id => porId.get(String(id))).filter(Boolean).map(m =>
+        '<button type="button" class="linha aviso-mov" data-mov="' + esc(m.id) + '"><span>' +
+        esc(diaCurto(m.date) + ' · ' + (descBonita(m.desc) || '(sem descrição)')) + '</span><strong>' + fmt(+m.amount || 0) + '</strong></button>').join('') +
+      '<button type="button" class="chip" data-dispensar="' + esc(a.id) + '">Dispensar</button></div>').join('') +
+    '<button type="button" class="btn sec" id="avisos-limpar">Dispensar todos</button>');
+  const dispensar = async ids => {
+    const topo = dlg.scrollTop;
+    prefsAuto().avisosIgnorados.push(...ids);
+    await salvar(); render(); abrirAvisos();
+    $('#dlg').scrollTop = topo;
+  };
+  dlg.querySelectorAll('[data-mov]').forEach(b => b.onclick = () => editarMov(b.dataset.mov));
+  dlg.querySelectorAll('[data-dispensar]').forEach(b => b.onclick = () => dispensar([b.dataset.dispensar]));
+  $('#avisos-limpar', dlg).onclick = () => {
+    if (confirm('Dispensar os ' + avisos.length + ' avisos?')) dispensar(avisos.map(a => a.id));
+  };
+}
 function htmlAvisosInicio() {
   if (!dados || !movs().length) return '';
   const avisos = [...detectarAvisos(), ...detectarForaPadrao()];
@@ -1002,14 +1034,13 @@ function htmlAvisosInicio() {
     : /^pagar-/.test(a.id) ? ['Ver contas', ' data-ir="planejar"']
     : /^fat-/.test(a.id) ? ['Ver cartões', ' data-ir="cartoes"']
     : ['Ver extrato', ' data-ir="movs"'];
-  return '<section class="card alerta" id="avisos-inicio" aria-label="Avisos">' + avisos.map((a, i) => {
-    const [rotulo, alvo] = acao(a);
-    return '<div class="alerta-item"' + (i ? ' hidden' : '') + '><div class="alerta-topo">' + ladrilho('alerta', '', 'amb') +
-      '<div class="item-meio"><strong>' + esc(a.titulo) + '</strong><span class="small">' + esc(a.detalhe) + '</span></div>' +
-      (avisos.length > 1 ? '<button type="button" class="pager" aria-label="Próximo aviso"><span>' + (i + 1) + ' de ' + avisos.length + '</span></button>' : '') +
-      '</div><div class="acoes2"><button type="button" class="btn aviso-ir"' + alvo + '>' + rotulo + '</button>' +
-      '<button type="button" class="btn sec auto-ignorar" data-aviso="' + esc(a.id) + '">Dispensar</button></div></div>';
-  }).join('') + '</section>';
+  const a = avisos[0], [rotulo, alvo] = acao(a);
+  return '<section class="card alerta" id="avisos-inicio" aria-label="Avisos"><div class="alerta-item"><div class="alerta-topo">' + ladrilho('alerta', '', 'amb') +
+    '<div class="item-meio"><strong>' + esc(a.titulo) + '</strong><span class="small">' + esc(a.detalhe) + '</span></div></div>' +
+    '<div class="acoes2"><button type="button" class="btn aviso-ir"' + alvo + '>' + rotulo + '</button>' +
+    '<button type="button" class="btn sec auto-ignorar" data-aviso="' + esc(a.id) + '">Dispensar</button></div>' +
+    (avisos.length > 1 ? '<button type="button" class="lk c" id="avisos-todos">Ver os ' + avisos.length + ' avisos</button>' : '') +
+    '</div></section>';
 }
 function gastosPorCategoria(doMes) {
   const porCat = {};
@@ -3502,7 +3533,7 @@ function detectarAvisos() {
   const avisos = [];
   const lista = [...movs()].sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const ignorados = new Set(prefsAuto().avisosIgnorados);
-  const add = (id, titulo, detalhe) => { if (!ignorados.has(id)) avisos.push({ id, titulo, detalhe }); };
+  const add = (id, titulo, detalhe, envolvidos) => { if (!ignorados.has(id)) avisos.push({ id, titulo, detalhe, movs: (envolvidos || []).map(m => m.id) }); };
   // Duplicata provável só com evidência forte. Pedágio, Pix, recarga e
   // compra repetida comum no mesmo dia, em horários diferentes, são rotina
   // e não avisam. Sem horário do banco, valor e data iguais também não
@@ -3521,7 +3552,7 @@ function detectarAvisos() {
       add('dup-padrao-' + padrao, 'Duplicata provável',
         (a.desc || '') + ' · ' + fmt(+a.amount || 0) + ' em ' + dataBR(a.date) +
         ' e ' + dataBR(b.date) + '. Parece a mesma cobrança importada duas vezes. ' +
-        'Se foi cobrança repetida de verdade, toque em Ignorar que não aviso de novo neste padrão.');
+        'Se foi cobrança repetida de verdade, toque em Dispensar que não aviso de novo neste padrão.', [a, b]);
     }
   }
   // Assinatura que aumentou: mesma descrição mensal, último valor maior.
@@ -3533,24 +3564,29 @@ function detectarAvisos() {
     (grupos[k] = grupos[k] || []).push(m);
   }
   for (const [k, g] of Object.entries(grupos)) {
+    // Só vale para o que é mensal de fato: uma cobrança por mês, com valor
+    // estável até então. Corrida, delivery e mercado variam por natureza.
     const meses = {};
-    for (const m of g) meses[String(m.date).slice(0, 7)] = Math.max(meses[String(m.date).slice(0, 7)] || 0, Math.abs(+m.amount || 0));
-    const chaves = Object.keys(meses).sort();
-    if (chaves.length >= 3) {
-      const ultimo = meses[chaves[chaves.length - 1]];
-      const anteriores = chaves.slice(0, -1).map(c => meses[c]);
+    for (const m of g) (meses[String(m.date).slice(0, 7)] = meses[String(m.date).slice(0, 7)] || []).push(m);
+    const chaves = Object.keys(meses).sort().slice(-4);
+    if (chaves.length >= 3 && chaves.every(c => meses[c].length === 1) && !ehRepeticaoComum(g[0])) {
+      const valores = chaves.map(c => Math.abs(+meses[c][0].amount || 0));
+      const ultimo = valores[valores.length - 1], anteriores = valores.slice(0, -1);
       const media = anteriores.reduce((s, v) => s + v, 0) / anteriores.length;
-      if (media > 0 && ultimo > media * 1.1 && ultimo - media >= 5) {
+      if (media > 0 && anteriores.every(v => Math.abs(v - media) <= media * 0.05) &&
+          ultimo > media * 1.1 && ultimo - media >= 5) {
         add('assin-' + k + '-' + chaves[chaves.length - 1], 'Cobrança recorrente aumentou',
-          g[g.length - 1].desc + ': de cerca de ' + fmt(media) + ' para ' + fmt(ultimo) + ' em ' + rotuloMes(chaves[chaves.length - 1]) + '.');
+          g[g.length - 1].desc + ': de cerca de ' + fmt(media) + ' para ' + fmt(ultimo) + ' em ' + rotuloMes(chaves[chaves.length - 1]) + '.',
+          chaves.map(c => meses[c][0]));
       }
     }
-    // Cobrança repetida: 3+ vezes em 7 dias, mesmo valor.
+    // Cobrança repetida: 3+ vezes no mesmo dia, mesmo valor. Em dias
+    // diferentes é compra nova.
     for (let i = 0; i + 2 < g.length; i++) {
-      if (!ehRepeticaoComum(g[i]) && diasEntre(g[i].date, g[i + 2].date) <= 7
+      if (!ehRepeticaoComum(g[i]) && g[i].date === g[i + 2].date
           && Math.abs((+g[i].amount || 0) - (+g[i + 2].amount || 0)) < 0.01) {
         add('rep-' + k + '-' + g[i].date, 'Cobrança repetida',
-          g[i].desc + ' cobrou ' + fmt(Math.abs(+g[i].amount || 0)) + ' três vezes entre ' + dataBR(g[i].date) + ' e ' + dataBR(g[i + 2].date) + '.');
+          g[i].desc + ' cobrou ' + fmt(Math.abs(+g[i].amount || 0)) + ' três vezes em ' + dataBR(g[i].date) + '.', g.slice(i, i + 3));
         break;
       }
     }
@@ -3585,7 +3621,7 @@ function detectarAvisos() {
       add('fat-vence-' + c.id + '-' + hojeISO().slice(0, 7), 'Fatura vencendo',
         c.name + ' vence dia ' + vence + '. Confira se já pagou.');
   }
-  return avisos.slice(0, 8);
+  return avisos;
 }
 
 function previsaoMes(ym) {
@@ -4390,10 +4426,10 @@ function detectarForaPadrao() {
         achados.push({ id, titulo: 'Gasto fora do padrão',
           detalhe: (m.desc || '') + ' · ' + fmt(valor) + ' em ' + dataBR(m.date) + ', em ' +
             nomeCat(categoria) + ', cuja mediana é ' + fmt(mediana) + '. Confira se está certo; toque na movimentação para corrigir.',
-          movId: m.id, valor, mediana });
+          movId: m.id, movs: [m.id], valor, mediana });
     }
   }
-  return achados.slice(0, 5);
+  return achados;
 }
 /* Previsão de fatura */
 function previsaoFatura(contaId) {
@@ -5680,12 +5716,7 @@ function render() {
     $('#olho')?.addEventListener('click', () => { alternarValores(); render(); });
     $('#atalho-lancar')?.addEventListener('click', () => novoLancamento());
     $('#atalho-cupom')?.addEventListener('click', () => abrirDividirNovo({ cupom: true }));
-    // Avisos: um por vez; o contador mostra o próximo sem redesenhar a tela.
-    const itens = [...document.querySelectorAll('#avisos-inicio .alerta-item')];
-    itens.forEach((item, i) => item.querySelector('.pager')?.addEventListener('click', () => {
-      item.hidden = true;
-      itens[(i + 1) % itens.length].hidden = false;
-    }));
+    $('#avisos-todos')?.addEventListener('click', abrirAvisos);
     document.querySelectorAll('.aviso-ir[data-mov]').forEach(b =>
       b.addEventListener('click', () => editarMov(b.dataset.mov)));
   }

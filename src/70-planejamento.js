@@ -225,10 +225,10 @@ function detectarForaPadrao() {
         achados.push({ id, titulo: 'Gasto fora do padrão',
           detalhe: (m.desc || '') + ' · ' + fmt(valor) + ' em ' + dataBR(m.date) + ', em ' +
             nomeCat(categoria) + ', cuja mediana é ' + fmt(mediana) + '. Confira se está certo; toque na movimentação para corrigir.',
-          movId: m.id, valor, mediana });
+          movId: m.id, movs: [m.id], valor, mediana });
     }
   }
-  return achados.slice(0, 5);
+  return achados;
 }
 /* Previsão de fatura */
 function previsaoFatura(contaId) {

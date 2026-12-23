@@ -126,6 +126,33 @@ function linhaMovRecente(m) {
 }
 let maisAberto = false;
 // Um aviso por vez, com o que fazer a respeito; o contador passa para o próximo.
+// Os avisos apontam o que vale conferir. Aqui aparecem todos, com os
+// lançamentos envolvidos para corrigir ou apagar, e Dispensar em cada um.
+const todosAvisos = () => [...detectarAvisos(), ...detectarForaPadrao()];
+function abrirAvisos() {
+  const avisos = todosAvisos();
+  if (!avisos.length) { fecharDlg(); return render(); }
+  const porId = new Map(movs().map(m => [String(m.id), m]));
+  const dlg = abrirDlg('<h3>Avisos (' + avisos.length + ')</h3>' +
+    '<p class="sub">Toque em um lançamento para corrigir ou apagar.</p>' +
+    avisos.map(a => '<div class="aviso-bloco"><strong>' + esc(a.titulo) + '</strong><p class="small">' + esc(a.detalhe) + '</p>' +
+      (a.movs || []).map(id => porId.get(String(id))).filter(Boolean).map(m =>
+        '<button type="button" class="linha aviso-mov" data-mov="' + esc(m.id) + '"><span>' +
+        esc(diaCurto(m.date) + ' · ' + (descBonita(m.desc) || '(sem descrição)')) + '</span><strong>' + fmt(+m.amount || 0) + '</strong></button>').join('') +
+      '<button type="button" class="chip" data-dispensar="' + esc(a.id) + '">Dispensar</button></div>').join('') +
+    '<button type="button" class="btn sec" id="avisos-limpar">Dispensar todos</button>');
+  const dispensar = async ids => {
+    const topo = dlg.scrollTop;
+    prefsAuto().avisosIgnorados.push(...ids);
+    await salvar(); render(); abrirAvisos();
+    $('#dlg').scrollTop = topo;
+  };
+  dlg.querySelectorAll('[data-mov]').forEach(b => b.onclick = () => editarMov(b.dataset.mov));
+  dlg.querySelectorAll('[data-dispensar]').forEach(b => b.onclick = () => dispensar([b.dataset.dispensar]));
+  $('#avisos-limpar', dlg).onclick = () => {
+    if (confirm('Dispensar os ' + avisos.length + ' avisos?')) dispensar(avisos.map(a => a.id));
+  };
+}
 function htmlAvisosInicio() {
   if (!dados || !movs().length) return '';
   const avisos = [...detectarAvisos(), ...detectarForaPadrao()];
@@ -135,14 +162,13 @@ function htmlAvisosInicio() {
     : /^pagar-/.test(a.id) ? ['Ver contas', ' data-ir="planejar"']
     : /^fat-/.test(a.id) ? ['Ver cartões', ' data-ir="cartoes"']
     : ['Ver extrato', ' data-ir="movs"'];
-  return '<section class="card alerta" id="avisos-inicio" aria-label="Avisos">' + avisos.map((a, i) => {
-    const [rotulo, alvo] = acao(a);
-    return '<div class="alerta-item"' + (i ? ' hidden' : '') + '><div class="alerta-topo">' + ladrilho('alerta', '', 'amb') +
-      '<div class="item-meio"><strong>' + esc(a.titulo) + '</strong><span class="small">' + esc(a.detalhe) + '</span></div>' +
-      (avisos.length > 1 ? '<button type="button" class="pager" aria-label="Próximo aviso"><span>' + (i + 1) + ' de ' + avisos.length + '</span></button>' : '') +
-      '</div><div class="acoes2"><button type="button" class="btn aviso-ir"' + alvo + '>' + rotulo + '</button>' +
-      '<button type="button" class="btn sec auto-ignorar" data-aviso="' + esc(a.id) + '">Dispensar</button></div></div>';
-  }).join('') + '</section>';
+  const a = avisos[0], [rotulo, alvo] = acao(a);
+  return '<section class="card alerta" id="avisos-inicio" aria-label="Avisos"><div class="alerta-item"><div class="alerta-topo">' + ladrilho('alerta', '', 'amb') +
+    '<div class="item-meio"><strong>' + esc(a.titulo) + '</strong><span class="small">' + esc(a.detalhe) + '</span></div></div>' +
+    '<div class="acoes2"><button type="button" class="btn aviso-ir"' + alvo + '>' + rotulo + '</button>' +
+    '<button type="button" class="btn sec auto-ignorar" data-aviso="' + esc(a.id) + '">Dispensar</button></div>' +
+    (avisos.length > 1 ? '<button type="button" class="lk c" id="avisos-todos">Ver os ' + avisos.length + ' avisos</button>' : '') +
+    '</div></section>';
 }
 function gastosPorCategoria(doMes) {
   const porCat = {};
