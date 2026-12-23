@@ -1260,7 +1260,9 @@ const escolhaNova = () => ({ pessoas: new Set(), grupo: '', modo: 'igual', valor
 // Quanto cada pessoa escolhida paga. "tudo", "valor" e "itens" só com uma pessoa.
 function partesDivisao(total, esc_) {
   const grupo = compGrupos().find(g => g.id === esc_.grupo);
-  const n = grupo ? grupo.parceiroIds.length : esc_.pessoas.size;
+  // Só conta quem continua pareado, como o servidor faz.
+  const ativosIds = new Set(compAtivos().map(p => p.id));
+  const n = grupo ? grupo.parceiroIds.filter(id => ativosIds.has(id)).length : esc_.pessoas.size;
   if (!n) return { n: 0, cada: 0 };
   if (n === 1 && !grupo && esc_.modo === 'tudo') return { n, cada: total };
   if (n === 1 && !grupo && esc_.modo === 'valor') return { n, cada: centavos(lerValor(esc_.valor)) };

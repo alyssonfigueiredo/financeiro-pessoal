@@ -892,6 +892,8 @@ function compSaldoParceiro(e, parceiroId, grupoId) {
     if (grupoId && ev.grupoId !== grupoId) continue;
     saldo += ev.pagador === 'eu' ? (ev.restanteOutro ?? ev.parteOutro) : -(ev.restanteMinha ?? ev.parteMinha);
   }
+  // Pagamento a mais fica como crédito: positivo, a pessoa me deve; negativo, eu devo.
+  if (!grupoId) saldo += +(e.parceiros.find(p => p.id === parceiroId)?.credito) || 0;
   return Math.round(saldo * 100) / 100;
 }
 function compResumo(e) {
@@ -1158,6 +1160,14 @@ function compAlocarAcerto(e, parceiroId, valor, pagadorAcerto) {
   // pagadorAcerto 'outro': ele me pagou, baixa o que ele me devia.
   // 'eu': eu paguei, baixa o que eu devia.
   let restante = Math.round(valor * 100) / 100;
+  const par = e.parceiros.find(p => p.id === parceiroId);
+  const r2 = v => Math.round(v * 100) / 100;
+  // Primeiro abate o crédito que já existia no sentido deste pagamento.
+  if (par) {
+    const c = +par.credito || 0;
+    const usa = pagadorAcerto === 'eu' ? Math.min(Math.max(-c, 0), restante) : Math.min(Math.max(c, 0), restante);
+    if (usa > 0) { par.credito = r2(c + (pagadorAcerto === 'eu' ? usa : -usa)); restante = r2(restante - usa); }
+  }
   const alvos = e.eventos.filter(ev => ev.parceiroId === parceiroId && ev.tipo === 'gasto'
     && ev.status === 'pendente' && ev.pagador === (pagadorAcerto === 'outro' ? 'eu' : 'outro'))
     .sort((a, b) => String(a.data).localeCompare(String(b.data)));
@@ -1170,6 +1180,8 @@ function compAlocarAcerto(e, parceiroId, valor, pagadorAcerto) {
     restante = Math.round((restante - baixa) * 100) / 100;
     if (ev[campo] <= 0) ev.status = 'pago';
   }
+  // O que passou do devido não some: vira crédito a favor de quem pagou.
+  if (par && restante > 0) par.credito = r2((+par.credito || 0) + (pagadorAcerto === 'eu' ? restante : -restante));
   return restante;
 }
 const COMP_CORPO_MAX = 16384;
@@ -1235,7 +1247,7 @@ async function rotaCompartilhadoPeer(request, env, url) {
   if (assinatura !== await compAssinar(parceiro.segredo, texto))
     return json({ ok: false, erro: 'assinatura inválida' }, 401);
   // Pergunta do outro app: o que esta versão sabe receber.
-  if (corpo.tipo === 'recursos') return json({ ok: true, recursos: ['pagou-outro', 'ajuste'] });
+  if (corpo.tipo === 'recursos') return json({ ok: true, recursos: ['pagou-outro', 'ajuste', 'acerto-pago'] });
   if (['gasto-ajuste-pedido', 'gasto-ajuste-resposta', 'gasto-recusado', 'gasto-cancelado'].includes(corpo.tipo)) {
     const { r } = await compMudar(env.DB, est => compReceberAjuste(est, parceiro.id, corpo));
     return json(r.corpo, r.status || 200);
@@ -1284,6 +1296,21 @@ async function rotaCompartilhadoPeer(request, env, url) {
     e.eventos.push({ id: String(corpo.eventoId), parceiroId: parceiro.id, tipo: 'acerto',
       descricao: 'Acerto pago para ' + parceiro.nome, data: String(corpo.data || '').slice(0, 10),
       total: valor, parteMinha: valor, parteOutro: 0, pagador: 'eu',
+      status: 'pago', envio: 'recebido', criadoEm: new Date().toISOString() });
+    await compSalvar(env.DB, e);
+    return json({ ok: true, registrado: true });
+  }
+  // "Já paguei" do outro lado: baixa aqui o que a pessoa me devia.
+  if (corpo.tipo === 'acerto-pago') {
+    if (e.eventos.some(ev => ev.id === corpo.eventoId))
+      return json({ ok: true, repetido: true });
+    const valor = +corpo.valor;
+    if (!Number.isFinite(valor) || !(valor > 0))
+      return json({ ok: false, erro: 'valor do acerto inválido' }, 400);
+    compAlocarAcerto(e, parceiro.id, valor, 'outro');
+    e.eventos.push({ id: String(corpo.eventoId), parceiroId: parceiro.id, tipo: 'acerto',
+      descricao: parceiro.nome + ' avisou que pagou', data: String(corpo.data || '').slice(0, 10),
+      total: valor, parteMinha: 0, parteOutro: valor, pagador: 'outro',
       status: 'pago', envio: 'recebido', criadoEm: new Date().toISOString() });
     await compSalvar(env.DB, e);
     return json({ ok: true, registrado: true });
@@ -1410,8 +1437,10 @@ async function rotaCompartilhadoDono(request, env, url) {
     if (!alvos.length) return json({ ok: false, erro: 'pareie com a pessoa antes, em Dividir, Pessoas' }, 400);
     const pessoas = alvos.length + 1;
     const parteIgual = Math.round(total / pessoas * 100) / 100;
+    // No grupo, o centavo que sobra do arredondamento fica com quem pagou.
     const parteMinha = corpo.parteMinha != null && !grupo
-      ? Math.round(+corpo.parteMinha * 100) / 100 : parteIgual;
+      ? Math.round(+corpo.parteMinha * 100) / 100
+      : grupo && !outroPagou ? Math.round((total - parteIgual * alvos.length) * 100) / 100 : parteIgual;
     const criados = [];
     const itens = grupo ? null : compItens(corpo.itens, { eu: 'eu', outro: 'outro', meio: 'meio' });
     const gastoId = compId('rateio');
@@ -1490,6 +1519,20 @@ async function rotaCompartilhadoDono(request, env, url) {
       compEnfileirar(e, parceiro.id, { tipo: 'acerto', parId: parceiro.id,
         eventoId: ev.id, valor, data: ev.data });
       await compProcessarFila(env, e, true);
+    } else {
+      // "Já paguei" também avisa o outro lado, se o app de lá entende o aviso;
+      // em app antigo fica só aqui, como antes, e a outra pessoa toca em Recebi.
+      let recursos = parceiro.recursos || [];
+      if (!recursos.includes('acerto-pago')) {
+        const rr = await compPostar(parceiro.url, parceiro.segredo, { tipo: 'recursos', parId: parceiro.id });
+        if (rr.ok) { recursos = (rr.data.recursos || []).filter(x => typeof x === 'string').slice(0, 20); parceiro.recursos = recursos; }
+      }
+      if (recursos.includes('acerto-pago')) {
+        ev.envio = 'pendente';
+        compEnfileirar(e, parceiro.id, { tipo: 'acerto-pago', parId: parceiro.id,
+          eventoId: ev.id, valor, data: ev.data });
+        await compProcessarFila(env, e, true);
+      }
     }
     await compSalvar(env.DB, e);
     return json({ ok: true, resumo: compResumo(e) });
