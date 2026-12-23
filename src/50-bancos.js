@@ -560,7 +560,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.17';
+const VERSAO_APP = '2.0.18';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
@@ -622,7 +622,8 @@ async function atualizarAgoraApp() {
   } catch (e) {
     clearInterval(relogio);
     if (status) status.textContent = 'Não consegui atualizar agora. Nada foi apagado; ' +
-      'sua cópia continua na versão ' + VERSAO_APP + ' e o app tenta de novo depois.';
+      'sua cópia continua na versão ' + VERSAO_APP + ' e o app tenta de novo depois. Motivo: ' +
+      String(e.message || 'sem resposta do servidor').slice(0, 300);
     if (botao) { botao.disabled = false; botao.textContent = 'Tentar atualizar de novo'; }
   } finally {
     atualizandoApp = false;
@@ -664,6 +665,7 @@ function telaAjustes() {
   ${htmlAutomacoesAjustes()}
   <div class="card"><h2>Atualização do app</h2>
     <p class="small">Versão instalada: ${VERSAO_APP}.</p>
+    ${dados?.automacoes?.ultimoErroAtualizacao ? `<p class="small">A última atualização automática não foi. Motivo: ${esc(dados.automacoes.ultimoErroAtualizacao)}</p>` : ''}
     <p class="small" id="atualizacao-status">Conferindo se tem versão nova...</p>
     <button class="btn" id="atualizar-app" hidden>Atualizar agora</button>
     <p class="small">Por padrão, o app se atualiza sozinho ao abrir quando há versão nova e o token está ativado, com aviso na tela. Dá para desligar no cartão Automações e voltar à versão anterior por lá.

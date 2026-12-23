@@ -425,6 +425,7 @@ async function atualizacaoAutomaticaAoAbrir() {
     const resultado = await apiSync('/api/atualizar', { method: 'POST', body: '{}' });
     esconderToast();
     if (resultado.atualizado) {
+      prefsAuto().ultimoErroAtualizacao = null; await salvar();
       mostrarToast('App atualizado para a versão ' + resultado.para +
         '. Feche e reabra para usar; dá para voltar à ' + r.versaoAtual + ' nos Ajustes.');
       setTimeout(esconderToast, 9000);
@@ -432,6 +433,8 @@ async function atualizacaoAutomaticaAoAbrir() {
   } catch (e) {
     esconderToast();
     console.warn('atualização automática não concluída:', e.message);
+    // Guarda o motivo para os Ajustes mostrarem, em vez de falhar calado.
+    if (dados) { prefsAuto().ultimoErroAtualizacao = String(e.message || '').slice(0, 300); await salvar(); }
   }
 }
 

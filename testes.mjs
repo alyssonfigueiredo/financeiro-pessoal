@@ -224,7 +224,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.17' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.18' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -809,6 +809,8 @@ confere('outro pagou com grupo é recusado', r.status === 400);
 r = await worker.fetch(reqAna('/api/compartilhado/acerto', { method: 'POST', headers: donoAna,
   body: JSON.stringify({ parceiroId: idBruno, valor: 120, data: '2027-01-05' }) }), envAna);
 confere('já paguei baixa o que eu devia', (await r.json()).resumo.parceiros[0].saldo === 0);
+confere('atualização que falha mostra o motivo nos Ajustes',
+  html.includes('Motivo: ') && html.includes('ultimoErroAtualizacao'));
 confere('tela de dividir oferece quem pagou e confere a versão do outro app',
   html.includes('data-pagou') && html.includes('conferirOutroPagou') && html.includes('Devo tudo'));
 r = await worker.fetch(reqAna('/api/muse/compartilhado',
@@ -829,9 +831,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.17 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.17'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.17'"));
+confere('versão 2.0.18 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.18'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.18'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
