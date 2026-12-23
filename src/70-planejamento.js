@@ -82,7 +82,7 @@ function ultimasParcelas() {
   for (const m of movs()) {
     const p = String(m.parc || '').match(/^(\d+)\/(\d+)$/);
     if (!p) continue;
-    const k = [m.account, raizDesc(m.desc), +p[2], Math.round(Math.abs(+m.amount || 0))].join('|');
+    const k = [m.account, raizDesc(String(m.desc || '').replace(/(?:parc(?:ela)?\.?\s*)?\d{1,2}\s*(?:\/|de)\s*\d{1,2}\s*$/i, '')), +p[2], Math.round(Math.abs(+m.amount || 0))].join('|');
     const atual = porCompra.get(k);
     if (!atual || +p[1] > atual.n) porCompra.set(k, { m, n: +p[1], total: +p[2] });
   }
