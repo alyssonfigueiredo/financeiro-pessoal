@@ -227,7 +227,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.24' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.25' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -886,9 +886,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.24 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.24'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.24'"));
+confere('versão 2.0.25 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.25'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.25'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
@@ -1798,7 +1798,7 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
   r = await abrirTela('/outro.txt');
   confere('arquivo fora da lista vem da cópia instalada', r.headers.get('x-origem') === 'instalada');
 
-  oficial = { versao: '2.0.25', tag: 'v2.0.25', servidor_minimo: '2.0.25' };
+  oficial = { versao: '2.0.27', tag: 'v2.0.27', servidor_minimo: '2.0.27' };
   info = await reconferir();
   r = await abrirTela();
   confere('versão que mexe no servidor: tela instalada e pede publicação',
@@ -1895,6 +1895,18 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
   confere('nenhuma caixa do sistema: aviso, confirmação e pergunta usam a janela do app',
     !/(^|[^\w.])(alert|confirm|prompt)\(/m.test(fontes) && /<dialog id="dlg2"/.test(html) && /const confirmar = /.test(fontes));
   const fComp = fs.readFileSync('src/80-compartilhado.js', 'utf8');
+  {
+    // Roda a baixa automática de verdade: Pix igual ao saldo baixa; o mesmo Pix, recusado antes, não.
+    const trechoPix = fComp.slice(fComp.indexOf('async function conferirPixCompartilhado'), fComp.indexOf('// Pix de uma pessoa pareada'));
+    const rodar = async ignorados => { const chamadas = [];
+      const dadosT = { compartilhadoPixIgnorados: ignorados, movimentacoes: [{ id: 'px1', date: '2026-12-20', desc: 'PIX RECEBIDO DE BRUNO HENRIQUE', amount: 60 }] };
+      const fn = eval('(async (dados, chamadas) => { const movs = () => dados.movimentacoes; const normDesc = s => String(s || "").toLowerCase();' +
+        'const apiSync = async (p, o) => { chamadas.push(p); return { resumo: {} }; }; const salvar = async () => {}; const mostrarToast = () => {}, esconderToast = () => {};' +
+        'const fmt = v => String(v); const pixAcertoNeutro = () => {}; const setTimeout = () => {};' + trechoPix +
+        '; await conferirPixCompartilhado({ parceiros: [{ id: "p1", nome: "Bruno Henrique", ativo: true, saldo: 60 }], eventos: [{ parceiroId: "p1", tipo: "gasto", status: "pendente", data: "2026-12-01" }] }); })');
+      await fn(dadosT, chamadas); return chamadas.length; };
+    confere('Pix igual ao saldo baixa sozinho; Pix que a pessoa marcou como "Não é" nunca baixa', await rodar([]) === 1 && await rodar(['px1']) === 0);
+  }
   confere('Pix parcial pergunta antes de baixar e o acerto ligado a gasto dividido vira neutro',
     /function pixSugestoesCompartilhado/.test(fComp) && /function pixAcertoNeutro/.test(fComp) &&
     /data-pix-sim/.test(fs.readFileSync('src/37-gasto.js', 'utf8')));

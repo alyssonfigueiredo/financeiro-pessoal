@@ -45,13 +45,15 @@ async function conferirPixCompartilhado(resumo) {
   // Baixa automática: Pix recebido com nome do parceiro e valor igual ao
   // saldo ou a uma parte em aberto, sem ambiguidade. Ambíguo não baixa.
   const baixados = new Set(dados.compartilhadoPixBaixados || []);
+  // O Pix que a pessoa disse que não é acerto nunca baixa sozinho.
+  const recusados = new Set(dados.compartilhadoPixIgnorados || []);
   for (const p of (resumo.parceiros || []).filter(x => x.ativo && x.saldo > 0)) {
     const nomeNorm = normDesc(p.nome);
     const partes = nomeNorm.split(' ').filter(t => t.length > 2);
     const desde = (resumo.eventos || []).filter(e => e.parceiroId === p.id && e.tipo === 'gasto'
       && e.status === 'pendente').map(e => e.data).sort()[0] || '';
     if (!partes.length) continue;
-    const candidatos = movs().filter(m => (+m.amount || 0) > 0 && !baixados.has(String(m.id))
+    const candidatos = movs().filter(m => (+m.amount || 0) > 0 && !baixados.has(String(m.id)) && !recusados.has(String(m.id))
       && /pix/i.test(m.desc || '') && m.date >= desde
       && partes.every(t => normDesc(m.desc).includes(t))
       && Math.abs((+m.amount || 0) - p.saldo) < 0.01);
