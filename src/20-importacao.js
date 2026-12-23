@@ -10,6 +10,7 @@ function normalizarImportado(json) {
       ...(json.planejamento ? { planejamento: json.planejamento } : {}),
       ...(json.automacoes ? { automacoes: json.automacoes } : {}),
       apagadas: json.apagadas || [],
+      ...(json.fotoPerfil ? { fotoPerfil: json.fotoPerfil } : {}),
       importadoEm: new Date().toISOString(),
       origem: json.origem?.artefato || 'backup do Financeiro Pessoal'
     };
@@ -40,6 +41,7 @@ async function importarArquivo(file) {
     if (novo.planejamento && !dados.planejamento) dados.planejamento = novo.planejamento;
     if (novo.automacoes && !dados.automacoes) dados.automacoes = novo.automacoes;
     if (Object.keys(novo.terceiros||{}).length) dados.terceiros = novo.terceiros;
+    if (novo.fotoPerfil && !dados.fotoPerfil) dados.fotoPerfil = novo.fotoPerfil;
     dados.importadoEm = novo.importadoEm;
     await salvar();
     return novas + ' movimentações novas acrescentadas, sem duplicar as que já estavam.';
@@ -54,7 +56,7 @@ function exportarBackup() {
     exportado_em: new Date().toISOString(),
     origem: { artefato: 'Financeiro Pessoal (PWA)' },
     config: dados.config, movimentacoes: dados.movimentacoes, terceiros: dados.terceiros,
-    planejamento: dados.planejamento, automacoes: dados.automacoes, apagadas: dados.apagadas
+    planejamento: dados.planejamento, automacoes: dados.automacoes, apagadas: dados.apagadas, fotoPerfil: dados.fotoPerfil
   }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
