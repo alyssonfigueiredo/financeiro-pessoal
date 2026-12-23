@@ -39,10 +39,10 @@ function htmlGastoLinha(ev) {
   const nome = compNome(ev.parceiroId), [etq, cor] = gastoEtiqueta(ev);
   const acerto = ev.tipo === 'acerto', fora = ev.status === 'recusado' || ev.status === 'cancelado';
   const euRecebo = ev.pagador === 'eu';
-  const sub = dataCurta(ev.data) + (acerto ? '' : ' · ' + (euRecebo ? 'você pagou' : esc(nome) + ' pagou')) +
+  const sub = dataCurta(ev.data) + (acerto ? '' : ' · ' + (euRecebo ? 'você pagou' : esc(primeiroNome(nome)) + ' pagou')) +
     (ev.grupoNome ? ' · ' + esc(ev.grupoNome) : '');
   return '<button type="button" class="gasto-linha" data-gasto="' + esc(ev.id) + '">' +
-    '<span class="gasto-ini" aria-hidden="true">' + esc(nome.trim().charAt(0).toUpperCase() || '?') + '</span>' +
+    (acerto ? ladrilho('check', '', 'pos') : avatar(nome)) +
     '<span class="gasto-meio"><span class="gasto-titulo">' + esc(ev.descricao) + '</span>' +
     '<span class="small">' + sub + (etq ? ' <span class="etq ' + cor + '">' + etq + '</span>' : '') + '</span></span>' +
     '<span class="gasto-valor ' + (fora ? 'fora' : acerto || !gastoAberto(ev) ? '' : euRecebo ? 'pos' : 'neg') + '">' +
@@ -57,40 +57,76 @@ function gastosComAtencao() {
     (fechadoPeloOutro(ev) && !vistos.has(ev.id) && new Date(ev.fim.em).getTime() > semana)));
 }
 let gastosTodos = false;
-// Em cima, só o que pede resposta; aparece apenas quando existe.
+// Em cima, só o que pede resposta, um por vez; aparece apenas quando existe.
 function htmlGastosAtencao() {
   const atencao = gastosComAtencao();
-  return atencao.length ? '<h2 class="amb">Pede sua atenção</h2>' + atencao.map(htmlGastoLinha).join('') : '';
+  if (!atencao.length) return '';
+  return '<div class="rotulo amb">Pede sua atenção</div>' + atencao.map((ev, i) => {
+    const curto = primeiroNome(compNome(ev.parceiroId)), ped = pedidoAberto(ev), [etq] = gastoEtiqueta(ev);
+    const motivo = ped ? ped.motivo : ev.fim?.motivo;
+    return '<div class="alerta-item"' + (i ? ' hidden' : '') + '><div class="alerta-topo">' + avatar(compNome(ev.parceiroId)) +
+      '<div class="item-meio"><strong>' + esc(curto + (ped ? ' pediu ajuste' : ev.status === 'recusado' ? ' recusou um gasto' : ' cancelou um gasto')) + '</strong>' +
+      '<span class="small">' + esc(ev.descricao) + ' · ' + fmt(ev.total) + ' <span class="etq amb">' + etq + '</span></span>' +
+      (motivo ? '<span class="small citado">“' + esc(motivo) + '”</span>' : '') + '</div>' +
+      (atencao.length > 1 ? '<button type="button" class="pager" aria-label="Próximo aviso"><span>' + (i + 1) + ' de ' + atencao.length + '</span></button>' : '') +
+      '</div><div class="acoes2"><button type="button" class="btn" data-gasto="' + esc(ev.id) + '">' + (ped ? 'Responder' : 'Ver o que houve') + '</button></div></div>';
+  }).join('');
 }
+const cartaoGastos = itens => '<div class="card lista">' + itens.map(htmlGastoLinha).join('') + '</div>';
 function htmlGastos() {
   const evs = compEventos();
-  if (!evs.length) return '<h2>Gastos divididos</h2><p class="small">Nenhum gasto dividido ainda.</p>';
-  const ids = new Set(gastosComAtencao().map(ev => ev.id));
-  const abertos = evs.filter(ev => gastoAberto(ev) && !ids.has(ev.id));
-  const resto = evs.filter(ev => !gastoAberto(ev) && !ids.has(ev.id));
-  return '<h2>Gastos divididos</h2>' +
-    (abertos.length ? '<div class="gasto-secao">Em aberto</div>' +
-      (gastosTodos ? abertos : abertos.slice(0, 6)).map(htmlGastoLinha).join('') +
-      (abertos.length > 6 ? '<button type="button" class="btn sec" id="gastos-todos">' +
-        (gastosTodos ? 'Mostrar menos' : 'Ver os ' + abertos.length + ' em aberto') + '</button>' : '')
-      : '<p class="small">Nenhum gasto em aberto' + (ids.size ? ' além dos que pedem sua atenção' : '') + '.</p>') +
-    (resto.length ? '<details class="bloco" id="gastos-historico"><summary>Histórico compartilhado</summary>' +
-      resto.slice(0, 30).map(htmlGastoLinha).join('') + '</details>' : '');
+  const aba = (id, nome) => '<button type="button" data-div-aba="' + id + '" aria-pressed="' + (divAba === id) + '">' + nome + '</button>';
+  const seg = '<div class="seg" role="group" aria-label="Quais gastos mostrar">' + aba('aberto', 'Em aberto') + aba('mes', 'Por mês') + aba('historico', 'Histórico') + '</div>';
+  if (divAba === 'mes') {
+    const validos = evs.filter(ev => ev.tipo === 'gasto' && ev.status !== 'recusado' && ev.status !== 'cancelado');
+    const meses = [...new Set(validos.map(ev => String(ev.data).slice(0, 7)))].sort().reverse().slice(0, 6);
+    return seg + (meses.length ? meses.map(ym => {
+      const doMes = validos.filter(ev => String(ev.data).startsWith(ym));
+      return '<div class="dia"><span>' + esc(rotuloMes(ym)) + '</span><span aria-hidden="true">·</span><span>' +
+        fmt(doMes.reduce((s, ev) => s + ev.total, 0)) + ' em ' + plural(doMes.length, 'gasto', 'gastos') + '</span></div>' + cartaoGastos(doMes);
+    }).join('') : '<p class="small vazio">Nenhum gasto dividido ainda.</p>');
+  }
+  if (divAba === 'historico') {
+    const resto = evs.filter(ev => !gastoAberto(ev));
+    return seg + '<div id="gastos-historico"><div class="gasto-secao">Histórico compartilhado</div>' +
+      (resto.length ? cartaoGastos(resto.slice(0, 30)) : '<p class="small vazio">Nada no histórico ainda. Gasto acertado, recusado ou cancelado vem para cá.</p>') + '</div>';
+  }
+  const abertos = evs.filter(gastoAberto);
+  return seg + (abertos.length ? cartaoGastos(gastosTodos ? abertos : abertos.slice(0, 6)) +
+    (abertos.length > 6 ? '<button type="button" class="btn sec" id="gastos-todos">' +
+      (gastosTodos ? 'Mostrar menos' : 'Ver os ' + abertos.length + ' em aberto') + '</button>' : '')
+    : '<p class="small vazio">' + (evs.length ? 'Nenhum gasto em aberto.' : 'Nenhum gasto dividido ainda. Toque em Dividir para lançar o primeiro.') + '</p>');
+}
+// No perfil: o que está em aberto com a pessoa e o que já passou.
+function htmlGastosPessoa(p) {
+  const evs = compEventos().filter(ev => ev.parceiroId === p.id);
+  const abertos = evs.filter(gastoAberto), resto = evs.filter(ev => !gastoAberto(ev));
+  return (abertos.length ? '<div class="topo"><h2>Em aberto</h2></div>' + cartaoGastos(abertos) : '') +
+    (resto.length ? '<div class="topo"><h2>Histórico</h2></div>' + cartaoGastos(resto.slice(0, 30)) : '') +
+    (evs.length ? '' : '<p class="small vazio">Nenhum gasto dividido com ' + esc(primeiroNome(p.nome)) + ' ainda.</p>');
 }
 // Redesenha saldos e listas sem mexer no que a pessoa está digitando no formulário.
 function refrescarGastos() {
-  const saldos = $('#div-saldos'), atencao = $('#div-atencao'), lista = $('#div-gastos');
-  if (saldos) saldos.innerHTML = htmlSaldos();
+  const saldos = $('#div-saldos'), atencao = $('#div-atencao'), lista = $('#div-gastos'), pessoas = $('#div-pessoas');
+  const doPerfil = view === 'pessoa' ? parceiroPorId(pessoaSel) : null;
+  if (view === 'pessoa' && !doPerfil) return;
+  if (saldos) saldos.innerHTML = doPerfil ? htmlSaldoPessoa(doPerfil) : htmlSaldos();
+  if (pessoas) pessoas.innerHTML = htmlPessoas();
   if (atencao) { atencao.innerHTML = htmlGastosAtencao(); atencao.hidden = !atencao.innerHTML; }
-  if (lista) {
-    const aberto = $('#gastos-historico')?.open;
-    lista.innerHTML = htmlGastos();
-    if (aberto && $('#gastos-historico')) $('#gastos-historico').open = true;
-  }
+  if (lista) lista.innerHTML = doPerfil ? htmlGastosPessoa(doPerfil) : htmlGastos();
 }
 function ligarGastos() {
   for (const caixa of [$('#div-atencao'), $('#div-gastos')]) caixa?.addEventListener('click', ev => {
     if (ev.target.closest('#gastos-todos')) { gastosTodos = !gastosTodos; return refrescarGastos(); }
+    const aba = ev.target.closest('[data-div-aba]');
+    if (aba) { divAba = aba.dataset.divAba; return refrescarGastos(); }
+    // Avisos: um por vez; o contador mostra o próximo.
+    const pager = ev.target.closest('.pager');
+    if (pager) {
+      const itens = [...caixa.querySelectorAll('.alerta-item')], i = itens.indexOf(pager.closest('.alerta-item'));
+      itens[i].hidden = true; itens[(i + 1) % itens.length].hidden = false;
+      return;
+    }
     const linha = ev.target.closest('[data-gasto]');
     if (linha) abrirGasto(linha.dataset.gasto);
   });

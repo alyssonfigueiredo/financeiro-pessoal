@@ -7,14 +7,15 @@ function htmlCompartilhadoInicio() {
   const fila = (dados?.compartilhadoResumo?.fila || []).length;
   const pedidos = gastosComAtencao().filter(ev => pedidoAberto(ev)).length;
   const linha = pend.length ? pend.map(p => p.saldo > 0
-      ? esc(p.nome) + ' deve <b class="pos">' + fmt(p.saldo) + '</b>'
-      : 'Você deve <b class="neg">' + fmt(-p.saldo) + '</b> a ' + esc(p.nome)).join('<br>')
-    : 'Dividir um gasto';
-  return '<button type="button" class="card faixa ir-dividir"><span>' + linha +
-    (pedidos ? '<br><span class="small amb">' + pedidos + (pedidos === 1 ? ' pedido de ajuste espera' : ' pedidos de ajuste esperam') +
+      ? '<strong>' + esc(p.nome) + ' deve <b class="pos">' + fmt(p.saldo) + '</b></strong>'
+      : '<strong>Você deve <b class="neg">' + fmt(-p.saldo) + '</b> a ' + esc(p.nome) + '</strong>').join('')
+    : '<strong>Dividir um gasto</strong><span class="small">' +
+      (compAtivos().length ? 'Ninguém deve nada por agora' : 'Pareie com alguém e divida contas sem planilha') + '</span>';
+  return '<button type="button" class="card faixa ir-dividir">' + ladrilho('dividir', '', 'acc') + '<span class="item-meio">' + linha +
+    (pedidos ? '<span class="small amb">' + pedidos + (pedidos === 1 ? ' pedido de ajuste espera' : ' pedidos de ajuste esperam') +
       ' sua resposta</span>' : '') +
-    (fila ? '<br><span class="small amb">' + fila + ' aviso(s) na fila de envio</span>' : '') +
-    '</span><span class="chip on">Dividir</span></button>';
+    (fila ? '<span class="small amb">' + fila + ' aviso(s) na fila de envio</span>' : '') +
+    '</span>' + ic('seta-d') + '</button>';
 }
 function htmlCompartilhadoAjustes() {
   return '<div id="comp-conteudo"><p class="small">Carregando compartilhado...</p></div>';
@@ -75,80 +76,83 @@ function limparCodigoPareamento(bruto) {
 }
 async function ligarCompartilhado() {
   const caixa = $('#comp-conteudo');
-  if (!caixa) return;
+  // Na aba Dividir e no perfil não há formulário, mas o estado e as conferências rodam igual.
+  if (!caixa && view !== 'dividir' && view !== 'pessoa') return;
   const r = await atualizarCompartilhado(false);
   // Chegou estado novo do servidor: saldos e gastos da aba Dividir acompanham.
   if (r) refrescarGastos();
-  if (!r) { caixa.innerHTML = '<p class="small">Não consegui carregar o compartilhado agora. ' +
-    'Confira a internet e reabra a tela.</p>'; return; }
+  if (!r) { if (caixa) caixa.innerHTML = '<div class="card"><p class="small">Não consegui carregar o compartilhado agora. ' +
+    'Confira a internet e reabra a tela.</p></div>'; return; }
   const ativos = r.parceiros.filter(p => p.ativo);
-  caixa.innerHTML =
-    '<h3>1. Parear com alguém</h3>' +
+  // Com alguém pareado, as pessoas vêm primeiro; sem ninguém, parear é o começo.
+  const cartaoParear = '<div class="card"><h2>' + (ativos.length ? 'Parear com mais alguém' : 'Parear com alguém') + '</h2>' +
     '<p class="small">Um gera o código e manda para o outro colar. Vale 24 horas, uma vez só. ' +
     'Depois disso os avisos vão sozinhos, sem código de novo.</p>' +
-    '<label>Seu nome, como a outra pessoa vai ver</label>' +
+    '<label for="comp-meu-nome">Seu nome, como a outra pessoa vai ver</label>' +
     '<input id="comp-meu-nome" placeholder="Ex.: seu nome" value="' + esc(dados.compartilhadoNome || '') + '">' +
-    '<button class="btn sec" id="comp-gerar">Gerar código para mandar</button>' +
+    '<button class="btn" id="comp-gerar">Gerar código para mandar</button>' +
     '<div id="comp-codigo"></div>' +
-    '<label>Ou cole aqui o código que a outra pessoa mandou</label>' +
+    '<label for="comp-codigo-colado">Ou cole aqui o código que a outra pessoa mandou</label>' +
     '<textarea id="comp-codigo-colado" rows="3" placeholder="Cole o código inteiro"></textarea>' +
-    '<button class="btn" id="comp-aceitar">Parear com esse código</button>' +
-    '<p class="small" id="comp-msg" role="status" aria-live="polite" ' +
-    'style="font-weight:600;color:var(--text)"></p>' +
+    '<button class="btn sec" id="comp-aceitar">Parear com esse código</button></div>';
+  // Recados do pareamento e, quando precisa, o passo pronto para copiar. Ficam
+  // logo abaixo do botão que a pessoa acabou de tocar.
+  const recados = '<div id="comp-recados"><p class="small" id="comp-msg" role="status" aria-live="polite"></p>' +
     '<div id="comp-passo"></div>' +
     // O erro da liberação automática só aparece quando o webhook está mesmo
     // barrado (conferirMeuWebhook decide); erro antigo guardado não fica na tela.
     (r.accessAuto && r.accessAuto.criados?.length && !r.accessAuto.erro
       ? '<p class="small" id="comp-access-auto">Liberação automática no Access, ' +
         esc(new Date(r.accessAuto.em).toLocaleString('pt-BR')) + ': ' +
-        'criei ' + esc(r.accessAuto.criados.join(', ')) + '.</p>' : '') +
-    '<h3>2. Pessoas pareadas</h3>' +
+        'criei ' + esc(r.accessAuto.criados.join(', ')) + '.</p>' : '') + '</div>';
+  const cartaoPessoas = '<div class="card"><h2>Pessoas pareadas</h2>' +
     (ativos.length ? ativos.map(p =>
-      '<div class="comp-pessoa" style="padding:10px 0;border-bottom:1px solid var(--line)"><div><strong>' + esc(p.nome) + '</strong>' +
-      '<div class="small">' + (p.saldo > 0 ? 'deve para você ' + fmt(p.saldo)
+      '<div class="comp-pessoa"><div class="item">' + avatar(p.nome) + '<span class="item-meio"><strong>' + esc(p.nome) + '</strong>' +
+      '<span class="small">' + (p.saldo > 0 ? 'deve para você ' + fmt(p.saldo)
         : p.saldo < 0 ? 'você deve ' + fmt(-p.saldo)
         : 'contas zeradas, ninguém deve nada') +
-      (p.pendentes ? ' · ' + p.pendentes + ' gasto(s) em aberto' : '') + '</div></div>' +
-      '<div class="chips" style="margin:8px 0 0">' +
+      (p.pendentes ? ' · ' + p.pendentes + ' gasto(s) em aberto' : '') + '</span></span></div>' +
+      '<div class="chips">' +
+      '<button type="button" class="chip" data-perfil="' + esc(p.id) + '">Ver perfil</button>' +
       (p.saldo !== 0 ? '<button type="button" class="chip comp-acerto-texto" data-par="' + esc(p.id) + '">Texto do acerto</button>' : '') +
       (p.saldo < 0 ? '<button type="button" class="chip comp-acerto-paguei" data-par="' + esc(p.id) + '">Já paguei</button>' : '') +
       '<button type="button" class="chip comp-desparear" data-par="' + esc(p.id) + '">Desparear</button></div></div>'
     ).join('')
       : '<p class="small">Ninguém pareado ainda. Gere um código acima e mande para a pessoa, ' +
         'ou cole o código que ela te mandou. Depois é só tocar num gasto no Extrato.</p>') +
-    (ativos.length ? '<button class="btn sec" id="comp-conferir" style="margin-top:12px">Conferir pareamento</button>' +
+    (ativos.length ? '<button class="btn sec" id="comp-conferir">Conferir pareamento</button>' +
       '<p class="small">Se você aparece no app da outra pessoa mas ela não aparece aqui, ' +
       'ou o contrário, toque para conferir: o app repara o registro que faltar, ' +
       'sem código novo.</p>' : '') +
     (r.fila?.length ? '<p class="small amb">' + r.fila.length + ' aviso(s) aguardando envio' +
       (r.fila[0].erro ? ' (' + esc(r.fila[0].erro) + ')' : '') +
-      '. O app reenvia sozinho.</p><button class="btn sec" id="comp-reenviar">Tentar enviar agora</button>' : '') +
-    '<h3>3. Grupo de viagem</h3>' +
+      '. O app reenvia sozinho.</p><button class="btn sec" id="comp-reenviar">Tentar enviar agora</button>' : '') + '</div>';
+  const cartaoGrupo = '<div class="card"><h2>Grupo de viagem</h2>' +
     '<p class="small">Junte as pessoas pareadas num grupo com teto. Gasto dividido no grupo ' +
     'entra igual para todos e o app mostra total, gasto por dia e saldo do grupo.</p>' +
-    '<label>Nome do grupo</label><input id="comp-grupo-nome" placeholder="Ex.: Viagem com a galera">' +
-    '<label>Teto total (R$, 0 = sem teto)</label><input id="comp-grupo-teto" type="number" inputmode="decimal" step="0.01" min="0" value="0">' +
-    ativos.map(p => '<label style="display:flex;gap:10px;align-items:center;color:var(--text);font-size:15px;margin:10px 0">' +
-      '<input type="checkbox" class="comp-grupo-membro" value="' + esc(p.id) + '" style="width:20px;height:20px;margin:0;flex:none"> ' +
+    '<label for="comp-grupo-nome">Nome do grupo</label><input id="comp-grupo-nome" placeholder="Ex.: Viagem com a galera">' +
+    '<label for="comp-grupo-teto">Teto total (R$, 0 = sem teto)</label><input id="comp-grupo-teto" type="number" inputmode="decimal" step="0.01" min="0" value="0">' +
+    ativos.map(p => '<label><input type="checkbox" class="comp-grupo-membro" value="' + esc(p.id) + '"> ' +
       esc(p.nome) + '</label>').join('') +
-    '<button class="btn sec" id="comp-grupo-criar" style="margin-top:8px">Criar grupo</button>' +
+    '<button class="btn sec" id="comp-grupo-criar">Criar grupo</button>' +
     (r.grupos.length ? r.grupos.map(g =>
-      '<div class="linha" style="align-items:flex-start"><div style="flex:1"><strong>' + esc(g.nome) + '</strong>' +
-      '<div class="small">Gasto do grupo ' + fmt(g.totalGasto) +
+      '<div class="item parado">' + ladrilho('pessoas', '', 'acc') + '<span class="item-meio"><strong>' + esc(g.nome) + '</strong>' +
+      '<span class="small">Gasto do grupo ' + fmt(g.totalGasto) +
       (g.teto ? ' de teto ' + fmt(g.teto) + (g.totalGasto > g.teto ? ' (estourou)' : '') : '') +
       (g.dias ? ' · ' + fmt(g.mediaDia) + ' por dia em ' + g.dias + ' dia(s)' : '') +
       ' · saldo ' + (g.saldo > 0 ? 'a receber ' + fmt(g.saldo)
-        : g.saldo < 0 ? 'a pagar ' + fmt(-g.saldo) : 'zerado') + '</div></div></div>'
-    ).join('') : '<p class="small">Nenhum grupo ainda.</p>');
+        : g.saldo < 0 ? 'a pagar ' + fmt(-g.saldo) : 'zerado') + '</span></span></div>'
+    ).join('') : '<p class="small">Nenhum grupo ainda.</p>') + '</div>';
+  if (caixa) caixa.innerHTML = ativos.length ? cartaoPessoas + recados + cartaoParear + cartaoGrupo
+    : cartaoParear + recados + cartaoPessoas + cartaoGrupo;
   const msg = t => { const el = $('#comp-msg'); if (el) el.textContent = t; };
-  const meuNome = () => $('#comp-meu-nome').value.trim();
+  const meuNome = () => ($('#comp-meu-nome')?.value ?? dados.compartilhadoNome ?? '').trim();
   const destacarCampo = (el) => {
     if (!el) return;
-    el.style.outline = '2px solid var(--amber, #e0a458)';
-    el.style.outlineOffset = '2px';
+    el.classList.add('falta');
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     setTimeout(() => el.focus({ preventScroll: true }), 350);
-    el.addEventListener('input', () => { el.style.outline = ''; }, { once: true });
+    el.addEventListener('input', () => el.classList.remove('falta'), { once: true });
   };
   const avisarPareamento = (texto) => {
     msg(texto);
@@ -283,9 +287,11 @@ async function ligarCompartilhado() {
       'Depois peça para a outra pessoa tocar em Conferir pareamento.');
   const mostrarPasso = (chave, titulo, texto) => {
     const caixa = $('#comp-passo');
-    if (!caixa || caixa.dataset.chave === chave) return;
+    // Fora da página Pessoas e grupos, um cartão leva até o passo.
+    if (!caixa) { const pend = $('#comp-pendencia'); if (pend) pend.hidden = false; return; }
+    if (caixa.dataset.chave === chave) return;
     caixa.dataset.chave = chave;
-    caixa.innerHTML = '<p class="small" style="font-weight:600">' + esc(titulo) + '</p>' +
+    caixa.innerHTML = '<p class="small forte">' + esc(titulo) + '</p>' +
       '<textarea id="comp-passo-texto" rows="6" readonly>' + esc(texto) + '</textarea>' +
       '<button class="btn sec" id="comp-passo-copiar">Copiar passo</button>';
     $('#comp-passo-copiar').onclick = async () => {

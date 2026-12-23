@@ -45,7 +45,7 @@ function htmlCategoriasAjustes() {
     categorias().map(c => {
       const qtd = movs().filter(m => m.category === c.id).length;
       return '<div class="linha" style="align-items:flex-start"><div style="flex:1">' +
-        '<strong><span class="dot" style="background:' + esc(c.color || '#5ecfb0') + '"></span> ' + esc(c.name) + '</strong>' +
+        '<strong><span class="dot" style="background:' + esc(corVisual(c.color || '#5ecfb0')) + '"></span> ' + esc(c.name) + '</strong>' +
         '<div class="small">' + qtd + ' movimentações' + (c.budget ? ' · orçamento ' + fmt(c.budget) + '/mês' : ' · sem orçamento') + '</div></div>' +
         '<button class="btn sec cat-editar" data-cat="' + esc(c.id) + '" style="width:auto;padding:6px 10px">Editar</button>' +
         (c.id !== 'outros' ? '<button class="btn sec cat-excluir" data-cat="' + esc(c.id) + '" style="width:auto;padding:6px 10px">Excluir</button>' : '') +
@@ -197,31 +197,29 @@ function organizarAjustes() {
   const app = $('#app');
   if (!app || app.querySelector('.secao-ajustes')) return;
   const definicoes = [
-    ['bancos', 'Bancos e sincronização', 'Contas conectadas e atualização pelos bancos', ['Sincronização com os bancos']],
-    ['categorias', 'Categorias', 'Criar, renomear, cor e orçamento das categorias', ['Categorias']],
-    ['automacoes', 'Automações e alertas', 'Avisos, contas a pagar, boleto e webhook', ['Automações']],
-    ['backup', 'Backup e exportação', 'Seus dados, importar histórico e exportar backup', ['Seus dados']],
-    ['atualizacao', 'Atualização do app', 'Versão instalada e atualização automática', ['Atualização do app']],
-    ['tour', 'Tour e ajuda', 'Instalar no iPhone e rever o tour guiado', ['Instalar no iPhone']]
+    ['bancos', 'Bancos e sincronização', 'Contas conectadas e atualização pelos bancos', ['Sincronização com os bancos'], 'banco'],
+    ['categorias', 'Categorias', 'Criar, renomear, cor e orçamento das categorias', ['Categorias'], 'etiqueta'],
+    ['automacoes', 'Automações e alertas', 'Avisos, contas a pagar, boleto e webhook', ['Automações'], 'sino'],
+    ['backup', 'Backup e exportação', 'Seus dados, importar histórico e exportar backup', ['Seus dados'], 'nuvem'],
+    ['atualizacao', 'Atualização do app', 'Versão instalada e atualização automática', ['Atualização do app'], 'atualizar'],
+    ['tour', 'Tour e ajuda', 'Instalar no iPhone e rever o tour guiado', ['Instalar no iPhone'], 'ajuda']
   ];
-  const cards = [...app.querySelectorAll(':scope > .card')];
+  const cards = [...app.querySelectorAll(':scope > .card:not(.fixo)')];
   if (!cards.length) return;
-  const busca = document.createElement('div');
-  busca.className = 'card';
-  busca.innerHTML = '<label>Buscar nos Ajustes</label>' +
-    '<input id="ajustes-busca" type="search" placeholder="Ex.: backup, categoria, parear, tour">';
-  app.prepend(busca);
+  const busca = document.createElement('label');
+  busca.className = 'busca-cx';
+  busca.innerHTML = ic('busca') + '<input id="ajustes-busca" type="search" aria-label="Buscar nos Ajustes" ' +
+    'placeholder="Buscar: backup, categoria, tour...">';
+  (app.querySelector(':scope > .fixo') || app.firstChild).after(busca);
   const secoes = {};
-  for (const [id, titulo, resumo] of definicoes) {
+  for (const [id, titulo, resumo, , icone] of definicoes) {
     const secao = document.createElement('div');
     secao.className = 'card secao-ajustes';
     secao.dataset.secao = id;
     secao.dataset.busca = normDesc(titulo + ' ' + resumo);
-    secao.innerHTML = '<button type="button" class="secao-cabecalho" data-abrir-secao="' + id + '" ' +
-      'style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;' +
-      'background:none;border:0;color:inherit;text-align:left;padding:4px 0;cursor:pointer">' +
-      '<span><strong>' + titulo + '</strong><br><span class="small">' + resumo + '</span></span>' +
-      '<span aria-hidden="true">›</span></button>' +
+    secao.innerHTML = '<button type="button" class="secao-cabecalho" data-abrir-secao="' + id + '" aria-expanded="false">' +
+      ladrilho(icone, '', 'mudo') + '<span><strong>' + titulo + '</strong><br><span class="small">' + resumo + '</span></span>' +
+      '<span class="seta" aria-hidden="true"></span></button>' +
       '<div class="secao-corpo" id="secao-' + id + '" hidden></div>';
     secoes[id] = secao;
     app.appendChild(secao);
@@ -244,8 +242,7 @@ function organizarAjustes() {
       const corpo = secao.querySelector('.secao-corpo');
       const deveAbrir = secao.dataset.secao === id && corpo.hidden;
       corpo.hidden = !deveAbrir;
-      const seta = secao.querySelector('.secao-cabecalho > span:last-child');
-      if (seta) seta.textContent = deveAbrir ? '⌄' : '›';
+      secao.querySelector('.secao-cabecalho').setAttribute('aria-expanded', deveAbrir);
     });
   };
   app.querySelectorAll('[data-abrir-secao]').forEach(botao =>
@@ -266,12 +263,13 @@ function organizarAjustes() {
     if (primeira) {
       app.querySelectorAll('.secao-ajustes').forEach(secao => {
         secao.querySelector('.secao-corpo').hidden = secao.dataset.secao !== primeira;
+        secao.querySelector('.secao-cabecalho').setAttribute('aria-expanded', secao.dataset.secao === primeira);
       });
     }
   });
 }
 
-const secoesPlanejar = new Set(['Metas']);
+const secoesPlanejar = new Set();
 // Cada bloco do Planejamento vira uma seção recolhível; lembra o que está aberto.
 function organizarPlanejar() {
   if (view !== 'planejar') return;
@@ -427,7 +425,7 @@ async function atualizacaoAutomaticaAoAbrir() {
     if (resultado.atualizado) {
       prefsAuto().ultimoErroAtualizacao = null; await salvar();
       mostrarToast('App atualizado para a versão ' + resultado.para +
-        '. Feche e reabra para usar; dá para voltar à ' + r.versaoAtual + ' nos Ajustes.');
+        '. Feche e reabra para usar; dá para voltar à ' + r.versaoAtual + ' em Você, Automações e alertas.');
       setTimeout(esconderToast, 9000);
     }
   } catch (e) {

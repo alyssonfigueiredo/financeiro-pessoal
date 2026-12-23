@@ -663,7 +663,15 @@ async function atualizarAgoraApp() {
 }
 function telaAjustes() {
   const meses = mesesDisponiveis();
-  return `<div class="card"><h2>Seus dados</h2>
+  const nome = dados?.compartilhadoNome || dados?.config?.meuNome || '';
+  const tema = temaEscolhido();
+  const opTema = (id, rotulo) => `<button type="button" data-tema-escolha="${id}" aria-pressed="${tema === id}">${rotulo}</button>`;
+  return `<div class="perfil-topo"><span class="av g eu">${nome ? esc(iniciais(nome)) : ic('pessoa')}</span>
+    <h2>${esc(nome || 'Você')}</h2><span class="estado sem">${esc(location.host || '')}</span></div>
+  <section class="card fixo"><h2>Aparência</h2>
+    <div class="seg" role="group" aria-label="Aparência do app">${opTema('escuro', 'Escuro')}${opTema('claro', 'Claro')}${opTema('auto', 'Automático')}</div>
+    <p class="small">Vale para este aparelho. Automático acompanha o modo claro ou escuro do iPhone.</p></section>
+  <div class="card"><h2>Seus dados</h2>
     <div class="linha"><span class="rot">Movimentações</span><span>${movs().length}</span></div>
     <div class="linha"><span class="rot">Período</span><span>${meses.length ? rotuloMes(meses[0]) + ' a ' + rotuloMes(meses[meses.length-1]) : 'sem dados'}</span></div>
     <div class="linha"><span class="rot">Contas e cartões</span><span>${contas().length}</span></div>

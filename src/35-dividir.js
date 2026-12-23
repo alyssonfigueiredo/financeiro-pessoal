@@ -29,29 +29,30 @@ function partesDivisao(total, esc_) {
 
 function htmlEscolha(esc_, total, comCupom) {
   const ativos = compAtivos();
-  const chip = (attr, id, nome, on) => '<button type="button" class="chip' + (on ? ' on' : '') +
-    '" ' + attr + '="' + esc(id) + '" aria-pressed="' + on + '">' + esc(nome) + '</button>';
+  const chip = (attr, id, nome, on, antes) => '<button type="button" class="chip' + (on ? ' on' : '') +
+    '" ' + attr + '="' + esc(id) + '" aria-pressed="' + on + '">' + (antes || '') + esc(nome) + '</button>';
   const p = partesDivisao(total, esc_);
   const uma = p.n === 1 && !esc_.grupo;
   const nomes = ativos.filter(x => esc_.pessoas.has(x.id)).map(x => x.nome);
   if (!uma) esc_.pagou = 'eu';
   const outro = uma && esc_.pagou === 'outro';
+  const rotulo = t => '<div class="rotulo">' + t + '</div>';
   return '<div class="chips">' +
-    ativos.map(x => chip('data-pessoa', x.id, x.nome, esc_.pessoas.has(x.id))).join('') +
-    compGrupos().map(g => chip('data-grupo', g.id, 'Grupo ' + g.nome, esc_.grupo === g.id)).join('') +
-    '<button type="button" class="chip" data-convidar>+ Convidar</button></div>' +
-    (uma ? '<div class="chips">' + chip('data-pagou', 'eu', 'Eu paguei', !outro) +
+    ativos.map(x => chip('data-pessoa', x.id, x.nome, esc_.pessoas.has(x.id), avatar(x.nome, 'mini'))).join('') +
+    compGrupos().map(g => chip('data-grupo', g.id, 'Grupo ' + g.nome, esc_.grupo === g.id, ic('pessoas'))).join('') +
+    '<button type="button" class="chip" data-convidar>' + ic('convidar') + 'Convidar</button></div>' +
+    (uma ? rotulo('Quem pagou') + '<div class="chips">' + chip('data-pagou', 'eu', 'Eu paguei', !outro) +
       chip('data-pagou', 'outro', (nomes[0] || 'A outra pessoa') + ' pagou', outro) + '</div>' : '') +
-    (uma ? '<div class="chips">' + chip('data-modo', 'igual', 'Partes iguais', esc_.modo === 'igual') +
+    (uma ? rotulo('Como dividir') + '<div class="chips">' + chip('data-modo', 'igual', 'Partes iguais', esc_.modo === 'igual') +
       chip('data-modo', 'tudo', outro ? 'Devo tudo' : 'Devolve tudo', esc_.modo === 'tudo') +
       chip('data-modo', 'valor', 'Outro valor', esc_.modo === 'valor') +
       (comCupom ? chip('data-modo', 'itens', 'Por item', esc_.modo === 'itens') : '') + '</div>' : '') +
-    (uma && comCupom && esc_.modo === 'itens' ? '<div class="chips"><button type="button" class="chip" data-cupom>' +
+    (uma && comCupom && esc_.modo === 'itens' ? '<div class="chips"><button type="button" class="chip" data-cupom>' + ic('cupom') +
       (esc_.cupom?.itens?.length ? esc_.cupom.itens.length + (esc_.cupom.itens.length === 1 ? ' item' : ' itens') +
         ' do cupom · conferir' : 'Ler o cupom') + '</button></div>' : '') +
     (uma && esc_.modo === 'valor' ? '<input class="valor-parte" inputmode="decimal" aria-label="Parte da outra pessoa" ' +
       'placeholder="' + (outro ? 'Sua parte' : 'Parte de ' + esc(nomes[0] || '')) + ' (R$)" value="' + esc(esc_.valor) + '">' : '') +
-    (p.n ? '<div class="linha"><span class="rot">' + esc(outro ? 'Você deve a ' + (nomes[0] || '')
+    (p.n ? '<div class="resultado"><span>' + esc(outro ? 'Você deve a ' + (nomes[0] || '')
       : uma ? (nomes[0] || '') + ' te paga' : 'Cada pessoa te paga') +
       '</span><strong class="parte">' + fmt(p.cada) + '</strong></div>' : '');
 }
@@ -79,8 +80,7 @@ function ligarEscolha(caixa, esc_, total, mudou, abrirCupom) {
     toque('[data-cupom]', () => abrirCupom());
     toque('[data-pagou]', b => { esc_.pagou = b.dataset.pagou; });
     caixa.querySelector('[data-convidar]')?.addEventListener('click', () => {
-      fecharDlg(); view = 'dividir'; convidarAberto = true; render();
-      $('#pessoas')?.scrollIntoView();
+      fecharDlg(); abrirPagina('convidar');
     });
     caixa.querySelector('.valor-parte')?.addEventListener('input', ev => {
       esc_.valor = ev.target.value;
@@ -148,57 +148,156 @@ function nomesDaEscolha(esc_) {
 }
 
 /* ---------- tela Dividir ---------- */
-let convidarAberto = false;
 let gastoEscolhido = '';
 let escolhaTela = escolhaNova();
-// O que a pessoa já digitou sobrevive a um redesenho da aba (resposta a um
+// O que a pessoa já digitou sobrevive a um redesenho da página (resposta a um
 // pedido de ajuste, estado novo vindo do servidor ou da nuvem).
 let rascunhoDividir = { desc: '', valor: '' };
+// Perfil aberto, lista escolhida na aba e se a página de dividir já abre no leitor de cupom.
+let pessoaSel = '', divAba = 'aberto', cupomAoAbrir = false;
 const gastosRecentes = () => movs().filter(m => m.kind === 'expense' && (+m.amount || 0) < 0)
   .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 4);
+const parceiroPorId = id => (dados?.compartilhadoResumo?.parceiros || []).find(p => p.id === id);
+const plural = (n, um, varios) => n + ' ' + (n === 1 ? um : varios);
 
+// Abre a página de dividir. Sem ninguém pareado, o cupom vira um lançamento comum.
+function abrirDividirNovo(op) {
+  if (!compAtivos().length) {
+    if (op?.cupom) return abrirLeitorCupom(cupomNovo(), { nomeOutro: '', totalFixo: 0 },
+      r => novoLancamento({ desc: r.loja || 'Cupom', valor: r.total }));
+    irPara('dividir');
+    mostrarToast('Pareie com alguém para começar a dividir.'); setTimeout(esconderToast, 5000);
+    return;
+  }
+  if (op?.pessoa) { escolhaTela = escolhaNova(); escolhaTela.pessoas.add(op.pessoa); gastoEscolhido = ''; }
+  // Sem nada começado, a página abre limpa: a pessoa marcada numa visita anterior (vinda de um
+  // perfil, por exemplo) não fica valendo para o próximo gasto.
+  else if (!rascunhoDividir.valor && !rascunhoDividir.desc && !gastoEscolhido) escolhaTela = escolhaNova();
+  cupomAoAbrir = Boolean(op?.cupom);
+  abrirPagina('dividir-novo');
+}
+
+// Topo da aba: o líquido de todas as pessoas e as três ações.
 function htmlSaldos() {
-  const pend = compAtivos().filter(p => p.saldo !== 0);
-  if (!pend.length) return compAtivos().length ? '<p class="pos">Ninguém deve nada.</p>' : '';
+  const ativos = compAtivos();
+  const receber = centavos(ativos.reduce((s, p) => s + Math.max(0, p.saldo), 0));
+  const devo = centavos(ativos.reduce((s, p) => s + Math.max(0, -p.saldo), 0));
+  const liquido = centavos(receber - devo);
+  const comSaldo = ativos.filter(p => p.saldo !== 0);
   // Gasto com pedido de ajuste aberto continua no saldo com o valor de hoje; a tela avisa.
-  const discussao = p => compEventos().filter(ev => ev.parceiroId === p.id && pedidoAberto(ev)).length;
-  return pend.map(p => '<div class="saldo-par"><div><div class="small">' +
-    (p.saldo > 0 ? esc(p.nome) + ' deve para você' : 'Você deve para ' + esc(p.nome)) +
-    '</div><div class="val ' + (p.saldo > 0 ? 'pos' : 'neg') + '">' + fmt(Math.abs(p.saldo)) + '</div>' +
-    (discussao(p) ? '<div class="small amb">' + discussao(p) + (discussao(p) === 1 ? ' gasto' : ' gastos') + ' em discussão</div>' : '') +
-    '</div>' +
-    '<div class="chips"><button type="button" class="chip saldo-texto" data-par="' + esc(p.id) + '">' +
-    (p.saldo > 0 ? 'Cobrar' : 'Copiar resumo') + '</button>' +
-    '<button type="button" class="chip saldo-quitar" data-par="' + esc(p.id) + '">' +
-    (p.saldo > 0 ? 'Recebi' : 'Já paguei') + '</button></div></div>').join('');
+  const discussao = compEventos().filter(ev => pedidoAberto(ev)).length;
+  const sub = !comSaldo.length ? 'Ninguém deve nada.'
+    : receber && devo ? 'A receber ' + fmt(receber) + ' · a pagar ' + fmt(devo)
+    : comSaldo.length === 1 ? (liquido > 0 ? 'de ' : 'para ') + comSaldo[0].nome
+    : (liquido > 0 ? 'de ' : 'para ') + comSaldo.length + ' pessoas';
+  return '<div class="hero viva"><div class="rotulo">' +
+    (liquido > 0 ? 'Você tem a receber' : liquido < 0 ? 'Você deve' : 'Tudo acertado') + '</div>' +
+    '<div class="saldo-grande">' + dinheiro(Math.abs(liquido)) + '</div>' +
+    '<div class="hero-sub">' + esc(sub) + (discussao ? ' · ' + plural(discussao, 'gasto', 'gastos') + ' em discussão' : '') + '</div></div>' +
+    '<div class="acoes3"><button type="button" id="div-novo">' + ic('dividir') + 'Dividir</button>' +
+    '<button type="button" id="div-cobrar"' + (receber ? '' : ' disabled') + '>' + ic('enviar') + 'Cobrar</button>' +
+    '<button type="button" id="div-acertar"' + (comSaldo.length ? '' : ' disabled') + '>' + ic('check') + 'Acertar</button></div>';
+}
+// Topo do perfil: o saldo só com essa pessoa.
+function htmlSaldoPessoa(p) {
+  const curto = primeiroNome(p.nome), par = ' data-par="' + esc(p.id) + '"';
+  const parado = p.ativo && p.saldo !== 0 ? '' : ' disabled';
+  return '<div class="hero viva"><div class="rotulo">' +
+    esc(p.saldo > 0 ? curto + ' te deve' : p.saldo < 0 ? 'Você deve a ' + curto : 'Tudo acertado com ' + curto) + '</div>' +
+    '<div class="saldo-grande">' + dinheiro(Math.abs(p.saldo)) + '</div>' +
+    '<div class="hero-sub">' + (p.pendentes ? plural(p.pendentes, 'gasto em aberto', 'gastos em aberto') : 'Nenhum gasto em aberto') + '</div></div>' +
+    '<div class="acoes3"><button type="button" id="div-novo"' + par + (p.ativo ? '' : ' disabled') + '>' + ic('dividir') + 'Dividir</button>' +
+    '<button type="button" class="saldo-texto"' + par + parado + '>' + ic(p.saldo < 0 ? 'copiar' : 'enviar') + (p.saldo < 0 ? 'Copiar resumo' : 'Cobrar') + '</button>' +
+    '<button type="button" class="saldo-quitar"' + par + parado + '>' + ic('check') + (p.saldo < 0 ? 'Já paguei' : 'Recebi') + '</button></div>';
+}
+function htmlPessoas() {
+  return compAtivos().map(p => '<button type="button" class="pessoa" data-perfil="' + esc(p.id) + '">' + avatar(p.nome, 'm') +
+      '<b>' + esc(primeiroNome(p.nome)) + '</b><small class="' + (p.saldo > 0 ? 'pos' : p.saldo < 0 ? 'neg' : '') + '">' +
+      (p.saldo ? comSinal(p.saldo, p.saldo > 0) : 'em dia') + '</small></button>').join('') +
+    '<button type="button" class="pessoa" data-ir="convidar"><span class="av m tracejado">' + ic('mais') + '</span><b>Convidar</b></button>';
 }
 
 function telaDividir() {
-  const recentes = gastosRecentes();
-  const pareado = compAtivos().length > 0;
-  const pessoas = '<details class="card" id="pessoas" ' + (convidarAberto || !pareado ? 'open' : '') +
-    '><summary>' + (pareado ? 'Pessoas, convites e histórico' : 'Parear com alguém (uma vez só)') +
-    '</summary>' + htmlCompartilhadoAjustes() + '</details>';
   // Sem ninguém pareado não há o que dividir ainda: parear é a tela.
-  if (!pareado) return pessoas;
+  if (!compAtivos().length) return '<section class="card hero-cx" id="comp-card"><div class="hero viva">' +
+      '<div class="rotulo">Divida contas sem planilha</div><div class="saldo-grande dois">Pareie uma vez.<br>Depois é um toque.</div>' +
+      '<div class="hero-sub">Cada pessoa usa o próprio app. Só o gasto dividido atravessa.</div></div></section>' +
+    htmlCompartilhadoAjustes();
   const atencao = htmlGastosAtencao();
-  return '<div class="card" id="div-saldos">' + htmlSaldos() + '</div>' +
-    '<div class="card" id="div-atencao"' + (atencao ? '' : ' hidden') + '>' + atencao + '</div>' +
-    '<div class="card"><h2>O que dividir?</h2><div class="chips">' +
-    recentes.map(m => '<button type="button" class="chip gasto' + (gastoEscolhido === String(m.id) ? ' on' : '') +
-      '" data-id="' + esc(m.id) + '">' + esc((m.desc || 'Sem descrição').slice(0, 22)) + '</button>').join('') +
-    '<button type="button" class="chip gasto' + (gastoEscolhido ? '' : ' on') + '" data-id="">Outro</button></div>' +
-    '<input id="div-desc" placeholder="Descrição (ex.: jantar)">' +
-    '<label class="valorzao"><span>R$</span><input id="div-valor" inputmode="decimal" aria-label="Valor" placeholder="0,00"></label>' +
-    '<div class="chips cupom-atalho"><button type="button" class="chip" id="div-cupom">Ler cupom</button></div>' +
-    '<h2>Com quem?</h2><div id="div-escolha"></div>' +
-    '<button class="btn" id="div-enviar">Dividir</button></div>' +
-    '<div class="card" id="div-gastos">' + htmlGastos() + '</div>' +
-    pessoas;
+  return '<section class="card hero-cx" id="comp-card"><div id="div-saldos">' + htmlSaldos() + '</div></section>' +
+    '<button type="button" class="card item" id="comp-pendencia" data-ir="convidar" hidden>' + ladrilho('alerta', '', 'amb') +
+    '<span class="item-meio"><strong>Falta um passo para os avisos chegarem</strong>' +
+    '<span class="small">Toque para ver o que fazer.</span></span>' + ic('seta-d') + '</button>' +
+    '<div class="topo"><h2>Pessoas</h2><button type="button" class="lk" data-ir="convidar">Pessoas e grupos</button></div>' +
+    '<div class="pessoas" id="div-pessoas">' + htmlPessoas() + '</div>' +
+    '<section class="card alerta" id="div-atencao"' + (atencao ? '' : ' hidden') + '>' + atencao + '</section>' +
+    '<div id="div-gastos">' + htmlGastos() + '</div>';
 }
 
-function ligarTelaDividir() {
-  $('#pessoas')?.addEventListener('toggle', ev => { convidarAberto = ev.target.open; });
+// Perfil de uma pessoa pareada: saldo, o que está em aberto e o histórico com ela.
+function telaPessoa() {
+  const p = parceiroPorId(pessoaSel);
+  if (!p) return '<div class="card"><p class="small vazio">Essa pessoa não aparece mais no seu compartilhado.</p></div>';
+  const evs = compEventos().filter(ev => ev.parceiroId === p.id);
+  const validos = evs.filter(ev => ev.tipo === 'gasto' && ev.status !== 'recusado' && ev.status !== 'cancelado');
+  const primeiro = evs.map(ev => String(ev.data || '')).filter(Boolean).sort()[0];
+  return '<div class="perfil-topo">' + avatar(p.nome, 'g') + '<h2>' + esc(p.nome) + '</h2>' +
+    '<span class="estado' + (p.ativo ? '' : ' amb') + '">' + (p.ativo ? 'Pareado com você' : 'Pareamento desfeito') + '</span></div>' +
+    '<section class="card hero-cx"><div id="div-saldos">' + htmlSaldoPessoa(p) + '</div></section>' +
+    '<div class="duo perfil-dados"><div><span class="small">Total já dividido</span><strong>' + fmt(validos.reduce((s, ev) => s + ev.total, 0)) + '</strong></div>' +
+    '<div><span class="small">Primeiro gasto</span><strong>' + (primeiro ? dataCurta(primeiro) + ' ' + primeiro.slice(0, 4) : 'nenhum ainda') + '</strong></div></div>' +
+    '<div id="div-gastos">' + htmlGastosPessoa(p) + '</div>' +
+    (p.ativo ? '<button type="button" class="card item" data-ir="convidar">' + ic('atualizar') +
+      '<span class="item-meio"><strong>Conferir pareamento</strong><span class="small">Se um lado não vê o outro, o app repara sem código novo</span></span>' + ic('seta-d') + '</button>' +
+      '<button type="button" class="btn danger" id="perfil-desparear" data-par="' + esc(p.id) + '">Desparear de ' + esc(primeiroNome(p.nome)) + '</button>' : '');
+}
+
+// Página de dividir um gasto: valor, o que é, com quem e como.
+function telaDividirNovo() {
+  const recentes = gastosRecentes();
+  return '<div class="card"><label class="valorzao"><span>R$</span><input id="div-valor" inputmode="decimal" aria-label="Valor" placeholder="0,00"></label>' +
+    '<input id="div-desc" placeholder="O que foi? (ex.: jantar)" aria-label="Descrição">' +
+    '<div class="rotulo">Ou escolha do extrato</div><div class="chips rolar">' +
+    recentes.map(m => '<button type="button" class="chip gasto' + (gastoEscolhido === String(m.id) ? ' on' : '') +
+      '" data-id="' + esc(m.id) + '" aria-pressed="' + (gastoEscolhido === String(m.id)) + '">' + esc(descBonita(m.desc || 'Sem descrição').slice(0, 22)) + '</button>').join('') + '</div>' +
+    '<button type="button" class="btn sec" id="div-cupom">' + ic('ler') + 'Ler cupom ou nota</button></div>' +
+    '<div class="card"><h2>Com quem?</h2><div id="div-escolha"></div></div>' +
+    '<button class="btn" id="div-enviar">Dividir</button>';
+}
+// Página de pessoas: parear, conferir, desparear e grupos.
+function telaConvidar() {
+  return htmlCompartilhadoAjustes();
+}
+
+async function cobrarPessoa(p) {
+  const texto = textoAcertoCompartilhado(p);
+  try { await navigator.clipboard.writeText(texto); mostrarToast('Texto copiado. Cole na conversa com ' + primeiroNome(p.nome) + '.'); setTimeout(esconderToast, 4000); }
+  catch { prompt('Copie o texto:', texto); }
+}
+async function acertarPessoa(p, botao) {
+  const recebi = p.saldo > 0;
+  if (!confirm((recebi ? 'Registrar que ' + p.nome + ' te pagou ' : 'Registrar que você pagou ') +
+      fmt(Math.abs(p.saldo)) + (recebi ? '?' : ' para ' + p.nome + '?'))) return;
+  if (botao) botao.disabled = true;
+  try {
+    const r = await apiSync(recebi ? '/api/compartilhado/acerto-pix' : '/api/compartilhado/acerto',
+      { method: 'POST', body: JSON.stringify({ parceiroId: p.id, valor: Math.abs(p.saldo), data: hojeISO() }) });
+    dados.compartilhadoResumo = r.resumo; await salvar(); fecharDlg(); render();
+  } catch (e) { if (botao) botao.disabled = false; alert('Não consegui registrar: ' + e.message); }
+}
+// Com mais de uma pessoa na conta, pergunta de quem se trata.
+function escolherPessoa(titulo, lista, aoEscolher) {
+  if (lista.length === 1) return aoEscolher(lista[0]);
+  const dlg = abrirDlg('<h3>' + esc(titulo) + '</h3><div class="lista">' + lista.map(p =>
+    '<button type="button" class="item" data-par="' + esc(p.id) + '">' + avatar(p.nome) +
+    '<span class="item-meio"><strong>' + esc(p.nome) + '</strong><span class="small">' +
+    (p.saldo > 0 ? 'te deve ' + fmt(p.saldo) : 'você deve ' + fmt(-p.saldo)) + '</span></span>' + ic('seta-d') + '</button>').join('') +
+    '</div><button class="btn sec" data-fechar>Fechar</button>');
+  dlg.querySelector('[data-fechar]').onclick = fecharDlg;
+  dlg.querySelectorAll('[data-par]').forEach(b => { b.onclick = () => aoEscolher(lista.find(p => p.id === b.dataset.par), b); });
+}
+
+function ligarDividirNovo() {
   const desc = $('#div-desc'), valor = $('#div-valor'), botao = $('#div-enviar');
   if (!botao) return;
   const gasto = () => movs().find(m => String(m.id) === gastoEscolhido);
@@ -214,7 +313,7 @@ function ligarTelaDividir() {
     abrirLeitorCupom(escolhaTela.cupom, { nomeOutro: uma ? ativos.find(x => escolhaTela.pessoas.has(x.id))?.nome || '' : '',
       totalFixo: m ? Math.abs(+m.amount) : 0 }, r => {
       if (!m) {
-        valor.value = cupomCampo(r.total);
+        valor.value = cupomCampo(r.total); ajustarValorzao(valor);
         if (!desc.value.trim()) desc.value = r.loja || 'Cupom';
         rascunhoDividir = { desc: desc.value, valor: valor.value };
       }
@@ -225,53 +324,66 @@ function ligarTelaDividir() {
   };
   const redesenhar = ligarEscolha($('#div-escolha'), escolhaTela, () => lerValor(valor.value), null, abrirCupom);
   $('#div-cupom').addEventListener('click', abrirCupom);
+  $('#div-cupom-topo')?.addEventListener('click', abrirCupom);
   const preencher = () => {
     const m = gasto();
-    desc.value = m?.desc || rascunhoDividir.desc;
+    desc.value = m ? descBonita(m.desc) : rascunhoDividir.desc;
     valor.value = m ? Math.abs(+m.amount).toFixed(2).replace('.', ',') : rascunhoDividir.valor;
-    desc.hidden = Boolean(m);
-    document.querySelectorAll('.chip.gasto').forEach(b => b.classList.toggle('on', b.dataset.id === gastoEscolhido));
-    rotular(); redesenhar();
+    desc.readOnly = Boolean(m);
+    document.querySelectorAll('.chip.gasto').forEach(b => {
+      b.classList.toggle('on', b.dataset.id === gastoEscolhido);
+      b.setAttribute('aria-pressed', b.dataset.id === gastoEscolhido);
+    });
+    ajustarValorzao(valor); rotular(); redesenhar();
   };
   preencher();
+  // Tocar de novo no gasto escolhido volta para o valor digitado.
   document.querySelectorAll('.chip.gasto').forEach(b => b.addEventListener('click', () => {
-    gastoEscolhido = b.dataset.id; preencher();
+    gastoEscolhido = gastoEscolhido === b.dataset.id ? '' : b.dataset.id; preencher();
   }));
   desc.addEventListener('input', () => { if (!gasto()) rascunhoDividir.desc = desc.value; });
-  valor.addEventListener('input', () => { if (!gasto()) rascunhoDividir.valor = valor.value; rotular(); redesenhar(); });
+  valor.addEventListener('input', () => { if (!gasto()) rascunhoDividir.valor = valor.value; ajustarValorzao(valor); rotular(); redesenhar(); });
   botao.addEventListener('click', async () => {
     const m = gasto();
     if (m?._dividido && !confirm('Este gasto já foi dividido com ' + m._dividido + '. Dividir de novo?')) return;
     botao.disabled = true;
     try {
       const nomes = nomesDaEscolha(escolhaTela);
-      const aviso = await enviarDivisao({ desc: desc.value.trim(), data: m?.date || hojeISO(),
+      const aviso = await enviarDivisao({ desc: m ? m.desc : desc.value.trim(), data: m?.date || hojeISO(),
         total: lerValor(valor.value) }, escolhaTela);
       if (m) { m._dividido = nomes; await salvar(); }
-      gastoEscolhido = ''; escolhaTela = escolhaNova(); rascunhoDividir = { desc: '', valor: '' }; render();
+      gastoEscolhido = ''; escolhaTela = escolhaNova(); rascunhoDividir = { desc: '', valor: '' };
+      irPara('dividir');
       mostrarToast(aviso); setTimeout(esconderToast, 6000);
     } catch (e) { botao.disabled = false; alert(e.message); }
   });
+  if (cupomAoAbrir) { cupomAoAbrir = false; abrirCupom(); }
+}
+
+function ligarTelaDividir() {
+  ligarDividirNovo();
   ligarGastos();
   // Um ouvinte só na caixa dos saldos: ela é redesenhada quando chega estado novo do servidor.
-  $('#div-saldos').addEventListener('click', async ev => {
-    const b = ev.target.closest('.saldo-texto, .saldo-quitar');
-    if (!b) return;
-    if (b.classList.contains('saldo-texto')) {
-      const texto = textoAcertoCompartilhado(compAtivos().find(p => p.id === b.dataset.par));
-      try { await navigator.clipboard.writeText(texto); mostrarToast('Texto copiado.'); setTimeout(esconderToast, 4000); }
-      catch { prompt('Copie o texto:', texto); }
-      return;
-    }
-    const p = compAtivos().find(x => x.id === b.dataset.par);
-    const recebi = p.saldo > 0;
-    if (!confirm((recebi ? 'Registrar que ' + p.nome + ' te pagou ' : 'Registrar que você pagou ') +
-        fmt(Math.abs(p.saldo)) + (recebi ? '?' : ' para ' + p.nome + '?'))) return;
+  $('#div-saldos')?.addEventListener('click', ev => {
+    const b = ev.target.closest('button');
+    if (!b || b.disabled) return;
+    const daPagina = parceiroPorId(b.dataset.par);
+    if (b.id === 'div-novo') return abrirDividirNovo(daPagina ? { pessoa: daPagina.id } : null);
+    if (b.classList.contains('saldo-texto')) return cobrarPessoa(daPagina);
+    if (b.classList.contains('saldo-quitar')) return acertarPessoa(daPagina, b);
+    if (b.id === 'div-cobrar') return escolherPessoa('Cobrar quem?', compAtivos().filter(p => p.saldo > 0),
+      p => { fecharDlg(); cobrarPessoa(p); });
+    if (b.id === 'div-acertar') return escolherPessoa('Acertar com quem?', compAtivos().filter(p => p.saldo !== 0),
+      (p, linha) => acertarPessoa(p, linha || b));
+  });
+  $('#perfil-desparear')?.addEventListener('click', async ev => {
+    const b = ev.currentTarget, p = parceiroPorId(b.dataset.par);
+    if (!p || !confirm('Desparear de ' + p.nome + '? O histórico continua aqui, ' +
+      'mas nenhum aviso novo atravessa entre os apps.')) return;
     b.disabled = true;
     try {
-      const r = await apiSync(recebi ? '/api/compartilhado/acerto-pix' : '/api/compartilhado/acerto',
-        { method: 'POST', body: JSON.stringify({ parceiroId: p.id, valor: Math.abs(p.saldo), data: hojeISO() }) });
-      dados.compartilhadoResumo = r.resumo; await salvar(); render();
-    } catch (e) { b.disabled = false; alert('Não consegui registrar: ' + e.message); }
+      await apiSync('/api/compartilhado/desparear', { method: 'POST', body: JSON.stringify({ parceiroId: p.id }) });
+      await atualizarCompartilhado(false); irPara('dividir');
+    } catch (e) { b.disabled = false; alert('Não consegui desparear: ' + e.message); }
   });
 }

@@ -1622,5 +1622,118 @@ confere('tour: passo de tela que ainda não abriu não destaca elemento da tela 
   html.includes('const seletor = view === passo.view || fixoNaBarra ? passo.seletor : null;') && !/posicionarTour\(passo\.seletor/.test(html) &&
   passosDoTour.every(p => ['inicio', 'movs', 'cartoes', 'planejar', 'dividir', 'ajustes'].includes(p.view)));
 
+// ---------- Telas novas: tema, ícones, paleta de categorias, navegação e Dividir ----------
+const vis = carregarApp({ location: { origin: 'https://app.exemplo.com', protocol: 'https:', host: 'app.exemplo.com' } });
+confere('descrição que o banco manda em maiúsculas fica legível; a que já veio certa não muda',
+  vis(`descBonita('SUPERMERCADO EXEMPLO FILIAL 0123')`) === 'Supermercado Exemplo Filial 0123' &&
+  vis(`descBonita('PIX RECEBIDO DE JOAO')`) === 'PIX Recebido de Joao' && vis(`descBonita('Uber *Trip')`) === 'Uber *Trip' &&
+  vis(`descBonita('')`) === '' && vis(`descBonita('<b>X')`) === '<b>X');
+confere('valor grande separa os centavos; iniciais e primeiro nome saem do nome inteiro',
+  vis(`dinheiro(5875.52)`) === 'R$\u00a05.875<small>,52</small>' && vis(`iniciais('Bruno Henrique')`) === 'BH' &&
+  vis(`iniciais('carla')`) === 'C' && vis(`primeiroNome('Bruno Henrique')`) === 'Bruno');
+confere('nome de pessoa com HTML não vira marcação no avatar', !/<img/.test(vis(`avatar('<img src=x onerror=1>')`)));
+confere('tema padrão é o escuro, e o claro tem os mesmos nomes de cor',
+  vis(`temaEscolhido()`) === 'escuro' && ['--bg', '--s1', '--ink', '--ink2', '--acc-text', '--pos', '--neg', '--warn', '--btn', '--inv'].every(v =>
+    html.slice(html.indexOf(':root[data-tema=claro]{'), html.indexOf('}', html.indexOf(':root[data-tema=claro]{'))).includes(v + ':')));
+// Ícone sem desenho apareceria como um quadrado vazio: todo nome usado tem de existir.
+const nomesDeIcone = new Set([...html.matchAll(/data-ic="([a-z-]+)"/g)].map(m => m[1]));
+for (const m of html.matchAll(/\b(?:ic|ladrilho)\(([^()]*)\)/g)) {
+  const primeiro = m[1].split(',')[0];
+  for (const n of primeiro.matchAll(/'([a-z-]+)'/g)) nomesDeIcone.add(n[1]);
+}
+const semDesenho = [...nomesDeIcone].filter(n => !vis(`Boolean(ICONES[${JSON.stringify(n)}])`));
+confere('todo ícone usado nas telas existe no conjunto de ícones (' + nomesDeIcone.size + ' nomes)',
+  nomesDeIcone.size >= 25 && semDesenho.length === 0 && vis(`Object.values(ICONE_CAT).every(n => ICONES[n])`), semDesenho);
+const coresPadrao = JSON.parse(vis(`JSON.stringify(dadosPadrao().config.categorias_e_orcamentos.map(c => corVisual(c.color)))`));
+const tons = [...new Set(JSON.parse(vis(`JSON.stringify(Object.values(TOM_PADRAO))`)))];
+const cssEscuro = html.slice(html.indexOf(':root{'), html.indexOf(':root[data-tema=claro]{'));
+const cssClaro = html.slice(html.indexOf(':root[data-tema=claro]{'), html.indexOf('}', html.indexOf(':root[data-tema=claro]{')));
+confere('cor padrão de categoria vira um tom da paleta nova; cor escolhida à mão fica como está',
+  coresPadrao.every(c => /^var\(--c-[a-z]+\)$/.test(c)) && vis(`corVisual('#123456')`) === '#123456' && vis(`corVisual('#5ECFB0')`) === 'var(--c-aqua)');
+confere('cada tom da paleta de categorias tem um passo no tema escuro e outro no claro',
+  tons.length >= 8 && tons.every(tom => cssEscuro.includes('--c-' + tom + ':') && cssClaro.includes('--c-' + tom + ':')), tons);
+confere('barra de baixo com as cinco abas, um só script, e Gastos, Você, perfil e convite como páginas com Voltar',
+  ['inicio', 'movs', 'cartoes', 'planejar', 'dividir'].every(v => html.includes('<button data-view="' + v + '"')) &&
+  html.split('<script').length === 2 && vis(`PRINCIPAIS.join()`) === 'inicio,movs,cartoes,planejar,dividir' &&
+  vis(`PAGINAS_DIVIDIR.join()`) === 'pessoa,dividir-novo,convidar');
+confere('primeiro acesso mostra as boas-vindas, com Começar e o caminho de quem já usa em outro aparelho',
+  vis(`jaComecou()`) === false && ['id="comecar-zero"', 'for="arquivo"', 'id="arquivo"', 'id="msg-import"', 'class="bv"'].every(x => vis(`telaVazia()`).includes(x)));
+const comecou = carregarApp({ localStorage: { getItem: k => (k === 'fp:comecou' ? '1' : null), setItem() {} } });
+comecou(`dados = dadosPadrao()`);
+confere('depois de Começar, sem nada lançado, a tela oferece conectar bancos, lançar na mão e importar',
+  ['id="comecar-zero"', 'id="lancar-primeiro"', 'for="arquivo"', 'id="arquivo"'].every(x => comecou(`telaVazia()`).includes(x)) && !comecou(`telaVazia()`).includes('class="bv"'));
+vis(`dados = dadosPadrao(); dados.compartilhadoNome = 'Ana';
+  dados.config.contas.push({ id: 'cc', name: 'Cartão Exemplo', type: 'Cartão de crédito', fechamentoDia: 24, vencimentoDia: 2, limit: 8000 });
+  dados.movimentacoes = [
+    { id: '1', date: '2026-12-02', amount: 1000, kind: 'income', category: 'receita', desc: 'SALARIO', account: 'manual' },
+    { id: '2', date: '2026-12-03', amount: -300, kind: 'expense', category: 'mercado', desc: 'MERCADO <b>DA ESQUINA', account: 'cc' },
+    { id: '3', date: '2026-12-04', amount: -50, kind: 'neutral', category: 'cartao', desc: 'PAGAMENTO FATURA', account: 'manual' }];
+  mesAtual = '2026-12';`);
+const telaDe = f => vis(f);
+confere('Início: sobra do mês, três atalhos, entradas e saídas e os últimos lançamentos',
+  ['id="olho"', 'id="atalho-lancar"', 'id="atalho-cupom"', 'ir-dividir', 'data-kind="income"', 'data-kind="expense"', 'id="mais-inicio"', 'data-ir="movs"'].every(x => telaDe('telaInicio()').includes(x)) &&
+  /Sobrou em dezembro/.test(telaDe('telaInicio()')) && telaDe('telaInicio()').includes('R$\u00a0700<small>,00</small>'));
+confere('descrição com HTML vinda do banco não vira marcação em Início, Extrato, Gastos e Cartões',
+  ['telaInicio()', 'telaMovs()', 'telaGastos()', 'telaCartoes()'].every(f => !telaDe(f).includes('<b>DA') && !/<b>da esquina/i.test(telaDe(f))) &&
+  /Mercado &lt;b&gt;da Esquina|Mercado &lt;b&gt;Da Esquina/i.test(telaDe('telaMovs()')));
+confere('Extrato: conta, mês, busca, chips de tipo e Divididos, e o dia só soma o que conta como gasto',
+  ['id="f-conta"', 'id="mes-sel"', 'id="f-busca"', 'data-kind="expense"', 'id="f-divididos"', 'id="f-kind"', 'id="f-cat"', 'id="lista-movs"'].every(x => telaDe('telaMovs()').includes(x)) &&
+  !/4 dez<\/span><span aria-hidden="true">·/.test(telaDe('telaMovs()')));
+confere('Gastos, Cartões e Planejar montam com as peças das telas novas',
+  ['data-gastos-modo="rosca"', 'data-gastos-modo="evolucao"', 'class="rosca"', 'details class="cat"'].every(x => telaDe('telaGastos()').includes(x)) &&
+  ['class="cc-trilho"', 'data-cartao="cc"', 'Compras de dezembro', '% do limite de R$'].every(x => telaDe('telaCartoes()').includes(x)) &&
+  ['id="plan-orc"', 'id="plan-metas"', 'id="plan-contas"', 'data-rolar="plan-orc"', 'data-bloco="Fechamento do mês"'].every(x => telaDe('htmlResumoPlanejar()').includes(x)));
+confere('Você: nome de quem usa, endereço do app e escolha de tema',
+  ['class="perfil-topo"', 'data-tema-escolha="escuro"', 'data-tema-escolha="claro"', 'data-tema-escolha="auto"', 'app.exemplo.com'].every(x => telaDe('telaAjustes()').includes(x)));
+// Dividir: topo com o líquido, pessoas, o que pede atenção e as três listas.
+const gastoComp = (id, parceiroId, descricao, total, parteMinha, pagador, extra = {}) => ({ id, parceiroId, grupoId: null, grupoNome: null, tipo: 'gasto', descricao,
+  data: '2026-12-20', total, parteMinha, parteOutro: total - parteMinha, pagador, status: 'pendente', envio: pagador === 'eu' ? 'enviado' : 'recebido',
+  criadoEm: '2026-12-20T12:00:00Z', pedido: null, fim: null, log: [], itens: null, ...extra });
+const resumoComp = (parceiros, eventos) => vis(`dados.compartilhadoResumo = ${JSON.stringify({ ok: true, parceiros, grupos: [], eventos, fila: [] })}; divAba = 'aberto'; null`);
+confere('Dividir sem ninguém pareado mostra o pareamento em vez de saldos',
+  (resumoComp([], []), telaDe('telaDividir()').includes('id="comp-card"') && !telaDe('telaDividir()').includes('id="div-novo"') && telaDe('telaDividir()').includes('id="comp-conteudo"')));
+resumoComp([{ id: 'p1', nome: 'Bruno Henrique', ativo: true, saldo: 182.4, pendentes: 2 }, { id: 'p2', nome: 'Carla', ativo: true, saldo: -60, pendentes: 1 },
+  { id: 'p3', nome: 'Davi', ativo: true, saldo: 0, pendentes: 0 }, { id: 'p4', nome: 'Eva', ativo: false, saldo: 0, pendentes: 0 }],
+  [gastoComp('g1', 'p1', 'Supermercado', 274.9, 137.45, 'eu'),
+   gastoComp('g2', 'p1', 'Farmácia <i>x', 89.9, 44.95, 'eu', { pedido: { estado: 'aberto', de: 'outro', motivo: 'Era só <u>seu', parteMinha: 59.9, parteOutro: 30, em: '2026-12-21T10:00:00Z' } }),
+   gastoComp('g3', 'p2', 'Jantar', 120, 60, 'outro'),
+   gastoComp('g4', 'p1', 'Cinema', 96, 48, 'outro', { status: 'pago' })]);
+const semTags = h => h.replace(/<[^>]+>/g, ' ').replace(/&nbsp;|\u00a0/g, ' ').replace(/\s+/g, ' ');
+confere('topo do Dividir: líquido de todas as pessoas, o que há a receber e a pagar e o gasto em discussão',
+  /Você tem a receber R\$ 122 ,40 A receber R\$ 182,40 · a pagar R\$ 60,00 · 1 gasto em discussão/.test(semTags(telaDe('htmlSaldos()'))) &&
+  ['id="div-novo"', 'id="div-cobrar"', 'id="div-acertar"'].every(x => telaDe('htmlSaldos()').includes(x)) && !/disabled/.test(telaDe('htmlSaldos()')));
+confere('fileira de pessoas: só as pareadas, cada uma com o saldo, e Convidar no fim',
+  (telaDe('htmlPessoas()').match(/data-perfil=/g) || []).length === 3 && /Bruno<\/b><small class="pos">\+R\$\s?182,40/.test(telaDe('htmlPessoas()').replace(/\u00a0/g, ' ')) &&
+  /Carla<\/b><small class="neg">−R\$\s?60,00/.test(telaDe('htmlPessoas()').replace(/\u00a0/g, ' ')) && /Davi<\/b><small class="">em dia/.test(telaDe('htmlPessoas()')) &&
+  telaDe('htmlPessoas()').includes('data-ir="convidar"'));
+confere('Pede sua atenção traz quem pediu, o gasto e o motivo, com HTML do outro app como texto',
+  /Bruno pediu ajuste/.test(telaDe('htmlGastosAtencao()')) && telaDe('htmlGastosAtencao()').includes('data-gasto="g2"') &&
+  telaDe('htmlGastosAtencao()').includes('Farmácia &lt;i&gt;x') && telaDe('htmlGastosAtencao()').includes('Era só &lt;u&gt;seu') &&
+  !/<i>x|<u>seu/.test(telaDe('htmlGastosAtencao()') + telaDe('htmlGastos()')));
+confere('listas do Dividir: em aberto, por mês e histórico separam o que ainda vale do que já passou',
+  ['g1', 'g2', 'g3'].every(id => telaDe('htmlGastos()').includes('data-gasto="' + id + '"')) && !telaDe('htmlGastos()').includes('data-gasto="g4"') &&
+  (vis(`divAba = 'historico'; null`), telaDe('htmlGastos()').includes('data-gasto="g4"') && !telaDe('htmlGastos()').includes('data-gasto="g1"') && telaDe('htmlGastos()').includes('id="gastos-historico"')) &&
+  (vis(`divAba = 'mes'; null`), /dezembro de 2026/i.test(telaDe('htmlGastos()')) && /4 gastos/.test(telaDe('htmlGastos()'))));
+vis(`divAba = 'aberto'; pessoaSel = 'p2'; null`);
+confere('perfil de quem eu devo: saldo só com a pessoa, Já paguei, e só os gastos com ela',
+  /Você deve a Carla R\$ 60 ,00 1 gasto em aberto/.test(semTags(telaDe('telaPessoa()'))) && /Já paguei/.test(telaDe('telaPessoa()')) && /Copiar resumo/.test(telaDe('telaPessoa()')) &&
+  telaDe('telaPessoa()').includes('data-gasto="g3"') && !telaDe('telaPessoa()').includes('data-gasto="g1"') && telaDe('telaPessoa()').includes('id="perfil-desparear"'));
+vis(`pessoaSel = 'p3'; null`);
+confere('perfil de quem está em dia: Cobrar e Recebi ficam parados, Dividir continua',
+  /Tudo acertado com Davi/.test(telaDe('telaPessoa()')) && (telaDe('htmlSaldoPessoa(parceiroPorId("p3"))').match(/disabled/g) || []).length === 2);
+vis(`pessoaSel = 'nao-existe'; null`);
+confere('perfil de pessoa que saiu do compartilhado explica em vez de quebrar', /não aparece mais/.test(telaDe('telaPessoa()')));
+resumoComp([{ id: 'p1', nome: 'Bruno Henrique', ativo: true, saldo: -45.5, pendentes: 1 }], [gastoComp('g9', 'p1', 'Táxi', 91, 45.5, 'outro')]);
+confere('devendo para uma pessoa só, o topo diz quanto e para quem, e Cobrar fica parado',
+  /Você deve R\$ 45 ,50 para Bruno Henrique/.test(semTags(telaDe('htmlSaldos()'))) && /id="div-cobrar" disabled/.test(telaDe('htmlSaldos()')) && !/id="div-acertar" disabled/.test(telaDe('htmlSaldos()')));
+resumoComp([{ id: 'p1', nome: 'Bruno Henrique', ativo: true, saldo: 0, pendentes: 0 }], []);
+confere('sem nada em aberto o topo diz que está tudo acertado e a lista explica como começar',
+  /Tudo acertado R\$ 0 ,00 Ninguém deve nada\./.test(semTags(telaDe('htmlSaldos()'))) && /id="div-acertar" disabled/.test(telaDe('htmlSaldos()')) &&
+  /Nenhum gasto dividido ainda/.test(telaDe('htmlGastos()')) && telaDe('htmlGastosAtencao()') === '');
+
+confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a pessoa a uma aba que não existe mais',
+  passosDoTour.every(p => !/\b(em|nos|Em|Nos) Ajustes\b/.test(p.texto)) && !html.includes('Dá para desfazer nos Ajustes') &&
+  !html.includes('Começar abre os Ajustes') && !/Nas outras abas, o mesmo botão/.test(html));
+
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);

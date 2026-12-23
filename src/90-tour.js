@@ -12,17 +12,17 @@ function passosTour() {
   const generica = typeof verificarAtualizacao === 'function';
   const passos = [
     { view: 'ajustes', seletor: '#sync-conectar', titulo: 'Conecte seus bancos',
-      texto: 'Em Ajustes, Conectar Meu Pluggy traz as contas que você já autorizou no Meu Pluggy, em modo somente leitura. Repita para cada conta. Se preferir, dá para começar lançando na mão.' },
+      texto: 'Em Você, Bancos e sincronização, Conectar Meu Pluggy traz as contas que você já autorizou no Meu Pluggy, em modo somente leitura. Repita para cada conta. Se preferir, dá para começar lançando na mão.' },
     { view: 'ajustes', seletor: '#sync-agora', titulo: 'Sincronizar',
       texto: 'Este botão busca movimentações novas nos bancos agora. O app também atualiza sozinho ao abrir, se a última sincronização tiver mais de 12 horas.' },
     { view: 'inicio', seletor: '.hero', titulo: 'Saldo e gráfico do mês',
-      texto: 'Aqui fica o saldo do mês com a curva dia a dia. Use as setas do mês para navegar entre os meses.' },
+      texto: 'Aqui fica quanto sobrou no mês e o gasto acumulado dia a dia, com a linha do orçamento. Use as setas do mês para navegar entre os meses.' },
     { view: 'inicio', seletor: '.hero-kpis', titulo: 'Receitas e despesas tocáveis',
-      texto: 'Toque em Entrou ou Saiu para abrir o detalhe filtrado. Categorias e contas também abrem o detalhe ao tocar.' },
+      texto: 'Toque em Entrou para ver as entradas no Extrato, ou em Saiu para ver os gastos por categoria, com o orçamento de cada uma.' },
     { view: 'inicio', seletor: '#mais-inicio', titulo: 'Avisos, previsão e semana',
-      texto: 'Avisos de duplicata, orçamento e contas a vencer aparecem no alto da tela inicial. A previsão até o fim do mês e o resumo da semana ficam aqui em Mais.' },
+      texto: 'Avisos de duplicata, orçamento e contas a vencer aparecem num cartão da tela inicial, um por vez. Contas, previsão até o fim do mês e resumo da semana ficam aqui em Mais do mês.' },
     { view: 'movs', seletor: '#lista-movs', titulo: 'Corrigir classificação',
-      texto: 'Toque numa movimentação para corrigir categoria e tipo. O app aprende a regra e oferece aplicar às parecidas, com desfazer nos Ajustes.' },
+      texto: 'Toque numa movimentação para corrigir categoria e tipo. O app aprende a regra e oferece aplicar às parecidas, com desfazer em Você, Automações e alertas.' },
     { view: 'ajustes', seletor: '#cat-criar', titulo: 'Suas categorias',
       texto: 'Crie categorias com nome, cor e orçamento mensal, renomeie ou exclua. Categoria nova aparece na hora nos seletores e filtros.' },
     { view: 'cartoes', seletor: '#app .card', titulo: 'Cartões',
@@ -34,7 +34,7 @@ function passosTour() {
   }
   passos.push(
     { view: 'ajustes', seletor: '#backup-agora', titulo: 'Backup',
-      texto: 'Uma vez por semana o app guarda uma cópia datada no seu servidor. Nos Ajustes dá para guardar agora, listar e restaurar com confirmação.' },
+      texto: 'Uma vez por semana o app guarda uma cópia datada no seu servidor. Em Você, Automações e alertas, dá para guardar agora, listar e restaurar com confirmação.' },
     { view: 'ajustes', seletor: '#boleto-ler', titulo: 'Conta a pagar pelo boleto',
       texto: 'Cole o texto do e-mail ou boleto e o app tenta achar valor, vencimento e descrição. Você confere antes de salvar.' });
   if (generica) {
@@ -44,12 +44,12 @@ function passosTour() {
       { view: 'ajustes', seletor: null, titulo: 'Modo Muse',
         texto: 'Se você usa o Muse, dá para ligar seu assistente ao Financeiro para ler resumos, sugerir categorias e criar regras com sua aprovação. O passo a passo está no README do projeto.' });
   }
-  passos.push({ view: 'planejar', seletor: '#comp-card', titulo: 'Compartilhado',
-    texto: 'Toque em Dividir, ou num gasto do Extrato. Pareie uma vez por código; o app da outra pessoa recebe o aviso sozinho e os dois veem quem deve para quem.' });
+  passos.push({ view: 'dividir', seletor: '#comp-card', titulo: 'Compartilhado',
+    texto: 'Na aba Dividir, ou tocando num gasto do Extrato. Pareie uma vez por código; o app da outra pessoa recebe o aviso sozinho e os dois veem quem deve para quem.' });
   passos.push({ view: 'planejar', seletor: '#meta-criar', titulo: 'Planejamento',
     texto: 'Metas com aporte calculado, simulador de compra parcelada, calendário financeiro, relatório mensal, previsão de fatura, orçamento sugerido, fechamento do mês, exportação, modo viagem e divisão de despesa ficam na aba Planejar.' });
-  passos.push({ view: 'inicio', seletor: '#novo-lanc', titulo: 'Pronto',
-    texto: 'Para gasto em dinheiro ou Pix fora do extrato, use Novo lançamento, com foto do comprovante se quiser. Bom uso.' });
+  passos.push({ view: 'inicio', seletor: '#atalho-lancar', titulo: 'Pronto',
+    texto: 'Para gasto em dinheiro ou Pix fora do extrato, toque em Lançar, com foto do comprovante se quiser. No Extrato e em Cartões, o mesmo botão fica flutuando no canto. Bom uso.' });
   return passos;
 }
 let tourPasso = 0;
@@ -65,8 +65,7 @@ function revelarAlvo(el) {
   for (let p = el.parentElement; p; p = p.parentElement) {
     if (p.classList.contains('secao-corpo') && p.hidden) {
       p.hidden = false;
-      const seta = p.parentElement.querySelector('.secao-cabecalho > span:last-child');
-      if (seta) seta.textContent = '⌄';
+      p.parentElement.querySelector('.secao-cabecalho')?.setAttribute('aria-expanded', 'true');
     }
     if (p.tagName === 'DETAILS') p.open = true;
   }
@@ -83,7 +82,7 @@ function posicionarTour(seletor, rolar) {
   balao.style.top = 'auto';
   balao.style.bottom = 'calc(12px + env(safe-area-inset-bottom))';
   marca.style.display = alvo ? 'block' : 'none';
-  camada.style.background = alvo ? 'none' : 'rgba(4,12,20,.55)';
+  camada.classList.toggle('sem-alvo', !alvo);
   if (!alvo) return;
   const fixo = Boolean(alvo.closest('nav'));
   const livre = window.innerHeight - balao.offsetHeight - 24;
@@ -115,8 +114,8 @@ function mostrarPassoTour() {
   const passos = passosTour();
   const passo = passos[tourPasso];
   if (!passo) { fecharTour(true); return; }
-  if (dados && movs().length || passo.view === 'ajustes' || (dados && passo.view === 'planejar')) {
-    if (view !== passo.view) { view = passo.view; render(); }
+  if (dados && movs().length || passo.view === 'ajustes' || (dados && (passo.view === 'planejar' || passo.view === 'dividir'))) {
+    if (view !== passo.view) { pilhaVoltar = []; view = passo.view; render(); }
   }
   // Sem lançamentos a tela do passo ainda não existe: o passo explica sem destacar nada, em vez
   // de marcar um elemento qualquer da tela que estiver aberta. A barra de baixo existe em todas.
@@ -129,19 +128,15 @@ function mostrarPassoTour() {
     camada.id = 'tour-camada';
     camada.style.cssText = 'position:fixed;inset:0;z-index:60;pointer-events:none';
     const ultimo = tourPasso === passos.length - 1;
-    const botao = 'margin:0;min-height:48px;height:48px;width:100%;padding:0 4px;font-size:14px;white-space:nowrap';
-    camada.innerHTML = '<div class="tour-destaque" style="position:absolute;box-sizing:border-box;' +
-      'border:3px solid #38b6d3;box-shadow:0 0 0 9999px rgba(4,12,20,.55)"></div>' +
-      '<div role="dialog" aria-label="Tour guiado" style="position:absolute;left:14px;right:14px;max-width:520px;margin:0 auto;' +
-      'background:#12293a;color:#e6f2f7;border:1px solid #38b6d3;border-radius:18px;padding:16px;' +
-      'max-height:60vh;overflow:auto;pointer-events:auto;box-shadow:0 12px 32px rgba(0,0,0,.45)">' +
+    camada.innerHTML = '<div class="tour-destaque"></div>' +
+      '<div class="tour-balao" role="dialog" aria-label="Tour guiado">' +
       '<div class="small">Passo ' + (tourPasso + 1) + ' de ' + passos.length + '</div>' +
-      '<h3 style="margin:4px 0 6px">' + esc(passo.titulo) + '</h3>' +
-      '<p class="small" style="margin:0 0 12px">' + esc(passo.texto) + '</p>' +
-      '<div style="display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px">' +
-      (tourPasso > 0 ? '<button class="btn sec" id="tour-voltar" style="' + botao + '">Voltar</button>' : '') +
-      '<button class="btn sec" id="tour-pular" style="' + botao + '">Pular tour</button>' +
-      '<button class="btn" id="tour-avancar" style="' + botao + '">' + (ultimo ? 'Concluir' : 'Avançar') + '</button>' +
+      '<h3>' + esc(passo.titulo) + '</h3>' +
+      '<p class="small">' + esc(passo.texto) + '</p>' +
+      '<div class="tour-botoes">' +
+      (tourPasso > 0 ? '<button class="btn sec" id="tour-voltar">Voltar</button>' : '') +
+      '<button class="btn sec" id="tour-pular">Pular tour</button>' +
+      '<button class="btn" id="tour-avancar">' + (ultimo ? 'Concluir' : 'Avançar') + '</button>' +
       '</div></div>';
     document.body.appendChild(camada);
     posicionarTour(seletor, true);
@@ -157,7 +152,7 @@ function mostrarPassoTour() {
       window.removeEventListener('resize', seguir);
     };
     document.getElementById('tour-avancar').onclick = () => {
-      if (ultimo) { fecharTour(true); view = 'inicio'; render(); }
+      if (ultimo) { fecharTour(true); irPara('inicio'); }
       else { tourPasso++; mostrarPassoTour(); }
     };
     const voltar = document.getElementById('tour-voltar');

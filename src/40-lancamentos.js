@@ -3,6 +3,9 @@ function abrirDlg(html) {
   const dlg = $('#dlg');
   dlg.innerHTML = html;
   if (!dlg.open) dlg.showModal();
+  // O foco fica na janela, não no primeiro botão: nada aparece destacado sem a pessoa ter
+  // escolhido, e o leitor de tela começa a ler do título.
+  dlg.focus?.({ preventScroll: true });
   // O navegador guarda a rolagem da janela anterior; conteúdo novo começa do topo.
   dlg.scrollTop = 0;
   return dlg;
@@ -15,16 +18,16 @@ function editarMov(id) {
   const optsCat = categorias().map(c =>
     `<option value="${esc(c.id)}" ${m.category===c.id?'selected':''}>${esc(c.name)}</option>`).join('');
   const dlg = abrirDlg(`
-    <div class="ficha-topo"><div><h3>${esc(m.desc || '(sem descrição)')}</h3>
+    <div class="ficha-topo">${ladrilhoMov(m)}<div><h3>${esc(descBonita(m.desc) || '(sem descrição)')}</h3>
       <div class="sub">${esc(String(m.date).split('-').reverse().join('/'))} · ${esc(nomeConta(m.account))} · ${esc(nomeCat(m.category))}</div></div>
       <strong>${fmt(+m.amount||0)}</strong></div>
     ${m._dividido ? `<p class="small pos">Dividido com ${esc(m._dividido)}</p>` : ''}
-    ${m.kind === 'expense' ? `<h4>Dividir com</h4><div id="e-escolha"></div>
+    ${m.kind === 'expense' ? `<div class="rotulo">Dividir com</div><div id="e-escolha"></div>
       <button class="btn" id="e-enviar" hidden>Dividir</button>` : ''}
     <details class="bloco" ${m.kind === 'expense' ? '' : 'open'}><summary>Editar categoria, meta ou apagar</summary>
-    <label>Categoria</label>
+    <label for="e-cat">Categoria</label>
     <select id="e-cat">${optsCat}</select>
-    <label>Tipo</label>
+    <label for="e-kind">Tipo</label>
     <select id="e-kind">
       <option value="expense" ${m.kind==='expense'?'selected':''}>Despesa</option>
       <option value="income" ${m.kind==='income'?'selected':''}>Receita</option>
@@ -63,7 +66,7 @@ function editarMov(id) {
     await salvar(); fecharDlg();
     const semelhantes = parecidasCom(m).filter(x => x.category !== m.category || x.kind !== m.kind);
     if (semelhantes.length && confirm('Aplicar esta correção também às ' + semelhantes.length +
-        ' movimentações parecidas com a mesma descrição? Dá para desfazer nos Ajustes.')) {
+        ' movimentações parecidas com a mesma descrição? Dá para desfazer em Você, Automações e alertas.')) {
       const mudaram = await aplicarRetroativo(m, m.category, m.kind);
       alert(mudaram + ' movimentações parecidas foram corrigidas junto.');
     }
@@ -87,7 +90,7 @@ function editarMov(id) {
     if (!nomes) return;
     try {
       const divisao = dividirDespesa(m, nomes.split(','));
-      await salvar(); fecharDlg(); view = 'planejar'; render();
+      await salvar(); fecharDlg(); irPara('planejar');
       alert('Despesa dividida: cota de ' + fmt(divisao.cota) + ' por pessoa. Texto de cobrança pronto em Planejar.');
     } catch (e) { alert(e.message); }
   };
@@ -99,46 +102,51 @@ function editarMov(id) {
   };
 }
 
-function novoLancamento() {
+// pre: descrição e valor já conhecidos (por exemplo, o total lido de um cupom).
+function novoLancamento(pre) {
   const hoje = hojeISO();
   const optsConta = contas().map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
   const optsCat = categorias().map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+  const tipo = (id, nome, on) => `<button type="button" data-kind="${id}" aria-pressed="${on}">${nome}</button>`;
   const dlg = abrirDlg(`
     <h3>Novo lançamento</h3>
     <div class="sub">Para gasto em dinheiro, Pix fora do extrato ou ajuste manual.</div>
-    <label>Descrição</label><input id="n-desc" placeholder="Ex.: feira, Pix para...">
-    <label>Valor (R$)</label><input id="n-valor" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0,00">
-    <label>Data</label><input id="n-data" type="date" value="${hoje}">
-    <label>Conta</label><select id="n-conta">${optsConta}</select>
-    <label>Categoria</label><select id="n-cat">${optsCat}</select>
-    <label>Tipo</label>
-    <select id="n-kind">
-      <option value="expense">Despesa</option>
-      <option value="income">Receita</option>
-      <option value="neutral">Neutro</option>
-    </select>
-    <label>Foto do comprovante (opcional, fica guardada no lançamento)</label>
-    <input id="n-foto" type="file" accept="image/*">
-    <img id="n-foto-previa" alt="" style="max-width:100%;border-radius:12px;display:none">
-    <p class="small">A foto é comprovante; o app não lê valor nem descrição dela, confira os campos acima.</p>
+    <label class="valorzao"><span>R$</span><input id="n-valor" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0,00"
+      aria-label="Valor" value="${pre?.valor > 0 ? (+pre.valor).toFixed(2) : ''}"></label>
+    <div class="seg" role="group" aria-label="Tipo" id="n-tipo">${tipo('expense', 'Despesa', true)}${tipo('income', 'Receita', false)}${tipo('neutral', 'Neutro', false)}</div>
+    <label for="n-desc">Descrição</label><input id="n-desc" placeholder="Ex.: feira, Pix para..." value="${esc(pre?.desc || '')}">
+    <div class="filtros"><div><label for="n-data">Data</label><input id="n-data" type="date" value="${hoje}"></div>
+      <div><label for="n-conta">Conta</label><select id="n-conta">${optsConta}</select></div></div>
+    <label for="n-cat">Categoria</label><select id="n-cat">${optsCat}</select>
+    <details class="bloco"><summary>Foto do comprovante (opcional)</summary>
+      <input id="n-foto" type="file" accept="image/*" aria-label="Foto do comprovante">
+      <img id="n-foto-previa" alt="" hidden>
+      <p class="small">A foto fica guardada no lançamento como comprovante; o app não lê valor nem descrição dela, confira os campos acima.</p></details>
     <button class="btn" id="n-salvar">Lançar</button>
     <button class="btn sec" id="n-fechar">Fechar</button>`);
   $('#n-fechar', dlg).onclick = fecharDlg;
-  let comprovante = null;
+  ajustarValorzao($('#n-valor', dlg));
+  $('#n-valor', dlg).addEventListener('input', ev => ajustarValorzao(ev.target));
+  let comprovante = null, kind = 'expense';
+  $('#n-tipo', dlg).onclick = ev => {
+    const b = ev.target.closest('[data-kind]');
+    if (!b) return;
+    kind = b.dataset.kind;
+    $('#n-tipo', dlg).querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  };
   $('#n-foto', dlg).addEventListener('change', () => {
     const arquivo = $('#n-foto', dlg).files?.[0];
     if (!arquivo) return;
     if (arquivo.size > 900000) { alert('Foto grande demais para guardar no lançamento. Use uma foto menor.'); return; }
     const leitor = new FileReader();
     leitor.onload = () => { comprovante = leitor.result;
-      const previa = $('#n-foto-previa', dlg); previa.src = comprovante; previa.style.display = 'block'; };
+      const previa = $('#n-foto-previa', dlg); previa.src = comprovante; previa.hidden = false; };
     leitor.readAsDataURL(arquivo);
   });
   $('#n-salvar', dlg).onclick = async () => {
     const desc = $('#n-desc', dlg).value.trim();
     const valor = parseFloat($('#n-valor', dlg).value.replace(',', '.'));
     if (!desc || !(valor > 0)) { alert('Preencha descrição e valor.'); return; }
-    const kind = $('#n-kind', dlg).value;
     dados.movimentacoes.push({
       id: 'manual-' + Date.now(),
       date: $('#n-data', dlg).value || hoje,
@@ -151,4 +159,3 @@ function novoLancamento() {
     await salvar(); fecharDlg(); render();
   };
 }
-
