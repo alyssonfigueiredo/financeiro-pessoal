@@ -446,16 +446,25 @@ async function diagnosticoTokenAccess(env) {
   if (status !== 'active') return 'O token guardado está ' + status + ' no Cloudflare.';
   return 'O token é válido, mas ainda não tem Account, Access: Apps and Policies, Edit ' +
     'na conta ' + env.CF_ACCOUNT_ID + ' (CF_ACCOUNT_ID). Confira a conta escolhida em ' +
-    'Account Resources ao editar o token. Tento de novo na próxima vez que o app abrir.';
+    'Account Resources ao editar o token. Depois de corrigir, abra a aba Dividir: tento de novo na hora.';
 }
 async function garantirLiberacoesAccess(env, dominio, forcar) {
   if (!env.DB || !atualizacaoConfigurada(env)) return null;
   const e = await compEstado(env.DB);
   const ultimo = e.accessAuto || null;
-  // Depois de erro (ex.: permissão somada ao token agora há pouco), tenta
-  // de novo já na próxima abertura, sem esperar as 6 horas.
-  if (!forcar && ultimo && ultimo.em && !ultimo.erro &&
-      Date.now() - new Date(ultimo.em).getTime() < 6 * 3600000) return ultimo;
+  if (!forcar) {
+    // Sem ninguém pareado e sem convite aberto não há aviso para atravessar:
+    // não chama o Cloudflare nem guarda erro de uma liberação que ninguém pediu.
+    const agora = new Date().toISOString();
+    const emUso = e.parceiros.some(p => p.ativo) ||
+      e.convites.some(c => !c.usado && !c.revogado && c.expiraEm > agora);
+    if (!emUso) return ultimo && !ultimo.erro ? ultimo : null;
+    // Deu certo: confere de novo só depois de 6 horas. Deu erro: espera 30
+    // minutos em vez de repetir a cada abertura. Quem acabou de corrigir o
+    // token não espera: a aba Dividir, ao ver o webhook barrado, força na hora.
+    const idade = ultimo && ultimo.em ? Date.now() - new Date(ultimo.em).getTime() : Infinity;
+    if (idade < (ultimo.erro ? 30 * 60000 : 6 * 3600000)) return ultimo;
+  }
   const registro = { em: new Date().toISOString(), criados: [], jaExistiam: [], erro: null };
   try {
     const base = '/accounts/' + encodeURIComponent(env.CF_ACCOUNT_ID) + '/access/apps';

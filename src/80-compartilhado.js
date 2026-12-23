@@ -91,11 +91,12 @@ async function ligarCompartilhado() {
     '<p class="small" id="comp-msg" role="status" aria-live="polite" ' +
     'style="font-weight:600;color:var(--text)"></p>' +
     '<div id="comp-passo"></div>' +
-    (r.accessAuto && (r.accessAuto.criados?.length || r.accessAuto.erro)
+    // O erro da liberação automática só aparece quando o webhook está mesmo
+    // barrado (conferirMeuWebhook decide); erro antigo guardado não fica na tela.
+    (r.accessAuto && r.accessAuto.criados?.length && !r.accessAuto.erro
       ? '<p class="small" id="comp-access-auto">Liberação automática no Access, ' +
         esc(new Date(r.accessAuto.em).toLocaleString('pt-BR')) + ': ' +
-        (r.accessAuto.erro ? 'não deu (' + esc(r.accessAuto.erro) + ')'
-          : 'criei ' + esc(r.accessAuto.criados.join(', '))) + '.</p>' : '') +
+        'criei ' + esc(r.accessAuto.criados.join(', ')) + '.</p>' : '') +
     '<h3>2. Pessoas pareadas</h3>' +
     (ativos.length ? ativos.map(p =>
       '<div class="comp-pessoa" style="padding:10px 0;border-bottom:1px solid var(--line)"><div><strong>' + esc(p.nome) + '</strong>' +
@@ -302,13 +303,13 @@ async function ligarCompartilhado() {
       try { lib = await apiSync('/api/compartilhado/liberar-access', { method: 'POST', body: '{}' }); }
       catch {}
       const reg = lib && lib.access;
-      if (reg) {
+      // O motivo do erro vai uma vez só, no aviso logo abaixo; aqui fica o que deu certo.
+      if (reg && !reg.erro) {
         const linha = $('#comp-access-auto') || document.createElement('p');
         linha.id = 'comp-access-auto'; linha.className = 'small';
         linha.textContent = 'Liberação automática no Access, ' +
           new Date(reg.em).toLocaleString('pt-BR') + ': ' +
-          (reg.erro ? 'não deu (' + reg.erro + ')' : reg.criados.length
-            ? 'criei ' + reg.criados.join(', ') : 'já estava liberado') + '.';
+          (reg.criados.length ? 'criei ' + reg.criados.join(', ') : 'já estava liberado') + '.';
         if (!linha.isConnected) $('#comp-passo')?.after(linha);
       }
       if (reg && !reg.erro && (reg.criados.length || reg.jaExistiam.length)) {

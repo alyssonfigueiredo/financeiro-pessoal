@@ -1155,9 +1155,21 @@ confere('401 com token não reconhecido: diz que o secret não é o token editad
   /não reconhece o token guardado/.test((await r.json()).access.erro));
 cfTokenInvalido = false; cfNega = false;
 chamadasCf.length = 0;
-r = await worker.fetch(new Request('https://hana.exemplo.com/api/atualizacao', { headers: donoHana }), envAccessAuto).catch(() => null);
-confere('depois de erro, a próxima conferência tenta de novo sem esperar 6 horas',
+const abrirApp = () => worker.fetch(new Request('https://hana.exemplo.com/api/atualizacao', { headers: donoHana }), envAccessAuto).catch(() => null);
+const linhaHana = await envAccessAuto.DB.prepare('SELECT json, updated_at FROM comp_estado WHERE id = 1').first();
+const mexerHana = f => { const est = JSON.parse(linhaHana.json); f(est); linhaHana.json = JSON.stringify(est); };
+await abrirApp();
+confere('sem ninguém pareado, abrir o app não chama o Access nem repete o erro',
+  !chamadasCf.some(c => c.u.endsWith('/access/apps')));
+mexerHana(est => { est.parceiros.push({ id: 'par_teste', nome: 'Ivo', url: 'https://ivo.exemplo.com', segredo: 's', ativo: true }); });
+await abrirApp();
+confere('pareado e com erro de agora há pouco: espera, não repete a cada abertura',
+  !chamadasCf.some(c => c.u.endsWith('/access/apps')));
+mexerHana(est => { est.accessAuto.em = new Date(Date.now() - 31 * 60000).toISOString(); });
+await abrirApp();
+confere('pareado e com erro de mais de 30 minutos: tenta de novo sozinho, sem esperar 6 horas',
   chamadasCf.some(c => c.u.endsWith('/access/apps')));
+mexerHana(est => { est.parceiros = est.parceiros.filter(x => x.id !== 'par_teste'); });
 cfNega = true;
 let estadoHana = await (await worker.fetch(new Request('https://hana.exemplo.com/api/compartilhado/estado',
   { headers: donoHana }), envAccessAuto)).json();
