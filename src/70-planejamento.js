@@ -97,14 +97,17 @@ function ultimasParcelas() {
   const corte = somarMes(meses[meses.length - 1] || hojeYm, -1);
   return [...porCompra.values()].filter(x => String(x.m.date).slice(0, 7) >= corte);
 }
-// Recorrente de verdade: uma cobrança por mês nos 3 últimos meses fechados,
-// com valor e dia parecidos. Conta de casa e assinatura podem variar mais.
+// Só o que é quase certo que volta: aluguel, conta de casa, assinatura, seguro
+// e mensalidade, com uma cobrança por mês nos 3 últimos meses fechados.
+const CATEGORIAS_FIXAS = ['moradia', 'assinaturas', 'seguros', 'educacao'];
+const ehCompromisso = m => CATEGORIAS_FIXAS.includes(m.category) ||
+  /aluguel|imobili|condominio|seguro|mensalidade|copel|sanepar|sabesp|enel|internet|fatura claro|\bvivo\b|netflix|spotify|youtube|prime|disney|apple\.com|google|wellhub|gympass|academia/.test(normDesc(m.desc));
 function recorrentesFixas() {
   const hojeYm = hojeISO().slice(0, 7), base = [1, 2, 3].map(i => somarMes(hojeYm, -i));
   const grupos = {};
   for (const m of movs()) {
-    if (m.kind !== 'expense' || m.parc || DE_TERCEIRO.includes(m.category) ||
-        /parc(?:ela)?\.?\s*\d|\b\d{1,2}\/\d{1,2}\b/i.test(m.desc || '')) continue;
+    if (m.kind !== 'expense' || m.parc || DE_TERCEIRO.includes(m.category) || !ehCompromisso(m) ||
+        /\b\d{1,2}\/\d{1,2}\b/.test(m.desc || '')) continue;
     const k = chaveRecorrente(m);
     if (k.length < 4) continue;
     (grupos[k] = grupos[k] || []).push(m);
@@ -117,9 +120,7 @@ function recorrentesFixas() {
     const tres = porMes.map(x => x[0]);
     const valores = tres.map(m => Math.abs(+m.amount || 0)), dias = tres.map(m => +String(m.date).slice(8, 10));
     const valor = meio(valores), dia = meio(dias);
-    const conta = ['moradia', 'assinaturas', 'seguros', 'educacao'].includes(tres[0].category);
-    if (valores.some(v => Math.abs(v - valor) > valor * (conta ? .5 : .1))) continue;
-    if (!conta && dias.some(d => Math.min(Math.abs(d - dia), 30 - Math.abs(d - dia)) > 6)) continue;
+    if (valores.some(v => Math.abs(v - valor) > valor * .5)) continue;
     fixas.set(k, { desc: tres[0].desc, valor, dia });
   }
   return fixas;

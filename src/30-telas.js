@@ -204,7 +204,7 @@ function projecaoMes(ym) {
   const soma = lista => lista.reduce((s, x) => s + x, 0);
   const valorDe = m => Math.abs(+m.amount || 0);
   const lancado = resumoMes(ym);
-  const itens = { lancado: [], parcelas: [], recorrentes: [], contas: [], variavel: [] };
+  const itens = { lancado: [], parcelas: [], recorrentes: [], contas: [] };
   for (const { m, n, total } of ultimasParcelas()) {
     const mesMov = String(m.date).slice(0, 7);
     const passo = (a - +mesMov.slice(0, 4)) * 12 + (+ym.slice(5) - +mesMov.slice(5));
@@ -220,27 +220,14 @@ function projecaoMes(ym) {
   for (const c of prefsAuto().contasPagar)
     if (!c.paga && String(c.vencimento).startsWith(ym)) itens.contas.push([c.descricao, Math.abs(+c.valor || 0)]);
   const contasMes = soma(itens.contas.map(x => x[1]));
-  const bases = [1, 2, 3].map(i => resumoMes(somarMes(hojeYm, -i))).filter(r => r.qtd);
-  // Gasto variável típico (mediana) por categoria, para um gasto pontual não
-  // contar; o que já foi lançado no mês abate.
-  const ehVariavel = m => m.kind === 'expense' && !m.parc && !DE_TERCEIRO.includes(m.category) && !fixas.has(chaveRecorrente(m));
-  const porCat = lista => lista.filter(ehVariavel)
-    .reduce((o, m) => (o[m.category] = (o[m.category] || 0) - valorMes(m), o), {});
-  const meses = bases.map(r => porCat(r.doMes)), feitos = porCat(lancado.doMes);
-  for (const cat of new Set(meses.flatMap(Object.keys))) {
-    const v = meses.map(x => x[cat] || 0).sort((x, y) => x - y), n = v.length;
-    const falta = (v[(n - 1) >> 1] + v[n >> 1]) / 2 - (feitos[cat] || 0);
-    if (falta > 0.005) itens.variavel.push([nomeCat(cat), falta]);
-  }
-  const variavel = soma(itens.variavel.map(x => x[1]));
   for (const m of lancado.doMes)
     if (m.kind === 'expense') itens.lancado.push([descBonita(m.desc) || 'Gasto', -valorMes(m)]);
   const jaLancado = Math.max(0, lancado.despesas);
-  const total = jaLancado + parcelas + contasMes + recorrentes + variavel;
+  const total = jaLancado + parcelas + contasMes + recorrentes;
   const salario = salarioPrevisto();
   const receitas = Math.max(lancado.receitas, salario ? salario.valor : 0);
-  return { distancia, jaLancado, parcelas, contas: contasMes, recorrentes, variavel, total,
-    receitas, sobra: receitas ? receitas - total : null, meses: bases.length, itens };
+  return { distancia, jaLancado, parcelas, contas: contasMes, recorrentes, total,
+    receitas, sobra: receitas ? receitas - total : null, itens };
 }
 function htmlProjecao(ym) {
   const p = projecaoMes(ym);
@@ -249,12 +236,12 @@ function htmlProjecao(ym) {
     ? `<details class="proj-grupo"><summary class="linha"><span class="rot">${rotulo}${ic('seta-b')}</span><span class="dinheiro">${fmt(v)}</span></summary>${
       itens.sort((x, y) => y[1] - x[1]).map(([nome, valor]) =>
         `<div class="linha proj-item"><span>${esc(nome)}</span><span class="dinheiro">${fmt(valor)}</span></div>`).join('')}</details>` : '';
-  return `<div class="rotulo">Previsão de gastos em ${esc(MESES[+ym.slice(5) - 1])}</div>
+  return `<div class="rotulo">Já comprometido em ${esc(MESES[+ym.slice(5) - 1])}</div>
     <div class="saldo-grande"><span class="dinheiro">${dinheiro(p.total)}</span></div>
     ${orc > 0 ? `<div class="hero-sub">${Math.round(p.total / orc * 100)}% do orçamento de ${fmt(orc)}</div>` : ''}
-    <div class="projecao">${linha('Já lançado', p.jaLancado, p.itens.lancado)}${linha('Parcelas', p.parcelas, p.itens.parcelas)}${linha('Recorrentes', p.recorrentes, p.itens.recorrentes)}${linha('Contas a pagar', p.contas, p.itens.contas)}${linha('Demais gastos (típico)', p.variavel, p.itens.variavel)}
-    ${p.sobra === null ? '' : `<div class="linha"><span class="rot">Deve sobrar</span><strong class="dinheiro ${p.sobra < 0 ? 'neg' : 'pos'}">${fmt(p.sobra)}</strong></div>`}</div>
-    <p class="small">Estimativa${p.meses ? ' com base nos últimos ' + (p.meses === 1 ? '1 mês' : p.meses + ' meses') : ''}. Toque em um valor para ver do que é feito.</p>`;
+    <div class="projecao">${linha('Já lançado', p.jaLancado, p.itens.lancado)}${linha('Parcelas', p.parcelas, p.itens.parcelas)}${linha('Recorrentes', p.recorrentes, p.itens.recorrentes)}${linha('Contas a pagar', p.contas, p.itens.contas)}
+    ${p.sobra === null ? '' : `<div class="linha"><span class="rot">Sobra para o resto</span><strong class="dinheiro ${p.sobra < 0 ? 'neg' : 'pos'}">${fmt(p.sobra)}</strong></div>`}</div>
+    <p class="small">Só parcelas, compromissos fixos e contas a pagar; gastos do dia a dia ficam de fora. Toque em um valor para ver os itens.</p>`;
 }
 // Foto do perfil: recortada em quadrado e reduzida antes de guardar.
 const fotoPerfil = () => /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(dados?.fotoPerfil || '') ? dados.fotoPerfil : '';
