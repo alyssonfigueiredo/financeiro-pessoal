@@ -162,6 +162,7 @@ function render() {
       if (ev.currentTarget.textContent.startsWith('Recarregar')) location.reload();
       else atualizarAgoraApp();
     });
+    $('#tela-fixar')?.addEventListener('click', alternarTravaTela);
     $('#sync-agora')?.addEventListener('click', () => sincronizarAgora());
     $('#sync-conectar')?.addEventListener('click', conectarMeuPluggy);
     $('#sync-item-salvar')?.addEventListener('click', async () => {
@@ -312,7 +313,7 @@ function ligarImportacao() {
       const resultado = await importarArquivo(file);
       mesAtual = null; view = 'inicio';
       render();
-      alert(resultado);
+      avisar(resultado);
       // Depois de importar, busca o que já sincronizou dos bancos.
       sincronizarAgora(true);
     } catch (e) {

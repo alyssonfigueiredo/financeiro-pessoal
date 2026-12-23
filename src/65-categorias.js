@@ -66,7 +66,7 @@ function ligarCategorias() {
       const categoria = criarCategoria($('#cat-nova-nome').value,
         $('#cat-nova-cor').value, $('#cat-nova-orcamento').value);
       await salvar(); render();
-      alert('Categoria "' + categoria.name + '" criada. Ela já aparece ao corrigir movimentações, nos filtros e no orçamento.');
+      avisar('Categoria "' + categoria.name + '" criada. Ela já aparece ao corrigir movimentações, nos filtros e no orçamento.');
     } catch (e) {
       ev.currentTarget.disabled = false; ev.currentTarget.textContent = 'Criar categoria';
       if (msg) msg.textContent = e.message;
@@ -87,7 +87,7 @@ function ligarCategorias() {
         try {
           editarCategoria(c.id, $('#ce-nome', dlg).value, $('#ce-cor', dlg).value, $('#ce-orcamento', dlg).value);
           await salvar(); fecharDlg(); render();
-        } catch (e) { alert(e.message); }
+        } catch (e) { avisar(e.message); }
       };
     }));
   document.querySelectorAll('.cat-excluir').forEach(b =>
@@ -98,12 +98,12 @@ function ligarCategorias() {
       const aviso = qtd
         ? 'Excluir "' + c.name + '"? As ' + qtd + ' movimentações dela vão para Outros.'
         : 'Excluir a categoria "' + c.name + '"? Ela não tem movimentações.';
-      if (!confirm(aviso)) return;
+      if (!await confirmar(aviso)) return;
       try {
         const movidas = excluirCategoria(c.id);
         await salvar(); render();
-        alert('Categoria excluída' + (movidas ? '; ' + movidas + ' movimentações foram para Outros.' : '.'));
-      } catch (e) { alert(e.message); }
+        avisar('Categoria excluída' + (movidas ? '; ' + movidas + ' movimentações foram para Outros.' : '.'));
+      } catch (e) { avisar(e.message); }
     }));
 }
 
@@ -114,11 +114,14 @@ function htmlAutomacoesAjustes() {
   return htmlCategoriasAjustes() + '<div class="card"><h2>Automações</h2>' +
     (typeof verificarAtualizacao === 'function'
       ? '<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="auto-atualizacao" style="width:auto" ' +
-        (p.atualizacaoAutomatica ? 'checked' : '') + '> Atualizar o app sozinho ao abrir, quando houver versão nova</label>' +
-        '<p class="small">Ligado por padrão: ao abrir, se houver versão nova e o token estiver ativado, o app atualiza sozinho em segundo plano e avisa. Desligue aqui se preferir atualizar só pelo botão. Se uma atualização falhar, ele espera um dia antes de tentar de novo.' +
-        (p.versaoAnterior ? ' Versão anterior registrada: ' + esc(p.versaoAnterior) + '.' : '') + '</p>' +
-        (p.versaoAnterior ? '<button class="btn sec" id="voltar-versao">Voltar para a versão ' + esc(p.versaoAnterior) + '</button>' : '')
+        (p.atualizacaoAutomatica ? 'checked' : '') + '> Publicar sozinho o servidor novo ao abrir, quando uma versão pedir</label>' +
+        '<p class="small">A tela já chega sozinha, sem token. Isto vale só para versões que mexem no servidor: ligado por padrão, com o token ativado o app publica em segundo plano e avisa. Se falhar, ele espera um dia antes de tentar de novo.' +
+        (p.telaAnterior || p.versaoAnterior ? ' Versão anterior registrada: ' + esc(p.telaAnterior || p.versaoAnterior) + '.' : '') + '</p>' +
+        (p.telaAnterior || p.versaoAnterior ? '<button class="btn sec" id="voltar-versao">Voltar para a versão ' + esc(p.telaAnterior || p.versaoAnterior) + '</button>' : '')
       : '<p class="small">Nesta cópia, a atualização do app é publicada pelo seu Muse; os avisos, a previsão e o backup abaixo funcionam aqui.</p>') +
+    '<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="parcelas-no-mes" style="width:auto" ' +
+    (dados?.config?.parcelasNoMes ? 'checked' : '') + '> Contar cada parcela do cartão no mês da fatura</label>' +
+    '<p class="small">Desligado, só a primeira parcela de uma compra entra nas despesas. Ligue se o seu banco manda cada parcela na fatura do mês com o valor da parcela: aí toda parcela conta como despesa do mês em que aparece. O que você corrigiu na mão não muda.</p>' +
     (p.ultimaAplicacao
       ? '<button class="btn sec" id="desfazer-retroativo">Desfazer última correção em massa (' +
         p.ultimaAplicacao.antes.length + ' movimentações)</button>' : '') +
@@ -158,7 +161,7 @@ async function listarBackups() {
     ).join('');
     document.querySelectorAll('.auto-restaurar').forEach(botao =>
       botao.addEventListener('click', async () => {
-        if (!confirm('Restaurar este backup? Ele substitui os dados atuais deste aparelho.')) return;
+        if (!await confirmar('Restaurar este backup? Ele substitui os dados atuais deste aparelho.')) return;
         botao.disabled = true; botao.textContent = 'Aguarde...';
         try {
           const r2 = await apiSync('/api/backups/' + botao.dataset.backup);
@@ -167,7 +170,7 @@ async function listarBackups() {
             planejamento: r2.dados.planejamento || dados.planejamento,
             automacoes: r2.dados.automacoes || dados.automacoes };
           await salvar();
-          alert('Backup restaurado com ' + movs().length + ' movimentações.');
+          avisar('Backup restaurado com ' + movs().length + ' movimentações.');
           mesAtual = null; view = 'inicio'; render();
         } catch (e) {
           botao.disabled = false; botao.textContent = 'Restaurar';
@@ -316,33 +319,45 @@ function ligarAutomacoes() {
       prefsAuto().avisosIgnorados.push(b.dataset.aviso);
       await salvar(); render();
     }));
+  $('#parcelas-no-mes')?.addEventListener('change', async ev => {
+    dados.config.parcelasNoMes = ev.currentTarget.checked;
+    await salvar(); await reclassificarAutomaticas(); render();
+  });
   const caixa = $('#auto-atualizacao');
   if (caixa) caixa.addEventListener('change', async () => {
     prefsAuto().atualizacaoAutomatica = caixa.checked;
     await salvar();
-    alert(caixa.checked
+    avisar(caixa.checked
       ? 'Atualização automática ligada, como já vem por padrão. Ao abrir, se houver versão nova e o token estiver ativado, o app atualiza sozinho e avisa.'
       : 'Atualização automática desligada. Volta a ser só pelo botão.');
   });
   $('#voltar-versao')?.addEventListener('click', async (ev) => {
     const botao = ev.currentTarget;
-    const versao = prefsAuto().versaoAnterior;
-    if (!versao || !confirm('Voltar para a versão ' + versao + '? Dados e conexões ficam.')) return;
+    const tela = prefsAuto().telaAnterior;
+    const versao = tela || prefsAuto().versaoAnterior;
+    if (!versao || !await confirmar('Voltar para a versão ' + versao + '? Dados e conexões ficam.')) return;
     botao.disabled = true; botao.textContent = 'Aguarde, voltando...';
     try {
+      if (tela) {
+        // Só a tela mudou: volta travando a tela anterior, sem token.
+        await travarTela(tela);
+        prefsAuto().telaAnterior = null; await salvar();
+        avisar('A tela volta para a versão ' + tela + ' e fica travada nela. Feche e reabra o app. Para seguir a mais nova de novo, use Você, Atualização do app.');
+        return;
+      }
       const r = await apiSync('/api/voltar', { method: 'POST', body: JSON.stringify({ versao }), prazo: 180000 });
       prefsAuto().atualizacaoAutomatica = false; prefsAuto().versaoAnterior = null;
       await salvar();
-      alert('Versão ' + r.para + ' publicada de volta. A atualização automática foi desligada. Feche e reabra o app.');
+      avisar('Versão ' + r.para + ' publicada de volta. A atualização automática foi desligada. Feche e reabra o app.');
     } catch (e) {
       botao.disabled = false;
-      alert('Não consegui voltar: ' + e.message);
+      avisar('Não consegui voltar: ' + e.message);
     }
   });
   $('#desfazer-retroativo')?.addEventListener('click', async (ev) => {
     ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde...';
     const n = await desfazerRetroativo();
-    alert(n + ' movimentações voltaram à classificação anterior.');
+    avisar(n + ' movimentações voltaram à classificação anterior.');
     render();
   });
   $('#boleto-ler')?.addEventListener('click', () => {
@@ -364,19 +379,19 @@ function ligarAutomacoes() {
     $('#cp-salvar', dlg).onclick = async () => {
       const valor = parseFloat($('#cp-valor', dlg).value);
       if (!($('#cp-desc', dlg).value.trim()) || !(valor > 0) || !$('#cp-venc', dlg).value) {
-        alert('Confira descrição, valor e vencimento.'); return;
+        avisar('Confira descrição, valor e vencimento.'); return;
       }
       prefsAuto().contasPagar.push({ id: 'cp-' + Date.now(),
         descricao: $('#cp-desc', dlg).value.trim(), valor,
         vencimento: $('#cp-venc', dlg).value, paga: false });
       await salvar(); fecharDlg(); render();
-      alert('Conta a pagar salva. Ela entra nos avisos e na previsão do mês.');
+      avisar('Conta a pagar salva. Ela entra nos avisos e na previsão do mês.');
     };
   });
   document.querySelectorAll('.auto-pagar').forEach(b =>
     b.addEventListener('click', async () => {
       const conta = prefsAuto().contasPagar.find(c => String(c.id) === String(b.dataset.conta));
-      if (!conta || !confirm('Marcar "' + conta.descricao + '" como paga e lançar a despesa de hoje?')) return;
+      if (!conta || !await confirmar('Marcar "' + conta.descricao + '" como paga e lançar a despesa de hoje?')) return;
       conta.paga = true;
       dados.movimentacoes.push({ id: 'manual-' + Date.now(), date: hojeISO(),
         desc: conta.descricao, amount: -Math.abs(conta.valor),
@@ -407,10 +422,23 @@ function ligarAutomacoes() {
 
 async function atualizacaoAutomaticaAoAbrir() {
   if (typeof verificarAtualizacao !== 'function' || !dados || !navigator.onLine) return;
+  // A tela chega sozinha da versão oficial: avisa uma vez quando ela mudou.
+  const vista = prefsAuto().telaVista;
+  if (vista !== VERSAO_APP) {
+    if (vista && compararVersoesApp(VERSAO_APP, vista) > 0) {
+      prefsAuto().telaAnterior = vista;
+      mostrarToast('App atualizado para a versão ' + VERSAO_APP +
+        '. Dá para voltar à ' + vista + ' nas Automações.');
+      setTimeout(esconderToast, 9000);
+    }
+    prefsAuto().telaVista = VERSAO_APP;
+    await salvar();
+  }
   if (!prefsAuto().atualizacaoAutomatica) return;
   try {
     const r = await apiSync('/api/atualizacao');
-    if (!r.temNova || !r.configurado) return;
+    // Só publica quando a versão nova mexe no servidor.
+    if (!(r.precisaServidor ?? r.temNova) || !r.configurado) return;
     const ultimaTentativa = prefsAuto().tentativaAtualizacaoEm
       ? new Date(prefsAuto().tentativaAtualizacaoEm).getTime() : 0;
     if (prefsAuto().tentativaAtualizacao === r.versaoDisponivel

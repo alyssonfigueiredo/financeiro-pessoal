@@ -164,7 +164,7 @@ function relatorioMensal(ym) {
   const atual = resumoMes(ym), anterior = resumoMes(somarMes(ym, -1));
   const porCat = lista => {
     const o = {};
-    for (const m of lista) if (m.kind === 'expense') o[m.category] = (o[m.category] || 0) - (+m.amount || 0);
+    for (const m of lista) if (m.kind === 'expense') o[m.category] = (o[m.category] || 0) - valorMes(m);
     return o;
   };
   const catAtual = porCat(atual.doMes), catAnterior = porCat(anterior.doMes);
@@ -272,7 +272,7 @@ function sugerirOrcamentos() {
     .map(c => {
       const valores = meses.map(ym => -movs()
         .filter(m => m.kind === 'expense' && m.category === c.id && String(m.date).startsWith(ym))
-        .reduce((s, m) => s + (+m.amount || 0), 0));
+        .reduce((s, m) => s + valorMes(m), 0));
       const comGasto = valores.filter(v => v > 0);
       const media = comGasto.length ? comGasto.reduce((s, v) => s + v, 0) / comGasto.length : 0;
       const sugerido = media > 0 ? Math.ceil(media * 1.1 / 10) * 10 : 0;
@@ -333,7 +333,7 @@ function relatorioImprimivel(ym) {
 function resumoViagem(viagem) {
   const lista = movs().filter(m => m.kind === 'expense'
     && m.date >= viagem.inicio && m.date <= viagem.fim);
-  const gasto = -lista.reduce((s, m) => s + (+m.amount || 0), 0);
+  const gasto = -lista.reduce((s, m) => s + valorMes(m), 0);
   const diasTotal = Math.max(1, diasEntre(viagem.inicio, viagem.fim) + 1);
   const diasPassados = Math.max(1, Math.min(diasTotal, diasEntre(viagem.inicio, hojeISO()) + 1));
   const porDia = {};
@@ -546,7 +546,7 @@ function ligarPlanejamento() {
         $('#meta-prazo').value, $('#meta-guardado').value);
       await salvar(); render();
       const pr = progressoMeta(meta);
-      alert('Meta "' + meta.nome + '" criada. Aporte calculado: ' + fmt(pr.aporteMensal) + ' por mês.');
+      avisar('Meta "' + meta.nome + '" criada. Aporte calculado: ' + fmt(pr.aporteMensal) + ' por mês.');
     } catch (e) {
       ev.currentTarget.disabled = false; ev.currentTarget.textContent = 'Criar meta';
       const msg = $('#meta-msg'); if (msg) msg.textContent = e.message;
@@ -554,13 +554,13 @@ function ligarPlanejamento() {
   });
   document.querySelectorAll('.meta-aportar').forEach(b =>
     b.addEventListener('click', async () => {
-      const valor = lerValor(prompt('Valor do aporte (R$):'));
+      const valor = lerValor(await perguntar('Valor do aporte (R$):'));
       if (!(valor > 0)) return;
       try {
         const pr = aportarMeta(b.dataset.meta, valor);
         await salvar(); render();
-        alert('Aporte registrado. Guardado: ' + fmt(pr.guardado) + ' (' + Math.round(pr.pct) + '%).');
-      } catch (e) { alert(e.message); }
+        avisar('Aporte registrado. Guardado: ' + fmt(pr.guardado) + ' (' + Math.round(pr.pct) + '%).');
+      } catch (e) { avisar(e.message); }
     }));
   $('#sim-calcular')?.addEventListener('click', () => {
     const sim = simularParcelada({ valor: $('#sim-valor').value,
@@ -575,21 +575,21 @@ function ligarPlanejamento() {
       '</span><span>' + fmt(item.valor) + ' · saldo após ' + fmt(item.saldoApos) + '</span></div>').join('') +
       '<button class="btn sec" id="sim-lancar">Transformar em parcelas previstas</button>';
     $('#sim-lancar')?.addEventListener('click', async (ev) => {
-      if (!confirm('Lançar ' + sim.parcelas + ' conta(s) a pagar prevista(s) dessa simulação?')) return;
+      if (!await confirmar('Lançar ' + sim.parcelas + ' conta(s) a pagar prevista(s) dessa simulação?')) return;
       ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde...';
       for (const item of sim.lista)
         prefsAuto().contasPagar.push({ id: 'cp-' + Date.now() + '-' + item.mes + item.rotulo,
           descricao: 'Compra simulada · ' + item.rotulo, valor: item.valor,
           vencimento: item.mes + '-10', paga: false });
       await salvar(); render();
-      alert('Parcelas previstas lançadas como contas a pagar. Elas entram no calendário, avisos e previsão.');
+      avisar('Parcelas previstas lançadas como contas a pagar. Elas entram no calendário, avisos e previsão.');
     });
   });
   $('#sal-salvar')?.addEventListener('click', async (ev) => {
     planejamento().salario = { dia: Math.min(31, Math.max(0, +$('#sal-dia').value || 0)),
       valor: Math.max(0, +$('#sal-valor').value || 0) };
     await salvar(); render();
-    alert('Salário previsto salvo. Ele aparece no calendário financeiro.');
+    avisar('Salário previsto salvo. Ele aparece no calendário financeiro.');
   });
   $('#fat-salvar')?.addEventListener('click', async () => {
     document.querySelectorAll('.fat-fechamento').forEach(inp => {
@@ -602,32 +602,32 @@ function ligarPlanejamento() {
     });
     planejamento().limiteFatura = Math.max(0, +($('#fat-limite')?.value || 0));
     await salvar(); render();
-    alert('Dias e limite da fatura salvos. A previsão e os avisos usam esses dias.');
+    avisar('Dias e limite da fatura salvos. A previsão e os avisos usam esses dias.');
   });
   document.querySelectorAll('.orc-aplicar').forEach(b =>
     b.addEventListener('click', async () => {
       const c = catPorId(b.dataset.cat);
-      if (!c || !confirm('Aplicar orçamento de ' + fmt(+b.dataset.valor) + ' para ' + c.name + '?')) return;
+      if (!c || !await confirmar('Aplicar orçamento de ' + fmt(+b.dataset.valor) + ' para ' + c.name + '?')) return;
       c.budget = +b.dataset.valor;
       await salvar(); render();
     }));
   $('#orc-aplicar-tudo')?.addEventListener('click', async () => {
     const sugestoes = sugerirOrcamentos();
-    if (!confirm('Aplicar as ' + sugestoes.length + ' sugestões de orçamento?')) return;
+    if (!await confirmar('Aplicar as ' + sugestoes.length + ' sugestões de orçamento?')) return;
     for (const s of sugestoes) { const c = catPorId(s.categoria); if (c) c.budget = s.sugerido; }
     await salvar(); render();
-    alert('Orçamentos atualizados pela média dos últimos 3 meses + 10%.');
+    avisar('Orçamentos atualizados pela média dos últimos 3 meses + 10%.');
   });
   $('#mes-fechar')?.addEventListener('click', async () => {
     const fech = fechamentoMes(mesAtual);
     const aviso = fech.pendencias.length
       ? 'Ainda há pendências: ' + fech.pendencias.join('; ') + '. Marcar como fechado mesmo assim? Edição continua livre.'
       : 'Marcar ' + rotuloMes(fech.mes) + ' como fechado? É só registro, edição continua livre.';
-    if (!confirm(aviso)) return;
+    if (!await confirmar(aviso)) return;
     planejamento().fechamentos[fech.mes] = { fechadoEm: new Date().toISOString(),
       saldo: fech.saldo, pendencias: fech.pendencias };
     await salvar(); render();
-    alert('Mês marcado como fechado.');
+    avisar('Mês marcado como fechado.');
   });
   $('#exportar-csv')?.addEventListener('click', () => {
     const blob = new Blob([gerarCSV(mesAtual)], { type: 'text/csv;charset=utf-8' });
@@ -638,7 +638,7 @@ function ligarPlanejamento() {
   });
   $('#exportar-imprimir')?.addEventListener('click', () => {
     const janela = window.open('', '_blank');
-    if (!janela) { alert('O navegador bloqueou a janela do relatório. Permita pop-up para esta página e tente de novo.'); return; }
+    if (!janela) { avisar('O navegador bloqueou a janela do relatório. Permita pop-up para esta página e tente de novo.'); return; }
     janela.document.write('<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">' +
       '<title>Relatório Financeiro</title><style>body{font-family:sans-serif;margin:24px;color:#111}' +
       'table{border-collapse:collapse}td,th{padding:4px 8px}</style></head><body>' +
@@ -651,7 +651,7 @@ function ligarPlanejamento() {
     const destino = $('#viagem-destino').value.trim();
     const inicio = $('#viagem-inicio').value, fim = $('#viagem-fim').value;
     if (!destino || !inicio || !fim || fim < inicio) {
-      alert('Preencha destino, início e fim da viagem.'); return;
+      avisar('Preencha destino, início e fim da viagem.'); return;
     }
     for (const v of planejamento().viagens) v.ativa = false;
     planejamento().viagens.push({ id: 'viagem-' + Date.now(), destino, inicio, fim,
@@ -659,7 +659,7 @@ function ligarPlanejamento() {
       tetoDiario: Math.max(0, +$('#viagem-teto-dia').value || 0),
       cambio: Math.max(0, +$('#viagem-cambio').value || 0), ativa: true });
     await salvar(); render();
-    alert('Modo viagem ativado para ' + destino + '. O gasto por dia aparece na tela inicial.');
+    avisar('Modo viagem ativado para ' + destino + '. O gasto por dia aparece na tela inicial.');
   });
   document.querySelectorAll('.viagem-alternar').forEach(b =>
     b.addEventListener('click', async () => {

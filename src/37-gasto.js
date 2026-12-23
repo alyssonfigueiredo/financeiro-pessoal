@@ -59,16 +59,28 @@ function gastosComAtencao() {
 let gastosTodos = false;
 // Em cima, só o que pede resposta, um por vez; aparece apenas quando existe.
 function htmlGastosAtencao() {
-  const atencao = gastosComAtencao();
+  const pix = pixSugestoesCompartilhado();
+  const atencao = [...pix, ...gastosComAtencao()];
   if (!atencao.length) return '';
+  const pager = i => atencao.length > 1 ? '<button type="button" class="pager" aria-label="Próximo aviso"><span>' + (i + 1) + ' de ' + atencao.length + '</span></button>' : '';
   return '<div class="rotulo amb">Pede sua atenção</div>' + atencao.map((ev, i) => {
+    if (ev.mov) {
+      const curto = primeiroNome(ev.parceiro.nome), v = +ev.mov.amount, s = ev.parceiro.saldo;
+      return '<div class="alerta-item"' + (i ? ' hidden' : '') + '><div class="alerta-topo">' + avatar(ev.parceiro.nome) +
+        '<div class="item-meio"><strong>' + esc('Pix de ' + curto + ': é acerto?') + '</strong>' +
+        '<span class="small">' + fmt(v) + ' em ' + dataCurta(ev.mov.date) + ' · ' + esc(curto) + ' te deve ' + fmt(s) + '</span>' +
+        '<span class="small">' + esc(v < s ? 'Se for, baixa ' + fmt(v) + ' e fica ' + fmt(s - v) + ' em aberto.'
+          : 'Se for, zera a dívida e ' + fmt(v - s) + ' fica de crédito para ' + curto + '.') + '</span></div>' + pager(i) +
+        '</div><div class="acoes2"><button type="button" class="btn" data-pix-sim="' + esc(ev.mov.id) + '">É acerto</button>' +
+        '<button type="button" class="btn sec" data-pix-nao="' + esc(ev.mov.id) + '">Não é</button></div></div>';
+    }
     const curto = primeiroNome(compNome(ev.parceiroId)), ped = pedidoAberto(ev), [etq] = gastoEtiqueta(ev);
     const motivo = ped ? ped.motivo : ev.fim?.motivo;
     return '<div class="alerta-item"' + (i ? ' hidden' : '') + '><div class="alerta-topo">' + avatar(compNome(ev.parceiroId)) +
       '<div class="item-meio"><strong>' + esc(curto + (ped ? ' pediu ajuste' : ev.status === 'recusado' ? ' recusou um gasto' : ' cancelou um gasto')) + '</strong>' +
       '<span class="small">' + esc(ev.descricao) + ' · ' + fmt(ev.total) + ' <span class="etq amb">' + etq + '</span></span>' +
       (motivo ? '<span class="small citado">“' + esc(motivo) + '”</span>' : '') + '</div>' +
-      (atencao.length > 1 ? '<button type="button" class="pager" aria-label="Próximo aviso"><span>' + (i + 1) + ' de ' + atencao.length + '</span></button>' : '') +
+      pager(i) +
       '</div><div class="acoes2"><button type="button" class="btn" data-gasto="' + esc(ev.id) + '">' + (ped ? 'Responder' : 'Ver o que houve') + '</button></div></div>';
   }).join('');
 }
@@ -126,6 +138,12 @@ function ligarGastos() {
       const itens = [...caixa.querySelectorAll('.alerta-item')], i = itens.indexOf(pager.closest('.alerta-item'));
       itens[i].hidden = true; itens[(i + 1) % itens.length].hidden = false;
       return;
+    }
+    const pix = ev.target.closest('[data-pix-sim],[data-pix-nao]');
+    if (pix) {
+      pix.disabled = true;
+      return responderPixCompartilhado(pix.dataset.pixSim || pix.dataset.pixNao, Boolean(pix.dataset.pixSim))
+        .then(refrescarGastos, e => { pix.disabled = false; mostrarToast('Não consegui registrar: ' + e.message); setTimeout(esconderToast, 6000); });
     }
     const linha = ev.target.closest('[data-gasto]');
     if (linha) abrirGasto(linha.dataset.gasto);

@@ -65,7 +65,7 @@ function graficoCurvaMes(ym) {
     const dia = +String(m.date).slice(8,10);
     if (dia >= 1 && dia <= ultimoDia) {
       if (m.kind === 'income') porDia[dia] += (+m.amount||0);
-      if (m.kind === 'expense') porDia[dia] += (+m.amount||0);
+      if (m.kind === 'expense') porDia[dia] += valorMes(m);
     }
   }
   let acumulado = 0;
@@ -149,8 +149,8 @@ function abrirAvisos() {
   };
   dlg.querySelectorAll('[data-mov]').forEach(b => b.onclick = () => editarMov(b.dataset.mov));
   dlg.querySelectorAll('[data-dispensar]').forEach(b => b.onclick = () => dispensar([b.dataset.dispensar]));
-  $('#avisos-limpar', dlg).onclick = () => {
-    if (confirm('Dispensar os ' + avisos.length + ' avisos?')) dispensar(avisos.map(a => a.id));
+  $('#avisos-limpar', dlg).onclick = async () => {
+    if (await confirmar('Dispensar os ' + avisos.length + ' avisos?')) dispensar(avisos.map(a => a.id));
   };
 }
 function htmlAvisosInicio() {
@@ -174,7 +174,7 @@ function gastosPorCategoria(doMes) {
   const porCat = {};
   for (const m of doMes) {
     if (m.kind !== 'expense') continue;
-    porCat[m.category] = (porCat[m.category] || 0) - (+m.amount||0);
+    porCat[m.category] = (porCat[m.category] || 0) - valorMes(m);
   }
   return Object.entries(porCat).filter(([,v]) => v > 0).sort((a,b) => b[1]-a[1]);
 }
@@ -221,7 +221,7 @@ function projecaoMes(ym) {
     if (!c.paga && String(c.vencimento).startsWith(ym)) itens.contas.push([c.descricao, Math.abs(+c.valor || 0)]);
   const contasMes = soma(itens.contas.map(x => x[1]));
   for (const m of lancado.doMes)
-    if (m.kind === 'expense') itens.lancado.push([descBonita(m.desc) || 'Gasto', -(+m.amount || 0)]);
+    if (m.kind === 'expense') itens.lancado.push([descBonita(m.desc) || 'Gasto', -valorMes(m)]);
   const jaLancado = Math.max(0, lancado.despesas);
   const total = jaLancado + parcelas + contasMes + recorrentes;
   const salario = salarioPrevisto();
@@ -260,7 +260,7 @@ async function escolherFoto(arquivo) {
     dados.fotoPerfil = tela.toDataURL('image/jpeg', .82);
     await salvar();
     render();
-  } catch { alert('Não consegui abrir essa imagem. Tente outra foto.'); }
+  } catch { avisar('Não consegui abrir essa imagem. Tente outra foto.'); }
   finally { URL.revokeObjectURL(url); }
 }
 function telaInicio() {
@@ -386,7 +386,7 @@ function linhaMov(m) {
   return `<div class="mov" data-id="${esc(m.id)}" role="button" tabindex="0">
     ${ladrilhoMov(m)}
     <div><div class="desc">${esc(descBonita(m.desc) || '(sem descrição)')}</div>
-    <div class="info">${esc(nomeCat(m.category))} · ${esc(nomeConta(m.account))}${m.kind==='neutral'?' · neutro':''}${m._dividido?` · <span class="pos">dividido com ${esc(m._dividido)}</span>`:''}</div></div>
+    <div class="info">${esc(nomeCat(m.category))} · ${esc(nomeConta(m.account))}${m.kind==='neutral'?' · neutro':''}${m._dividido?` · <span class="pos">dividido com ${esc(m._dividido)}${m._parteMinha != null ? ' · sua parte ' + fmt(+m._parteMinha) : ''}</span>`:''}</div></div>
     <div class="valor ${cls}">${fmt(v)}${m.parc ? `<span class="parc">${esc(String(m.parc).replace('/', ' de '))}</span>` : ''}</div>
   </div>`;
 }

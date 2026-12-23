@@ -40,7 +40,7 @@ function passosTour() {
   if (generica) {
     passos.push(
       { view: 'ajustes', seletor: '#atualizacao-status', titulo: 'Atualização do app',
-        texto: 'Quando houver versão nova, ela aparece aqui. Com o token ativado, atualizar é um toque; se quiser, ligue a atualização automática nas Automações.' },
+        texto: 'A tela do app se atualiza sozinha ao fechar e reabrir. Quando uma versão mexer no servidor da sua cópia, o aviso aparece aqui com o que fazer.' },
       { view: 'ajustes', seletor: null, titulo: 'Modo Muse',
         texto: 'Se você usa o Muse, dá para ligar seu assistente ao Financeiro para ler resumos, sugerir categorias e criar regras com sua aprovação. O passo a passo está no README do projeto.' });
   }

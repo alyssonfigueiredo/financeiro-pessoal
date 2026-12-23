@@ -206,9 +206,11 @@ async function sincronizar(env, dias, origem = 'app') {
    só na conta dele), com CF_ACCOUNT_ID e CF_PAGES_PROJECT como variáveis.
    O token nunca vai ao navegador nem aparece em resposta ou log. O deploy
    não mexe em variáveis, secrets, bindings nem no banco D1: só troca os
-   arquivos do app. Nada atualiza sem o toque: conferir é leitura, publicar
-   é só pelo botão nos Ajustes, atrás do Access e do e-mail permitido. */
-const VERSAO_ATUAL = '2.0.23';
+   arquivos do app. Conferir é leitura; publicar é pelo botão nos Ajustes ou
+   pela atualização automática, atrás do Access e do e-mail permitido.
+   Desde a v2.0.23 isto só é preciso quando a versão nova mexe no servidor
+   (servidor_minimo no versao.json): a tela vem sozinha da release. */
+const VERSAO_ATUAL = '2.0.24';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],
@@ -273,9 +275,18 @@ async function ultimaRelease(forcar = false) {
 }
 async function conferirAtualizacao(env, forcar = false) {
   const rel = await ultimaRelease(forcar);
+  if (forcar) cacheVersaoOficial = null;
+  let oficial = null;
+  try { oficial = await versaoOficial(); } catch {}
+  const servidorMinimo = oficial && oficial.tag === rel.tag ? oficial.servidorMinimo : rel.versao;
+  // temNova = precisa publicar o servidor. Versão que só muda a tela chega
+  // sozinha ao abrir, sem token, e não dispara publicação.
+  const precisaServidor = compararVersoes(servidorMinimo, VERSAO_ATUAL) > 0;
   return {
-    ok: true, versaoAtual: VERSAO_ATUAL, versaoDisponivel: rel.versao, tag: rel.tag,
-    temNova: compararVersoes(rel.versao, VERSAO_ATUAL) > 0,
+    ok: true, versaoAtual: VERSAO_ATUAL, versaoServidor: VERSAO_ATUAL,
+    versaoDisponivel: rel.versao, tag: rel.tag, servidorMinimo,
+    temNova: precisaServidor, precisaServidor,
+    telaFixada: await telaFixada(env),
     configurado: atualizacaoConfigurada(env), releaseUrl: rel.url
   };
 }
@@ -881,7 +892,23 @@ function compSaldoParceiro(e, parceiroId, grupoId) {
     if (grupoId && ev.grupoId !== grupoId) continue;
     saldo += ev.pagador === 'eu' ? (ev.restanteOutro ?? ev.parteOutro) : -(ev.restanteMinha ?? ev.parteMinha);
   }
+  // Pagamento a mais fica como crédito: positivo, a pessoa me deve; negativo, eu devo.
+  if (!grupoId) saldo += +(e.parceiros.find(p => p.id === parceiroId)?.credito) || 0;
   return Math.round(saldo * 100) / 100;
+}
+// Grupo que chegou de outra pessoa diz quantas pessoas tem e o nome das outras.
+// Quem tem o mesmo nome entre os meus pareados entra sozinho; o resto falta parear.
+const compNomeChave = s => String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function compMembrosGrupo(e, g) {
+  const ids = [...g.parceiroIds];
+  const sobram = [];
+  for (const nome of g.outros || []) {
+    const p = e.parceiros.find(x => x.ativo && compNomeChave(x.nome) === compNomeChave(nome));
+    if (p) { if (!ids.includes(p.id)) ids.push(p.id); } else sobram.push(nome);
+  }
+  const ativos = ids.filter(id => e.parceiros.some(p => p.id === id && p.ativo)).length;
+  const faltam = g.pessoas ? Math.max(0, g.pessoas - 1 - ativos) : 0;
+  return { ids, faltam, faltamNomes: faltam ? sobram.slice(0, faltam) : [] };
 }
 function compResumo(e) {
   const parceiros = e.parceiros.map(p => ({ id: p.id, nome: p.nome, ativo: p.ativo,
@@ -893,10 +920,11 @@ function compResumo(e) {
     const soma = unicos.reduce((s, ev) => s + ev.total, 0);
     const porDia = {};
     for (const ev of unicos) porDia[ev.data] = (porDia[ev.data] || 0) + ev.total;
-    return { ...g, totalGasto: soma,
+    const mg = compMembrosGrupo(e, g);
+    return { ...g, parceiroIds: mg.ids, faltam: mg.faltam, faltamNomes: mg.faltamNomes, totalGasto: soma,
       porDia, dias: Object.keys(porDia).length,
       mediaDia: Object.keys(porDia).length ? soma / Object.keys(porDia).length : 0,
-      saldo: g.parceiroIds.reduce((s, id) => s + compSaldoParceiro(e, id, g.id), 0),
+      saldo: mg.ids.reduce((s, id) => s + compSaldoParceiro(e, id, g.id), 0),
       eventos: unicos.length };
   });
   // Todo gasto em aberto vai para a tela, para a lista fechar com o saldo; do
@@ -1147,6 +1175,14 @@ function compAlocarAcerto(e, parceiroId, valor, pagadorAcerto) {
   // pagadorAcerto 'outro': ele me pagou, baixa o que ele me devia.
   // 'eu': eu paguei, baixa o que eu devia.
   let restante = Math.round(valor * 100) / 100;
+  const par = e.parceiros.find(p => p.id === parceiroId);
+  const r2 = v => Math.round(v * 100) / 100;
+  // Primeiro abate o crédito que já existia no sentido deste pagamento.
+  if (par) {
+    const c = +par.credito || 0;
+    const usa = pagadorAcerto === 'eu' ? Math.min(Math.max(-c, 0), restante) : Math.min(Math.max(c, 0), restante);
+    if (usa > 0) { par.credito = r2(c + (pagadorAcerto === 'eu' ? usa : -usa)); restante = r2(restante - usa); }
+  }
   const alvos = e.eventos.filter(ev => ev.parceiroId === parceiroId && ev.tipo === 'gasto'
     && ev.status === 'pendente' && ev.pagador === (pagadorAcerto === 'outro' ? 'eu' : 'outro'))
     .sort((a, b) => String(a.data).localeCompare(String(b.data)));
@@ -1159,6 +1195,8 @@ function compAlocarAcerto(e, parceiroId, valor, pagadorAcerto) {
     restante = Math.round((restante - baixa) * 100) / 100;
     if (ev[campo] <= 0) ev.status = 'pago';
   }
+  // O que passou do devido não some: vira crédito a favor de quem pagou.
+  if (par && restante > 0) par.credito = r2((+par.credito || 0) + (pagadorAcerto === 'eu' ? restante : -restante));
   return restante;
 }
 const COMP_CORPO_MAX = 16384;
@@ -1224,7 +1262,7 @@ async function rotaCompartilhadoPeer(request, env, url) {
   if (assinatura !== await compAssinar(parceiro.segredo, texto))
     return json({ ok: false, erro: 'assinatura inválida' }, 401);
   // Pergunta do outro app: o que esta versão sabe receber.
-  if (corpo.tipo === 'recursos') return json({ ok: true, recursos: ['pagou-outro', 'ajuste'] });
+  if (corpo.tipo === 'recursos') return json({ ok: true, recursos: ['pagou-outro', 'ajuste', 'acerto-pago'] });
   if (['gasto-ajuste-pedido', 'gasto-ajuste-resposta', 'gasto-recusado', 'gasto-cancelado'].includes(corpo.tipo)) {
     const { r } = await compMudar(env.DB, est => compReceberAjuste(est, parceiro.id, corpo));
     return json(r.corpo, r.status || 200);
@@ -1248,6 +1286,12 @@ async function rotaCompartilhadoPeer(request, env, url) {
       if (!g) { g = { id: compId('grupo'), nome: String(corpo.grupoNome).slice(0, 60),
         teto: +corpo.grupoTeto || 0, parceiroIds: [parceiro.id] }; e.grupos.push(g); }
       if (!g.parceiroIds.includes(parceiro.id)) g.parceiroIds.push(parceiro.id);
+      const n = Math.floor(+corpo.grupoPessoas);
+      if (n >= 2 && n <= 30) {
+        g.pessoas = Math.max(g.pessoas || 0, n);
+        g.outros = [...new Set([...(g.outros || []), ...(Array.isArray(corpo.grupoOutros) ? corpo.grupoOutros : [])
+          .filter(x => typeof x === 'string' && x.trim()).map(x => x.trim().slice(0, 40))])].slice(0, 29);
+      }
       grupoId = g.id;
     }
     // Itens do cupom, do ponto de vista de quem recebe: 'r' é de quem mandou.
@@ -1273,6 +1317,21 @@ async function rotaCompartilhadoPeer(request, env, url) {
     e.eventos.push({ id: String(corpo.eventoId), parceiroId: parceiro.id, tipo: 'acerto',
       descricao: 'Acerto pago para ' + parceiro.nome, data: String(corpo.data || '').slice(0, 10),
       total: valor, parteMinha: valor, parteOutro: 0, pagador: 'eu',
+      status: 'pago', envio: 'recebido', criadoEm: new Date().toISOString() });
+    await compSalvar(env.DB, e);
+    return json({ ok: true, registrado: true });
+  }
+  // "Já paguei" do outro lado: baixa aqui o que a pessoa me devia.
+  if (corpo.tipo === 'acerto-pago') {
+    if (e.eventos.some(ev => ev.id === corpo.eventoId))
+      return json({ ok: true, repetido: true });
+    const valor = +corpo.valor;
+    if (!Number.isFinite(valor) || !(valor > 0))
+      return json({ ok: false, erro: 'valor do acerto inválido' }, 400);
+    compAlocarAcerto(e, parceiro.id, valor, 'outro');
+    e.eventos.push({ id: String(corpo.eventoId), parceiroId: parceiro.id, tipo: 'acerto',
+      descricao: parceiro.nome + ' avisou que pagou', data: String(corpo.data || '').slice(0, 10),
+      total: valor, parteMinha: 0, parteOutro: valor, pagador: 'outro',
       status: 'pago', envio: 'recebido', criadoEm: new Date().toISOString() });
     await compSalvar(env.DB, e);
     return json({ ok: true, registrado: true });
@@ -1353,6 +1412,16 @@ async function rotaCompartilhadoDono(request, env, url) {
     }
     return json({ ok: true, resultados, resumo: compResumo(e) });
   }
+  if (url.pathname === '/api/compartilhado/grupo' && request.method === 'POST' && corpo.grupoId) {
+    // Incluir no grupo alguém já pareado (o nome daqui pode ser diferente do que veio no aviso).
+    const grupo = e.grupos.find(g => g.id === corpo.grupoId);
+    const p = e.parceiros.find(x => x.id === corpo.incluirId && x.ativo);
+    if (!grupo || !p) return json({ ok: false, erro: 'grupo ou pessoa não encontrada' }, 404);
+    if (!grupo.parceiroIds.includes(p.id)) grupo.parceiroIds.push(p.id);
+    if (corpo.noLugarDe) grupo.outros = (grupo.outros || []).filter(n => n !== corpo.noLugarDe);
+    await compSalvar(env.DB, e);
+    return json({ ok: true, resumo: compResumo(e) });
+  }
   if (url.pathname === '/api/compartilhado/grupo' && request.method === 'POST') {
     const nome = String(corpo.nome || '').trim().slice(0, 60);
     const ids = (corpo.parceiroIds || []).filter(id => e.parceiros.some(p => p.id === id && p.ativo));
@@ -1391,7 +1460,14 @@ async function rotaCompartilhadoDono(request, env, url) {
     if (corpo.grupoId) {
       grupo = e.grupos.find(g => g.id === corpo.grupoId);
       if (!grupo) return json({ ok: false, erro: 'grupo não encontrado' }, 404);
+      const mg = compMembrosGrupo(e, grupo);
+      grupo.parceiroIds = mg.ids;
       alvos = grupo.parceiroIds.map(id => e.parceiros.find(p => p.id === id && p.ativo)).filter(Boolean);
+      // Grupo incompleto deste lado repartiria por menos gente: não divide até parear com todos.
+      if (mg.faltam)
+        return json({ ok: false, grupoIncompleto: true, erro: 'O grupo ' + grupo.nome + ' tem ' + grupo.pessoas +
+          ' pessoas e falta você parear com ' + (mg.faltamNomes.length === mg.faltam ? mg.faltamNomes.join(', ') : mg.faltam + ' delas') +
+          '. Pareie em Dividir, Pessoas e grupos, e inclua no grupo. Nada foi lançado.' }, 409);
     } else {
       const p = e.parceiros.find(x => x.id === corpo.parceiroId && x.ativo);
       if (p) alvos = [p];
@@ -1399,8 +1475,10 @@ async function rotaCompartilhadoDono(request, env, url) {
     if (!alvos.length) return json({ ok: false, erro: 'pareie com a pessoa antes, em Dividir, Pessoas' }, 400);
     const pessoas = alvos.length + 1;
     const parteIgual = Math.round(total / pessoas * 100) / 100;
+    // No grupo, o centavo que sobra do arredondamento fica com quem pagou.
     const parteMinha = corpo.parteMinha != null && !grupo
-      ? Math.round(+corpo.parteMinha * 100) / 100 : parteIgual;
+      ? Math.round(+corpo.parteMinha * 100) / 100
+      : grupo && !outroPagou ? Math.round((total - parteIgual * alvos.length) * 100) / 100 : parteIgual;
     const criados = [];
     const itens = grupo ? null : compItens(corpo.itens, { eu: 'eu', outro: 'outro', meio: 'meio' });
     const gastoId = compId('rateio');
@@ -1424,7 +1502,8 @@ async function rotaCompartilhadoDono(request, env, url) {
         eventoId: ev.id, descricao: ev.descricao, data: ev.data, total,
         parteRemetente: parteMinha, parteDestinatario: parteOutro,
         ...(itens ? { itens: itens.map(it => ({ n: it.n, v: it.v, q: { eu: 'r', outro: 'd', meio: 'm' }[it.q] })) } : {}),
-        grupoNome: grupo?.nome || null, grupoTeto: grupo?.teto || 0 });
+        grupoNome: grupo?.nome || null, grupoTeto: grupo?.teto || 0,
+        ...(grupo ? { grupoPessoas: alvos.length + 1, grupoOutros: alvos.filter(a => a.id !== parceiro.id).map(a => a.nome) } : {}) });
     }
     await compProcessarFila(env, e, true);
     await compSalvar(env.DB, e);
@@ -1479,6 +1558,20 @@ async function rotaCompartilhadoDono(request, env, url) {
       compEnfileirar(e, parceiro.id, { tipo: 'acerto', parId: parceiro.id,
         eventoId: ev.id, valor, data: ev.data });
       await compProcessarFila(env, e, true);
+    } else {
+      // "Já paguei" também avisa o outro lado, se o app de lá entende o aviso;
+      // em app antigo fica só aqui, como antes, e a outra pessoa toca em Recebi.
+      let recursos = parceiro.recursos || [];
+      if (!recursos.includes('acerto-pago')) {
+        const rr = await compPostar(parceiro.url, parceiro.segredo, { tipo: 'recursos', parId: parceiro.id });
+        if (rr.ok) { recursos = (rr.data.recursos || []).filter(x => typeof x === 'string').slice(0, 20); parceiro.recursos = recursos; }
+      }
+      if (recursos.includes('acerto-pago')) {
+        ev.envio = 'pendente';
+        compEnfileirar(e, parceiro.id, { tipo: 'acerto-pago', parId: parceiro.id,
+          eventoId: ev.id, valor, data: ev.data });
+        await compProcessarFila(env, e, true);
+      }
     }
     await compSalvar(env.DB, e);
     return json({ ok: true, resumo: compResumo(e) });
@@ -1578,11 +1671,109 @@ async function conferirAcesso(request, env) {
   return { email: cabecalho, protegido: false };
 }
 
+/* ---------- Tela servida direto da release ----------
+   A tela (index.html, sw.js, manifest, ícones) vem da release oficial do
+   repositório público, sem deploy e sem token. O servidor (este arquivo)
+   continua sendo o instalado: mudança nele ainda pede uma publicação.
+   versao.json da main diz qual tag servir e o servidor mínimo que a tela
+   dessa tag pede (servidor_minimo). Se o GitHub falhar, o arquivo não
+   conferir ou a tela pedir um servidor mais novo, vale a tela instalada
+   (env.ASSETS), igual à de antes. O dono pode travar a tela numa versão. */
+const TELA_ARQUIVOS = {
+  '/': ['index.html', 'text/html; charset=utf-8'],
+  '/index.html': ['index.html', 'text/html; charset=utf-8'],
+  '/sw.js': ['sw.js', 'application/javascript'],
+  '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
+  '/icons/icon-192.png': ['icons/icon-192.png', 'image/png'],
+  '/icons/icon-512.png': ['icons/icon-512.png', 'image/png'],
+  '/icons/apple-touch-icon.png': ['icons/apple-touch-icon.png', 'image/png']
+};
+// O _headers não vale para resposta montada aqui, então repete os mesmos.
+const TELA_CABECALHOS = {
+  'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+  'X-Frame-Options': 'DENY',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()'
+};
+const TAG_VALIDA = /^v\d+\.\d+\.\d+$/;
+let cacheVersaoOficial = null;
+async function versaoOficial() {
+  if (cacheVersaoOficial && Date.now() - cacheVersaoOficial.quando < 5 * 60 * 1000) {
+    return cacheVersaoOficial.dados;
+  }
+  const res = await fetch('https://raw.githubusercontent.com/' + REPO_OFICIAL + '/main/versao.json',
+    { headers: { 'User-Agent': 'financeiro-pessoal' }, cf: { cacheTtl: 300 } });
+  if (!res.ok) throw new Error('versao.json HTTP ' + res.status);
+  const d = await res.json();
+  if (!TAG_VALIDA.test(d.tag || '')) throw new Error('versao.json sem tag válida');
+  const dados = { tag: d.tag, versao: d.tag.slice(1),
+    servidorMinimo: String(d.servidor_minimo || d.tag.slice(1)) };
+  cacheVersaoOficial = { dados, quando: Date.now() };
+  return dados;
+}
+async function telaFixada(env) {
+  if (!env.DB) return null;
+  const linha = await env.DB.prepare(
+    "SELECT valor FROM config_tela WHERE chave = 'fixar'").first().catch(() => null);
+  return linha && TAG_VALIDA.test(linha.valor) ? linha.valor : null;
+}
+// Qual tela esta cópia mostra agora e por quê.
+async function telaAlvo(env) {
+  const fixada = await telaFixada(env);
+  let oficial = null;
+  try { oficial = await versaoOficial(); } catch {}
+  if (fixada) return { tag: fixada, fixada: true, oficial };
+  if (!oficial) return { tag: null, motivo: 'sem-github', oficial };
+  if (compararVersoes(VERSAO_ATUAL, oficial.servidorMinimo) < 0) {
+    return { tag: null, motivo: 'precisa-servidor', oficial };
+  }
+  return { tag: oficial.tag, oficial };
+}
+async function servirTela(request, env, url) {
+  const arq = TELA_ARQUIVOS[url.pathname];
+  if (!arq || request.method !== 'GET') return env.ASSETS.fetch(request);
+  try {
+    const alvo = await telaAlvo(env);
+    if (!alvo.tag) return env.ASSETS.fetch(request);
+    // Endereço de tag não muda: cache longo no Cloudflare, poucas idas ao GitHub.
+    const res = await fetch('https://raw.githubusercontent.com/' + REPO_OFICIAL + '/' +
+      alvo.tag + '/' + arq[0], { headers: { 'User-Agent': 'financeiro-pessoal' },
+      cf: { cacheTtl: 86400, cacheEverything: true } });
+    if (!res.ok) return env.ASSETS.fetch(request);
+    const corpo = await res.arrayBuffer();
+    if (arq[0] === 'index.html') {
+      const v = (new TextDecoder().decode(corpo).match(/VERSAO_APP\s*=\s*'([^']+)'/) || [])[1];
+      if ('v' + v !== alvo.tag) return env.ASSETS.fetch(request); // arquivo não confere
+    }
+    const h = new Headers(TELA_CABECALHOS);
+    h.set('Content-Type', arq[1]);
+    h.set('Cache-Control', 'no-cache');
+    h.set('X-Financeiro-Tela', alvo.tag);
+    return new Response(corpo, { status: 200, headers: h });
+  } catch {
+    return env.ASSETS.fetch(request); // GitHub fora: tela instalada
+  }
+}
+async function fixarTela(env, tag) {
+  if (!env.DB) throw new Error('banco D1 não vinculado ao projeto');
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS config_tela (chave TEXT PRIMARY KEY, valor TEXT)').run();
+  if (!tag) {
+    await env.DB.prepare("DELETE FROM config_tela WHERE chave = 'fixar'").run();
+    return { ok: true, fixada: null };
+  }
+  if (!TAG_VALIDA.test(tag)) throw new Error('versão inválida');
+  // A tela fixada também precisa existir e conferir na tag oficial.
+  const bytes = await baixarArquivoDaTag(tag, 'index.html');
+  const v = (new TextDecoder().decode(bytes).match(/VERSAO_APP\s*=\s*'([^']+)'/) || [])[1];
+  if ('v' + v !== tag) throw new Error('a versão ' + tag + ' não confere no repositório oficial');
+  await env.DB.prepare("INSERT OR REPLACE INTO config_tela (chave, valor) VALUES ('fixar', ?)").bind(tag).run();
+  return { ok: true, fixada: tag };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) {
-      return env.ASSETS.fetch(request);
+      return servirTela(request, env, url);
     }
     if (url.pathname === '/api/muse/compartilhado/webhook' && request.method === 'POST') {
       try { return await rotaCompartilhadoPeer(request, env, url); }
@@ -1632,6 +1823,12 @@ export default {
       }
       if (url.pathname === '/api/atualizar' && request.method === 'POST') {
         return json(await atualizarApp(env));
+      }
+      if (url.pathname === '/api/tela/fixar' && request.method === 'POST') {
+        const corpo = await request.json().catch(() => ({}));
+        let tag = corpo.versao ? String(corpo.versao) : null;
+        if (tag && !tag.startsWith('v')) tag = 'v' + tag;
+        return json(await fixarTela(env, tag));
       }
       if (url.pathname === '/api/voltar' && request.method === 'POST') {
         const corpo = await request.json().catch(() => ({}));

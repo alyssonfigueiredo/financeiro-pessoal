@@ -119,6 +119,7 @@ main{max-width:560px;margin:0 auto;padding:4px 16px 24px}
 .lk{min-height:44px;padding:0 2px;display:inline-flex;align-items:center;gap:6px;background:none;border:0;color:var(--acc-text);
   font-weight:600;font-size:14px;line-height:1.2;font-family:inherit;cursor:pointer;text-decoration:none;text-align:left}
 .lk.c{width:100%;justify-content:center}
+#avisos-todos{margin-top:4px}
 .secao-titulo{font-size:18px;font-weight:650;letter-spacing:-.02em;margin:18px 4px 10px;color:var(--ink)}
 .pos{color:var(--pos)} .neg{color:var(--neg)} .amb{color:var(--warn)}
 .small{font-size:13px;color:var(--ink2);line-height:1.5}
@@ -403,6 +404,14 @@ dialog{margin:auto auto 0;width:min(100%,520px);max-width:100%;max-height:88vh;m
   box-shadow:0 -24px 60px rgba(0,0,0,.45)}
 dialog::before{content:"";display:block;width:40px;height:4px;margin:0 auto 16px;border-radius:2px;background:var(--line2)}
 dialog::backdrop{background:rgba(4,6,9,.62)}
+dialog::before{margin-bottom:46px}
+#dlg2::before{margin-bottom:16px}
+.dlg2-texto{margin:0 0 14px;font-size:16px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
+#dlg2 input,#dlg2 textarea{width:100%;margin:0}
+.dlg-x-cx{position:sticky;top:0;height:0;z-index:3}
+.dlg-x{position:absolute;right:-6px;top:-52px;width:44px;height:44px;padding:0;border:0;border-radius:50%;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;background:var(--s3);color:var(--ink)}
+.dlg-x .ic{width:20px;height:20px}
 dialog h3{margin:0 0 6px;font-size:21px;font-weight:750;letter-spacing:-.03em}
 dialog .sub{color:var(--ink2);font-size:14px;margin-bottom:14px;line-height:1.5}
 dialog .aviso{margin:12px 0}
@@ -550,6 +559,7 @@ dialog:focus,dialog:focus-visible{outline:0}
   <button id="novo-lanc" aria-label="Novo lançamento"><span data-ic="mais"></span></button>
 </nav>
 <dialog id="dlg" tabindex="-1"></dialog>
+<dialog id="dlg2" tabindex="-1" aria-label="Aviso"></dialog>
 <script>
 'use strict';
 /* Financeiro Pessoal (PWA local-first), versão genérica.
@@ -624,10 +634,14 @@ function somarMes(ym, delta) {
   const d = new Date(a, m-1+delta, 1);
   return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0');
 }
+// Gasto dividido conta só a minha parte nos totais do mês; o Extrato e o saldo
+// da conta seguem com o valor cheio, que é o que saiu do banco.
+const valorMes = m => m.kind === 'expense' && m._parteMinha != null && (+m.amount || 0) < 0
+  ? -Math.min(Math.abs(+m.amount || 0), Math.max(0, +m._parteMinha || 0)) : (+m.amount || 0);
 function resumoMes(ym) {
   const doMes = movs().filter(m => String(m.date).startsWith(ym));
   const receitas = doMes.filter(m => m.kind === 'income').reduce((s,m) => s + (+m.amount||0), 0);
-  const despesas = -doMes.filter(m => m.kind === 'expense').reduce((s,m) => s + (+m.amount||0), 0);
+  const despesas = -doMes.filter(m => m.kind === 'expense').reduce((s,m) => s + valorMes(m), 0);
   return { receitas, despesas, saldo: receitas - despesas, qtd: doMes.length, doMes };
 }
 
@@ -937,7 +951,7 @@ function graficoCurvaMes(ym) {
     const dia = +String(m.date).slice(8,10);
     if (dia >= 1 && dia <= ultimoDia) {
       if (m.kind === 'income') porDia[dia] += (+m.amount||0);
-      if (m.kind === 'expense') porDia[dia] += (+m.amount||0);
+      if (m.kind === 'expense') porDia[dia] += valorMes(m);
     }
   }
   let acumulado = 0;
@@ -1021,8 +1035,8 @@ function abrirAvisos() {
   };
   dlg.querySelectorAll('[data-mov]').forEach(b => b.onclick = () => editarMov(b.dataset.mov));
   dlg.querySelectorAll('[data-dispensar]').forEach(b => b.onclick = () => dispensar([b.dataset.dispensar]));
-  $('#avisos-limpar', dlg).onclick = () => {
-    if (confirm('Dispensar os ' + avisos.length + ' avisos?')) dispensar(avisos.map(a => a.id));
+  $('#avisos-limpar', dlg).onclick = async () => {
+    if (await confirmar('Dispensar os ' + avisos.length + ' avisos?')) dispensar(avisos.map(a => a.id));
   };
 }
 function htmlAvisosInicio() {
@@ -1046,7 +1060,7 @@ function gastosPorCategoria(doMes) {
   const porCat = {};
   for (const m of doMes) {
     if (m.kind !== 'expense') continue;
-    porCat[m.category] = (porCat[m.category] || 0) - (+m.amount||0);
+    porCat[m.category] = (porCat[m.category] || 0) - valorMes(m);
   }
   return Object.entries(porCat).filter(([,v]) => v > 0).sort((a,b) => b[1]-a[1]);
 }
@@ -1093,7 +1107,7 @@ function projecaoMes(ym) {
     if (!c.paga && String(c.vencimento).startsWith(ym)) itens.contas.push([c.descricao, Math.abs(+c.valor || 0)]);
   const contasMes = soma(itens.contas.map(x => x[1]));
   for (const m of lancado.doMes)
-    if (m.kind === 'expense') itens.lancado.push([descBonita(m.desc) || 'Gasto', -(+m.amount || 0)]);
+    if (m.kind === 'expense') itens.lancado.push([descBonita(m.desc) || 'Gasto', -valorMes(m)]);
   const jaLancado = Math.max(0, lancado.despesas);
   const total = jaLancado + parcelas + contasMes + recorrentes;
   const salario = salarioPrevisto();
@@ -1132,7 +1146,7 @@ async function escolherFoto(arquivo) {
     dados.fotoPerfil = tela.toDataURL('image/jpeg', .82);
     await salvar();
     render();
-  } catch { alert('Não consegui abrir essa imagem. Tente outra foto.'); }
+  } catch { avisar('Não consegui abrir essa imagem. Tente outra foto.'); }
   finally { URL.revokeObjectURL(url); }
 }
 function telaInicio() {
@@ -1258,7 +1272,7 @@ function linhaMov(m) {
   return `<div class="mov" data-id="${esc(m.id)}" role="button" tabindex="0">
     ${ladrilhoMov(m)}
     <div><div class="desc">${esc(descBonita(m.desc) || '(sem descrição)')}</div>
-    <div class="info">${esc(nomeCat(m.category))} · ${esc(nomeConta(m.account))}${m.kind==='neutral'?' · neutro':''}${m._dividido?` · <span class="pos">dividido com ${esc(m._dividido)}</span>`:''}</div></div>
+    <div class="info">${esc(nomeCat(m.category))} · ${esc(nomeConta(m.account))}${m.kind==='neutral'?' · neutro':''}${m._dividido?` · <span class="pos">dividido com ${esc(m._dividido)}${m._parteMinha != null ? ' · sua parte ' + fmt(+m._parteMinha) : ''}</span>`:''}</div></div>
     <div class="valor ${cls}">${fmt(v)}${m.parc ? `<span class="parc">${esc(String(m.parc).replace('/', ' de '))}</span>` : ''}</div>
   </div>`;
 }
@@ -1374,7 +1388,9 @@ const escolhaNova = () => ({ pessoas: new Set(), grupo: '', modo: 'igual', valor
 // Quanto cada pessoa escolhida paga. "tudo", "valor" e "itens" só com uma pessoa.
 function partesDivisao(total, esc_) {
   const grupo = compGrupos().find(g => g.id === esc_.grupo);
-  const n = grupo ? grupo.parceiroIds.length : esc_.pessoas.size;
+  // Só conta quem continua pareado, como o servidor faz.
+  const ativosIds = new Set(compAtivos().map(p => p.id));
+  const n = grupo ? grupo.parceiroIds.filter(id => ativosIds.has(id)).length : esc_.pessoas.size;
   if (!n) return { n: 0, cada: 0 };
   if (n === 1 && !grupo && esc_.modo === 'tudo') return { n, cada: total };
   if (n === 1 && !grupo && esc_.modo === 'valor') return { n, cada: centavos(lerValor(esc_.valor)) };
@@ -1384,6 +1400,10 @@ function partesDivisao(total, esc_) {
   }
   return { n, cada: centavos(total / (n + 1)) };
 }
+
+const textoGrupoIncompleto = g => 'O grupo ' + g.nome + ' tem ' + g.pessoas + ' pessoas e falta você parear com ' +
+  (g.faltamNomes?.length === g.faltam ? g.faltamNomes.join(', ') : g.faltam + ' delas') +
+  '. Pareie em Pessoas e grupos e inclua no grupo para dividir aqui.';
 
 function htmlEscolha(esc_, total, comCupom) {
   const ativos = compAtivos();
@@ -1395,6 +1415,7 @@ function htmlEscolha(esc_, total, comCupom) {
   if (!uma) esc_.pagou = 'eu';
   const outro = uma && esc_.pagou === 'outro';
   const rotulo = t => '<div class="rotulo">' + t + '</div>';
+  const grupoSel = compGrupos().find(g => g.id === esc_.grupo);
   return '<div class="chips">' +
     ativos.map(x => chip('data-pessoa', x.id, x.nome, esc_.pessoas.has(x.id), avatar(x.nome, 'mini'))).join('') +
     compGrupos().map(g => chip('data-grupo', g.id, 'Grupo ' + g.nome, esc_.grupo === g.id, ic('pessoas'))).join('') +
@@ -1410,7 +1431,8 @@ function htmlEscolha(esc_, total, comCupom) {
         ' do cupom · conferir' : 'Ler o cupom') + '</button></div>' : '') +
     (uma && esc_.modo === 'valor' ? '<input class="valor-parte" inputmode="decimal" aria-label="Parte da outra pessoa" ' +
       'placeholder="' + (outro ? 'Sua parte' : 'Parte de ' + esc(nomes[0] || '')) + ' (R$)" value="' + esc(esc_.valor) + '">' : '') +
-    (p.n ? '<div class="resultado"><span>' + esc(outro ? 'Você deve a ' + (nomes[0] || '')
+    (grupoSel?.faltam ? '<p class="small" data-grupo-incompleto>' + esc(textoGrupoIncompleto(grupoSel)) + '</p>' : '') +
+    (p.n && !grupoSel?.faltam ? '<div class="resultado"><span>' + esc(outro ? 'Você deve a ' + (nomes[0] || '')
       : uma ? (nomes[0] || '') + ' te paga' : 'Cada pessoa te paga') +
       '</span><strong class="parte">' + fmt(p.cada) + '</strong></div>' : '');
 }
@@ -1452,11 +1474,40 @@ function ligarEscolha(caixa, esc_, total, mudou, abrirCupom) {
   return desenhar;
 }
 
+// Quanto do gasto continua meu depois desta divisão, para os totais do mês.
+// Só quando eu paguei: se a outra pessoa pagou, o gasto do banco não é este.
+function parteDividida(m, esc_, total) {
+  if (!m || esc_.pagou === 'outro') return null;
+  const p = partesDivisao(total, esc_);
+  const base = m._parteMinha != null ? +m._parteMinha : Math.abs(+m.amount || 0);
+  return { chave: esc_.chave, parte: centavos(Math.max(0, base - p.cada * p.n)) };
+}
+function marcarDividida(m, nomes, marca) {
+  m._dividido = nomes;
+  if (marca) { m._parteMinha = marca.parte; m._divChaves = [...(m._divChaves || []), marca.chave]; }
+}
+// Ajuste, recusa ou cancelamento mudam a parte dos outros: refaz a minha a partir dos gastos do Dividir.
+function sincronizarPartesDivididas(resumo) {
+  const porChave = {};
+  for (const ev of resumo?.eventos || []) if (ev.chave && ev.tipo === 'gasto') (porChave[ev.chave] = porChave[ev.chave] || []).push(ev);
+  let mudou = false;
+  for (const m of movs()) {
+    if (!m._divChaves?.length || !m._divChaves.every(c => porChave[c])) continue;
+    const outros = m._divChaves.flatMap(c => porChave[c])
+      .filter(ev => ev.pagador === 'eu' && ev.status !== 'recusado' && ev.status !== 'cancelado')
+      .reduce((s, ev) => s + (+ev.parteOutro || 0), 0);
+    const parte = centavos(Math.max(0, Math.abs(+m.amount || 0) - outros));
+    if (parte !== m._parteMinha) { m._parteMinha = parte; mudou = true; }
+  }
+  return mudou;
+}
 // Envia a divisão. Várias pessoas soltas viram um grupo (reaproveitado depois).
 async function enviarDivisao({ desc, data, total }, esc_) {
   const p = partesDivisao(total, esc_);
   if (!(total > 0)) throw new Error('Digite o valor do gasto.');
   if (!p.n) throw new Error('Escolha com quem dividir.');
+  const gInc = compGrupos().find(g => g.id === esc_.grupo);
+  if (gInc?.faltam) throw new Error(textoGrupoIncompleto(gInc));
   const porItem = p.n === 1 && !esc_.grupo && esc_.modo === 'itens';
   if (porItem && !esc_.cupom?.itens?.length) throw new Error('Leia o cupom ou marque os itens antes de dividir.');
   const corpo = { descricao: desc || 'Gasto dividido', data, total, chave: esc_.chave };
@@ -1630,18 +1681,18 @@ function telaConvidar() {
 async function cobrarPessoa(p) {
   const texto = textoAcertoCompartilhado(p);
   try { await navigator.clipboard.writeText(texto); mostrarToast('Texto copiado. Cole na conversa com ' + primeiroNome(p.nome) + '.'); setTimeout(esconderToast, 4000); }
-  catch { prompt('Copie o texto:', texto); }
+  catch { copiarNaMao(texto); }
 }
 async function acertarPessoa(p, botao) {
   const recebi = p.saldo > 0;
-  if (!confirm((recebi ? 'Registrar que ' + p.nome + ' te pagou ' : 'Registrar que você pagou ') +
+  if (!await confirmar((recebi ? 'Registrar que ' + p.nome + ' te pagou ' : 'Registrar que você pagou ') +
       fmt(Math.abs(p.saldo)) + (recebi ? '?' : ' para ' + p.nome + '?'))) return;
   if (botao) botao.disabled = true;
   try {
     const r = await apiSync(recebi ? '/api/compartilhado/acerto-pix' : '/api/compartilhado/acerto',
       { method: 'POST', body: JSON.stringify({ parceiroId: p.id, valor: Math.abs(p.saldo), data: hojeISO() }) });
     dados.compartilhadoResumo = r.resumo; await salvar(); fecharDlg(); render();
-  } catch (e) { if (botao) botao.disabled = false; alert('Não consegui registrar: ' + e.message); }
+  } catch (e) { if (botao) botao.disabled = false; avisar('Não consegui registrar: ' + e.message); }
 }
 // Com mais de uma pessoa na conta, pergunta de quem se trata.
 function escolherPessoa(titulo, lista, aoEscolher) {
@@ -1703,17 +1754,17 @@ function ligarDividirNovo() {
   valor.addEventListener('input', () => { if (!gasto()) rascunhoDividir.valor = valor.value; ajustarValorzao(valor); rotular(); redesenhar(); });
   botao.addEventListener('click', async () => {
     const m = gasto();
-    if (m?._dividido && !confirm('Este gasto já foi dividido com ' + m._dividido + '. Dividir de novo?')) return;
+    if (m?._dividido && !await confirmar('Este gasto já foi dividido com ' + m._dividido + '. Dividir de novo?')) return;
     botao.disabled = true;
     try {
-      const nomes = nomesDaEscolha(escolhaTela);
+      const nomes = nomesDaEscolha(escolhaTela), marca = parteDividida(m, escolhaTela, lerValor(valor.value));
       const aviso = await enviarDivisao({ desc: m ? m.desc : desc.value.trim(), data: m?.date || hojeISO(),
         total: lerValor(valor.value) }, escolhaTela);
-      if (m) { m._dividido = nomes; await salvar(); }
+      if (m) { marcarDividida(m, nomes, marca); await salvar(); }
       gastoEscolhido = ''; escolhaTela = escolhaNova(); rascunhoDividir = { desc: '', valor: '' };
       irPara('dividir');
       mostrarToast(aviso); setTimeout(esconderToast, 6000);
-    } catch (e) { botao.disabled = false; alert(e.message); }
+    } catch (e) { botao.disabled = false; avisar(e.message); }
   });
   if (cupomAoAbrir) { cupomAoAbrir = false; abrirCupom(); }
 }
@@ -1736,13 +1787,13 @@ function ligarTelaDividir() {
   });
   $('#perfil-desparear')?.addEventListener('click', async ev => {
     const b = ev.currentTarget, p = parceiroPorId(b.dataset.par);
-    if (!p || !confirm('Desparear de ' + p.nome + '? O histórico continua aqui, ' +
+    if (!p || !await confirmar('Desparear de ' + p.nome + '? O histórico continua aqui, ' +
       'mas nenhum aviso novo atravessa entre os apps.')) return;
     b.disabled = true;
     try {
       await apiSync('/api/compartilhado/desparear', { method: 'POST', body: JSON.stringify({ parceiroId: p.id }) });
       await atualizarCompartilhado(false); irPara('dividir');
-    } catch (e) { b.disabled = false; alert('Não consegui desparear: ' + e.message); }
+    } catch (e) { b.disabled = false; avisar('Não consegui desparear: ' + e.message); }
   });
 }
 /* ---------- cupom: separa itens e valores do texto de um cupom ----------
@@ -2292,16 +2343,28 @@ function gastosComAtencao() {
 let gastosTodos = false;
 // Em cima, só o que pede resposta, um por vez; aparece apenas quando existe.
 function htmlGastosAtencao() {
-  const atencao = gastosComAtencao();
+  const pix = pixSugestoesCompartilhado();
+  const atencao = [...pix, ...gastosComAtencao()];
   if (!atencao.length) return '';
+  const pager = i => atencao.length > 1 ? '<button type="button" class="pager" aria-label="Próximo aviso"><span>' + (i + 1) + ' de ' + atencao.length + '</span></button>' : '';
   return '<div class="rotulo amb">Pede sua atenção</div>' + atencao.map((ev, i) => {
+    if (ev.mov) {
+      const curto = primeiroNome(ev.parceiro.nome), v = +ev.mov.amount, s = ev.parceiro.saldo;
+      return '<div class="alerta-item"' + (i ? ' hidden' : '') + '><div class="alerta-topo">' + avatar(ev.parceiro.nome) +
+        '<div class="item-meio"><strong>' + esc('Pix de ' + curto + ': é acerto?') + '</strong>' +
+        '<span class="small">' + fmt(v) + ' em ' + dataCurta(ev.mov.date) + ' · ' + esc(curto) + ' te deve ' + fmt(s) + '</span>' +
+        '<span class="small">' + esc(v < s ? 'Se for, baixa ' + fmt(v) + ' e fica ' + fmt(s - v) + ' em aberto.'
+          : 'Se for, zera a dívida e ' + fmt(v - s) + ' fica de crédito para ' + curto + '.') + '</span></div>' + pager(i) +
+        '</div><div class="acoes2"><button type="button" class="btn" data-pix-sim="' + esc(ev.mov.id) + '">É acerto</button>' +
+        '<button type="button" class="btn sec" data-pix-nao="' + esc(ev.mov.id) + '">Não é</button></div></div>';
+    }
     const curto = primeiroNome(compNome(ev.parceiroId)), ped = pedidoAberto(ev), [etq] = gastoEtiqueta(ev);
     const motivo = ped ? ped.motivo : ev.fim?.motivo;
     return '<div class="alerta-item"' + (i ? ' hidden' : '') + '><div class="alerta-topo">' + avatar(compNome(ev.parceiroId)) +
       '<div class="item-meio"><strong>' + esc(curto + (ped ? ' pediu ajuste' : ev.status === 'recusado' ? ' recusou um gasto' : ' cancelou um gasto')) + '</strong>' +
       '<span class="small">' + esc(ev.descricao) + ' · ' + fmt(ev.total) + ' <span class="etq amb">' + etq + '</span></span>' +
       (motivo ? '<span class="small citado">“' + esc(motivo) + '”</span>' : '') + '</div>' +
-      (atencao.length > 1 ? '<button type="button" class="pager" aria-label="Próximo aviso"><span>' + (i + 1) + ' de ' + atencao.length + '</span></button>' : '') +
+      pager(i) +
       '</div><div class="acoes2"><button type="button" class="btn" data-gasto="' + esc(ev.id) + '">' + (ped ? 'Responder' : 'Ver o que houve') + '</button></div></div>';
   }).join('');
 }
@@ -2359,6 +2422,12 @@ function ligarGastos() {
       const itens = [...caixa.querySelectorAll('.alerta-item')], i = itens.indexOf(pager.closest('.alerta-item'));
       itens[i].hidden = true; itens[(i + 1) % itens.length].hidden = false;
       return;
+    }
+    const pix = ev.target.closest('[data-pix-sim],[data-pix-nao]');
+    if (pix) {
+      pix.disabled = true;
+      return responderPixCompartilhado(pix.dataset.pixSim || pix.dataset.pixNao, Boolean(pix.dataset.pixSim))
+        .then(refrescarGastos, e => { pix.disabled = false; mostrarToast('Não consegui registrar: ' + e.message); setTimeout(esconderToast, 6000); });
     }
     const linha = ev.target.closest('[data-gasto]');
     if (linha) abrirGasto(linha.dataset.gasto);
@@ -2545,7 +2614,9 @@ function abrirGasto(id, modo) {
 /* ---------- diálogos: corrigir e lançar ---------- */
 function abrirDlg(html) {
   const dlg = $('#dlg');
-  dlg.innerHTML = html;
+  // Fechar sempre à mão, no topo, mesmo em janela mais alta que a tela.
+  dlg.innerHTML = '<div class="dlg-x-cx"><button type="button" class="dlg-x" aria-label="Fechar">' + ic('x') + '</button></div>' + html;
+  dlg.querySelector?.('.dlg-x')?.addEventListener('click', fecharDlg);
   if (!dlg.open) dlg.showModal();
   // O foco fica na janela, não no primeiro botão: nada aparece destacado sem a pessoa ter
   // escolhido, e o leitor de tela começa a ler do título.
@@ -2555,6 +2626,45 @@ function abrirDlg(html) {
   return dlg;
 }
 function fecharDlg() { $('#dlg').close(); }
+/* ---------- avisos e perguntas do próprio app, no lugar das caixas do sistema ---------- */
+// Uma por vez: a seguinte espera a anterior fechar.
+let filaJanela2 = Promise.resolve();
+function janela2(corpo, botoes, aoResponder, fechado) {
+  const mostrar = () => new Promise(resolve => {
+    const d = $('#dlg2');
+    if (!d?.showModal) return resolve(fechado);
+    d.innerHTML = corpo + '<div class="acoes2">' + botoes + '</div>';
+    let resp = fechado;
+    const campo = d.querySelector('input,textarea');
+    const sim = () => { resp = aoResponder(campo); d.close(); };
+    d.querySelector('[data-r="sim"]')?.addEventListener('click', sim);
+    d.querySelector('[data-r="nao"]')?.addEventListener('click', () => d.close());
+    if (campo?.tagName === 'INPUT') campo.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); sim(); } });
+    // Toque fora da janela fecha, como Cancelar.
+    d.onclick = ev => {
+      if (ev.target !== d) return;
+      const r = d.getBoundingClientRect();
+      if (ev.clientY < r.top || ev.clientY > r.bottom || ev.clientX < r.left || ev.clientX > r.right) d.close();
+    };
+    d.addEventListener('close', () => resolve(resp), { once: true });
+    d.showModal();
+    if (campo) { campo.focus(); campo.select?.(); } else d.focus?.({ preventScroll: true });
+  });
+  const p = filaJanela2.then(mostrar, mostrar);
+  filaJanela2 = p.catch(() => {});
+  return p;
+}
+const textoJanela2 = msg => '<p class="dlg2-texto">' + esc(msg) + '</p>';
+const avisar = msg => janela2(textoJanela2(msg), '<button type="button" class="btn" data-r="sim">OK</button>', () => undefined, undefined);
+const confirmar = (msg, rotulo) => janela2(textoJanela2(msg),
+  '<button type="button" class="btn sec" data-r="nao">Cancelar</button><button type="button" class="btn" data-r="sim">' + esc(rotulo || 'Confirmar') + '</button>',
+  () => true, false);
+const perguntar = (msg, valor) => janela2(textoJanela2(msg) + '<input aria-label="Resposta" value="' + esc(valor || '') + '">',
+  '<button type="button" class="btn sec" data-r="nao">Cancelar</button><button type="button" class="btn" data-r="sim">OK</button>',
+  campo => campo.value, null);
+const copiarNaMao = texto => janela2(textoJanela2('Não consegui copiar sozinho. Selecione e copie o texto:') +
+  '<textarea readonly rows="5" aria-label="Texto para copiar">' + esc(texto) + '</textarea>',
+  '<button type="button" class="btn" data-r="sim">Fechar</button>', () => undefined, undefined);
 
 function editarMov(id) {
   const m = movs().find(x => String(x.id) === String(id));
@@ -2565,7 +2675,8 @@ function editarMov(id) {
     <div class="ficha-topo">${ladrilhoMov(m)}<div><h3>${esc(descBonita(m.desc) || '(sem descrição)')}</h3>
       <div class="sub">${esc(String(m.date).split('-').reverse().join('/'))} · ${esc(nomeConta(m.account))} · ${esc(nomeCat(m.category))}</div></div>
       <strong>${fmt(+m.amount||0)}</strong></div>
-    ${m._dividido ? `<p class="small pos">Dividido com ${esc(m._dividido)}</p>` : ''}
+    ${m._dividido ? `<p class="small pos">Dividido com ${esc(m._dividido)}${m._parteMinha != null ? ' · sua parte ' + fmt(+m._parteMinha) + ' (é o que conta no mês)' : ''}</p>` : ''}
+    ${m._acertoDe ? `<p class="small">Acerto de ${esc(m._acertoDe)} no Dividir: não conta como receita, porque o gasto dividido já conta só a sua parte.</p>` : ''}
     ${m.kind === 'expense' ? `<div class="rotulo">Dividir com</div><div id="e-escolha"></div>
       <button class="btn" id="e-enviar" hidden>Dividir</button>` : ''}
     <details class="bloco" ${m.kind === 'expense' ? '' : 'open'}><summary>Editar categoria, meta ou apagar</summary>
@@ -2589,14 +2700,14 @@ function editarMov(id) {
     ligarEscolha(caixa, escolha, () => total, () => { enviar.hidden = !partesDivisao(total, escolha).n; });
     enviar.textContent = 'Dividir ' + fmt(total);
     enviar.onclick = async () => {
-      if (m._dividido && !confirm('Este gasto já foi dividido com ' + m._dividido + '. Dividir de novo?')) return;
+      if (m._dividido && !await confirmar('Este gasto já foi dividido com ' + m._dividido + '. Dividir de novo?')) return;
       enviar.disabled = true;
       try {
-        const nomes = nomesDaEscolha(escolha);
+        const nomes = nomesDaEscolha(escolha), marca = parteDividida(m, escolha, total);
         const aviso = await enviarDivisao({ desc: m.desc, data: m.date, total }, escolha);
-        m._dividido = nomes; await salvar(); fecharDlg(); render();
+        marcarDividida(m, nomes, marca); await salvar(); fecharDlg(); render();
         mostrarToast(aviso); setTimeout(esconderToast, 6000);
-      } catch (e) { enviar.disabled = false; alert(e.message); }
+      } catch (e) { enviar.disabled = false; avisar(e.message); }
     };
   }
   $('#e-fechar', dlg).onclick = fecharDlg;
@@ -2609,37 +2720,37 @@ function editarMov(id) {
     dados.config.catRules[normDesc(m.desc)] = m.category;
     await salvar(); fecharDlg();
     const semelhantes = parecidasCom(m).filter(x => x.category !== m.category || x.kind !== m.kind);
-    if (semelhantes.length && confirm('Aplicar esta correção também às ' + semelhantes.length +
+    if (semelhantes.length && await confirmar('Aplicar esta correção também às ' + semelhantes.length +
         ' movimentações parecidas com a mesma descrição? Dá para desfazer em Você, Automações e alertas.')) {
       const mudaram = await aplicarRetroativo(m, m.category, m.kind);
-      alert(mudaram + ' movimentações parecidas foram corrigidas junto.');
+      avisar(mudaram + ' movimentações parecidas foram corrigidas junto.');
     }
     render();
   };
   $('#e-meta', dlg).onclick = async () => {
     const metas = planejamento().metas;
-    if (!metas.length) { alert('Crie uma meta primeiro em Planejar.'); return; }
-    const escolha = prompt('Aporte para qual meta?\n' + metas.map((x, i) => (i + 1) + '. ' + x.nome).join('\n'));
+    if (!metas.length) { avisar('Crie uma meta primeiro em Planejar.'); return; }
+    const escolha = await perguntar('Aporte para qual meta?\n' + metas.map((x, i) => (i + 1) + '. ' + x.nome).join('\n'));
     if (escolha === null) return;
     const meta = metas[+(escolha.trim() || 1) - 1];
     if (!meta) return;
     try {
       const pr = aportarMeta(meta.id, Math.abs(+m.amount || 0), m.desc);
       await salvar(); fecharDlg(); render();
-      alert('Aporte registrado em ' + meta.nome + ': ' + fmt(pr.guardado) + ' guardado.');
-    } catch (e) { alert(e.message); }
+      avisar('Aporte registrado em ' + meta.nome + ': ' + fmt(pr.guardado) + ' guardado.');
+    } catch (e) { avisar(e.message); }
   };
   $('#e-dividir', dlg).onclick = async () => {
-    const nomes = prompt('Dividir com quem? Separe os nomes por vírgula. Sua parte entra na conta.');
+    const nomes = await perguntar('Dividir com quem? Separe os nomes por vírgula. Sua parte entra na conta.');
     if (!nomes) return;
     try {
       const divisao = dividirDespesa(m, nomes.split(','));
       await salvar(); fecharDlg(); irPara('planejar');
-      alert('Despesa dividida: cota de ' + fmt(divisao.cota) + ' por pessoa. Texto de cobrança pronto em Planejar.');
-    } catch (e) { alert(e.message); }
+      avisar('Despesa dividida: cota de ' + fmt(divisao.cota) + ' por pessoa. Texto de cobrança pronto em Planejar.');
+    } catch (e) { avisar(e.message); }
   };
   $('#e-apagar', dlg).onclick = async () => {
-    if (!confirm('Apagar esta movimentação?')) return;
+    if (!await confirmar('Apagar esta movimentação?')) return;
     dados.apagadas = [...(dados.apagadas || []), String(id)];
     dados.movimentacoes = movs().filter(x => String(x.id) !== String(id));
     await salvar(); fecharDlg(); render();
@@ -2681,7 +2792,7 @@ function novoLancamento(pre) {
   $('#n-foto', dlg).addEventListener('change', () => {
     const arquivo = $('#n-foto', dlg).files?.[0];
     if (!arquivo) return;
-    if (arquivo.size > 900000) { alert('Foto grande demais para guardar no lançamento. Use uma foto menor.'); return; }
+    if (arquivo.size > 900000) { avisar('Foto grande demais para guardar no lançamento. Use uma foto menor.'); return; }
     const leitor = new FileReader();
     leitor.onload = () => { comprovante = leitor.result;
       const previa = $('#n-foto-previa', dlg); previa.src = comprovante; previa.hidden = false; };
@@ -2690,7 +2801,7 @@ function novoLancamento(pre) {
   $('#n-salvar', dlg).onclick = async () => {
     const desc = $('#n-desc', dlg).value.trim();
     const valor = parseFloat($('#n-valor', dlg).value.replace(',', '.'));
-    if (!desc || !(valor > 0)) { alert('Preencha descrição e valor.'); return; }
+    if (!desc || !(valor > 0)) { avisar('Preencha descrição e valor.'); return; }
     dados.movimentacoes.push({
       id: 'manual-' + Date.now(),
       date: $('#n-data', dlg).value || hoje,
@@ -2775,6 +2886,8 @@ function parcelaAnterior(m, parc) {
   // mais, ou quando a pessoa corrigiu a anterior na mão.
   const nAnt = n - 1;
   if (nAnt >= 2 || ant._manual || ant._autoKind === false) return ant;
+  // Com a opção ligada, a parcela segue a categoria da anterior, como despesa.
+  if (parcelasNoMes() && ant.kind === 'expense') return ant;
   return null;
 }
 function ehContaCartao(m) {
@@ -2782,6 +2895,8 @@ function ehContaCartao(m) {
   return /cc|cartao/.test(m.account || '') || /cart/i.test(conta?.type || '') ||
     /cartao|gold|platinum|black|infinite/i.test(m.account_name || '');
 }
+// Opção em Você, Automações: cada parcela conta como despesa no mês da fatura em que aparece.
+const parcelasNoMes = () => Boolean(dados?.config?.parcelasNoMes);
 function parcelaAntiga(m) {
   const parc = extrairParcela(m);
   if (parc && !/^1\//.test(parc)) return true;
@@ -2833,7 +2948,8 @@ async function reclassificarAutomaticas() {
   if (mudaram) {
     dados.avisoReclassificacao = { qtd: mudaram, quando: new Date().toISOString() };
     await salvar();
-    mostrarToast(mudaram + ' movimentações foram reclassificadas: parcelas antigas ' +
+    mostrarToast(parcelasNoMes() ? mudaram + ' movimentações foram reclassificadas: cada parcela conta no mês da fatura.'
+      : mudaram + ' movimentações foram reclassificadas: parcelas antigas ' +
       'saíram das despesas e créditos em conta entraram como receita.');
     setTimeout(esconderToast, 9000);
   }
@@ -2843,7 +2959,7 @@ async function reclassificarAutomaticas() {
 function composicaoMesDados(ym) {
   ym = ym || mesAtual;
   const doMes = movs().filter(m => String(m.date).startsWith(ym));
-  const valor = m => +m.amount || 0;
+  const valor = valorMes;
   const somaSinal = f => doMes.filter(f).reduce((s, m) => s + valor(m), 0);
   const saidas = f => doMes.filter(m => f(m) && valor(m) < 0)
     .reduce((s, m) => s - valor(m), 0);
@@ -2913,8 +3029,9 @@ function htmlComposicaoMes() {
   if (c.faturaTransferSaidas > 0.005)
     detalhes += linha('Saídas neutras de fatura, transferência e aplicação',
       c.faturaTransferSaidas);
-  detalhes += '<p class="small">Parcela antiga não conta de novo: a compra já contou quando foi feita. ' +
-    'Compra parcelada nova conta uma vez, no mês da compra.' +
+  detalhes += '<p class="small">' + (parcelasNoMes() ? 'Cada parcela conta como despesa no mês da fatura em que aparece (opção ligada em Você, Automações e alertas).'
+    : 'Parcela antiga não conta de novo: a compra já contou quando foi feita. ' +
+    'Compra parcelada nova conta uma vez, no mês da compra.') +
     (aviso ? ' Na última correção automática, ' + aviso.qtd + ' movimentações foram ajustadas.' : '') +
     '</p>';
   if (c.neutros.length)
@@ -2998,9 +3115,11 @@ function classificarAuto(m) {
     // Parcela segue a classificação da parcela anterior da mesma compra.
     const parc = extrairParcela(m);
     const anterior = parc && !/^1\//.test(parc) ? parcelaAnterior(m, parc) : null;
-    if (anterior && anterior.category && anterior.kind) return { category: anterior.category, kind: anterior.kind };
+    const herda = anterior && anterior.category && anterior.kind &&
+      !(parcelasNoMes() && anterior.kind === 'neutral' && !anterior._manual && anterior._autoKind !== false);
+    if (herda) return { category: anterior.category, kind: anterior.kind };
   }
-  if (ehCartao && m.amount < 0 && parcelaAntiga(m)) {
+  if (ehCartao && m.amount < 0 && !parcelasNoMes() && parcelaAntiga(m)) {
     return { category: 'cartao', kind: 'neutral' };
   }
   let category = autocat(desc);
@@ -3186,11 +3305,11 @@ async function sincronizarAgora(silencioso = false) {
   const botao = $('#sync-agora');
   const textoBotao = botao?.textContent;
   if (botao) { botao.disabled = true; botao.textContent = 'Aguarde, atualizando...'; }
-  const avisar = texto => {
+  const avisarSinc = texto => {
     if (relogio) clearInterval(relogio);
     esconderToast();
     if (msg) { msg.textContent = texto; msg.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
-    if (!silencioso) alert(texto);
+    if (!silencioso) avisar(texto);
   };
   let mescladas = 0;
   try {
@@ -3215,7 +3334,7 @@ async function sincronizarAgora(silencioso = false) {
     await salvar();
     await baixarRegrasMuse();
     enviarEstado();
-    avisar(mescladas
+    avisarSinc(mescladas
       ? mescladas + ' movimentações novas entraram no app.'
       : 'Tudo atualizado, nenhuma movimentação nova.');
     if (mescladas) render();
@@ -3227,11 +3346,11 @@ async function sincronizarAgora(silencioso = false) {
     if (mescladas) {
       dados.ultimaSync = new Date().toISOString();
       await salvar().catch(() => {});
-      avisar(mescladas + ' movimentações novas entraram no app. A busca nova nos bancos não terminou (' +
+      avisarSinc(mescladas + ' movimentações novas entraram no app. A busca nova nos bancos não terminou (' +
         detalhe + '), toca em atualizar de novo daqui a pouco.');
       render();
     } else {
-      avisar('Não consegui sincronizar: ' + detalhe + '. Toca em atualizar de novo.');
+      avisarSinc('Não consegui sincronizar: ' + detalhe + '. Toca em atualizar de novo.');
     }
   } finally {
     sincronizando = false;
@@ -3293,34 +3412,48 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.23';
+const VERSAO_APP = '2.0.24';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
   const botao = $('#atualizar-app');
+  const versoes = $('#atualizacao-versoes');
+  const trava = $('#tela-fixar');
   if (!status) return;
   status.textContent = 'Conferindo se tem versão nova...';
   try {
     const r = await apiSync('/api/atualizacao');
-    if (!r.temNova) {
-      status.textContent = 'Você está na versão mais nova (' + r.versaoAtual + ').';
+    const servidor = r.versaoServidor || r.versaoAtual;
+    if (versoes) versoes.textContent = 'Tela: ' + VERSAO_APP + '. Servidor: ' + servidor + '.' +
+      (r.telaFixada ? ' A tela está travada na ' + r.telaFixada.replace(/^v/, '') + '.' : '');
+    if (trava) {
+      trava.hidden = false;
+      trava.dataset.acao = r.telaFixada ? 'soltar' : 'travar';
+      trava.textContent = r.telaFixada ? 'Voltar a seguir a versão mais nova' : 'Travar a tela nesta versão';
+    }
+    const precisaServidor = r.precisaServidor ?? r.temNova;
+    if (!precisaServidor) {
+      const telaAtras = !r.telaFixada && compararVersoesApp(r.versaoDisponivel, VERSAO_APP) > 0;
+      status.textContent = telaAtras
+        ? 'A versão ' + r.versaoDisponivel + ' chega sozinha: feche e reabra o app.'
+        : 'Você está na versão mais nova (' + VERSAO_APP + ').';
       if (botao) botao.hidden = true;
       return;
     }
     if (r.configurado) {
-      status.innerHTML = 'Tem versão nova: <strong>' + r.versaoDisponivel + '</strong> ' +
-        '(você está na ' + r.versaoAtual + '). Um toque publica a versão nova na sua cópia; ' +
+      status.innerHTML = 'A versão <strong>' + r.versaoDisponivel + '</strong> mexe no servidor da sua cópia ' +
+        '(o seu está na ' + servidor + '). Um toque publica o servidor novo; ' +
         'dados, conexões e senhas ficam como estão.';
       if (botao) { botao.hidden = false; botao.disabled = false; botao.textContent = 'Atualizar agora para a ' + r.versaoDisponivel; }
     } else {
-      status.innerHTML = 'Tem versão nova: <strong>' + r.versaoDisponivel + '</strong> ' +
-        '(você está na ' + r.versaoAtual + '), mas a atualização com um toque ainda não está ' +
-        'ativada nesta cópia. Para ativar uma única vez: no Cloudflare, crie um token em ' +
-        'My Profile, API Tokens, com as permissões <strong>Account, Cloudflare Pages, Edit</strong> e <strong>Account, Access: Apps and Policies, Edit</strong> ' +
-        'só na sua conta; no projeto Pages, Settings, Variables and secrets, guarde esse token como ' +
-        'secret <strong>CF_API_TOKEN</strong> e crie as variáveis <strong>CF_ACCOUNT_ID</strong> ' +
-        '(o ID da sua conta) e <strong>CF_PAGES_PROJECT</strong> (o nome do projeto), em produção; ' +
-        'publique uma vez para valer. Ou peça ao seu Muse. Depois disso, atualizar vira um toque aqui.';
+      status.innerHTML = 'A versão <strong>' + r.versaoDisponivel + '</strong> mexe no servidor da sua cópia ' +
+        '(o seu está na ' + servidor + '). As mudanças só de tela chegam sozinhas, mas esta precisa ' +
+        'de uma publicação. O jeito mais simples é rodar o instalador da versão nova ' +
+        '(<strong>python3 instalar.py</strong>, ou pedir ao seu Muse), que publica na mesma cópia sem apagar nada. ' +
+        'Se preferir um toque aqui, crie no Cloudflare um token em My Profile, API Tokens, com ' +
+        '<strong>Account, Cloudflare Pages, Edit</strong> e <strong>Account, Access: Apps and Policies, Edit</strong> ' +
+        'só na sua conta, e guarde no projeto Pages como secret <strong>CF_API_TOKEN</strong>, com as variáveis ' +
+        '<strong>CF_ACCOUNT_ID</strong> e <strong>CF_PAGES_PROJECT</strong>, em produção.';
       if (botao) botao.hidden = true;
     }
   } catch (e) {
@@ -3330,6 +3463,34 @@ async function verificarAtualizacao() {
       ? 'Não consegui conferir a versão nova agora: ' + e.message
       : 'Não consegui conferir a versão nova agora. Tento de novo depois, sem você precisar fazer nada.';
   }
+}
+function compararVersoesApp(a, b) {
+  const pa = String(a || '').split('.').map(n => parseInt(n, 10) || 0);
+  const pb = String(b || '').split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  }
+  return 0;
+}
+async function travarTela(versao) {
+  const r = await apiSync('/api/tela/fixar', { method: 'POST',
+    body: JSON.stringify({ versao: versao || null }) });
+  return r.fixada;
+}
+async function alternarTravaTela(ev) {
+  const botao = ev.currentTarget;
+  const soltar = botao.dataset.acao === 'soltar';
+  botao.disabled = true; botao.textContent = 'Aguarde...';
+  try {
+    await travarTela(soltar ? null : VERSAO_APP);
+    avisar(soltar
+      ? 'Pronto. A tela volta a seguir a versão mais nova. Feche e reabra o app.'
+      : 'Pronto. A tela fica na versão ' + VERSAO_APP + ' até você soltar aqui.');
+  } catch (e) {
+    avisar('Não consegui mudar agora: ' + e.message);
+  }
+  botao.disabled = false;
+  verificarAtualizacao();
 }
 async function atualizarAgoraApp() {
   if (atualizandoApp) return;
@@ -3412,13 +3573,16 @@ function telaAjustes() {
   </div>
   ${htmlAutomacoesAjustes()}
   <div class="card"><h2>Atualização do app</h2>
-    <p class="small">Versão instalada: ${VERSAO_APP}.</p>
+    <p class="small" id="atualizacao-versoes">Versão: ${VERSAO_APP}.</p>
     ${dados?.automacoes?.ultimoErroAtualizacao ? `<p class="small">A última atualização automática não foi. Motivo: ${esc(dados.automacoes.ultimoErroAtualizacao)}</p>` : ''}
     <p class="small" id="atualizacao-status">Conferindo se tem versão nova...</p>
     <button class="btn" id="atualizar-app" hidden>Atualizar agora</button>
-    <p class="small">Por padrão, o app se atualiza sozinho ao abrir quando há versão nova e o token está ativado, com aviso na tela. Dá para desligar no cartão Automações e voltar à versão anterior por lá.
-    Ela troca os arquivos do app na sua cópia do Cloudflare e preserva dados,
-    conexões, variáveis e senhas.</p>
+    <button class="btn sec" id="tela-fixar" hidden>Travar a tela nesta versão</button>
+    <p class="small">A tela do app vem direto da versão oficial e chega sozinha ao fechar e reabrir,
+    sem token. Só quando uma versão mexe no servidor da sua cópia é preciso publicar:
+    com o token ativado, o app faz isso sozinho ao abrir; sem ele, pelo instalador.
+    Dados, conexões, variáveis e senhas ficam como estão. Se a tela nova der problema,
+    trave ou volte a anterior aqui ou nas Automações.</p>
   </div>`;
 }
 
@@ -3581,7 +3745,7 @@ function detectarAvisos() {
   // Orçamento perto ou acima do limite no mês atual.
   const r = resumoMes(mesAtual || hojeISO().slice(0, 7));
   const porCat = {};
-  for (const m of r.doMes) if (m.kind === 'expense') porCat[m.category] = (porCat[m.category] || 0) - (+m.amount || 0);
+  for (const m of r.doMes) if (m.kind === 'expense') porCat[m.category] = (porCat[m.category] || 0) - valorMes(m);
   for (const c of categorias()) {
     if (!c.budget) continue;
     const gasto = porCat[c.id] || 0, pct = gasto / c.budget * 100;
@@ -3658,7 +3822,7 @@ function resumoSemanal() {
   const desde = new Date(Date.now() - 6 * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
   const semana = movs().filter(m => m.date >= desde && m.date <= ate);
   const receitas = semana.filter(m => m.kind === 'income').reduce((s, m) => s + (+m.amount || 0), 0);
-  const despesas = -semana.filter(m => m.kind === 'expense').reduce((s, m) => s + (+m.amount || 0), 0);
+  const despesas = -semana.filter(m => m.kind === 'expense').reduce((s, m) => s + valorMes(m), 0);
   const maiores = semana.filter(m => m.kind === 'expense')
     .sort((a, b) => (+a.amount || 0) - (+b.amount || 0)).slice(0, 3);
   return { desde, ate, receitas, despesas, saldo: receitas - despesas,
@@ -3814,7 +3978,7 @@ function ligarCategorias() {
       const categoria = criarCategoria($('#cat-nova-nome').value,
         $('#cat-nova-cor').value, $('#cat-nova-orcamento').value);
       await salvar(); render();
-      alert('Categoria "' + categoria.name + '" criada. Ela já aparece ao corrigir movimentações, nos filtros e no orçamento.');
+      avisar('Categoria "' + categoria.name + '" criada. Ela já aparece ao corrigir movimentações, nos filtros e no orçamento.');
     } catch (e) {
       ev.currentTarget.disabled = false; ev.currentTarget.textContent = 'Criar categoria';
       if (msg) msg.textContent = e.message;
@@ -3835,7 +3999,7 @@ function ligarCategorias() {
         try {
           editarCategoria(c.id, $('#ce-nome', dlg).value, $('#ce-cor', dlg).value, $('#ce-orcamento', dlg).value);
           await salvar(); fecharDlg(); render();
-        } catch (e) { alert(e.message); }
+        } catch (e) { avisar(e.message); }
       };
     }));
   document.querySelectorAll('.cat-excluir').forEach(b =>
@@ -3846,12 +4010,12 @@ function ligarCategorias() {
       const aviso = qtd
         ? 'Excluir "' + c.name + '"? As ' + qtd + ' movimentações dela vão para Outros.'
         : 'Excluir a categoria "' + c.name + '"? Ela não tem movimentações.';
-      if (!confirm(aviso)) return;
+      if (!await confirmar(aviso)) return;
       try {
         const movidas = excluirCategoria(c.id);
         await salvar(); render();
-        alert('Categoria excluída' + (movidas ? '; ' + movidas + ' movimentações foram para Outros.' : '.'));
-      } catch (e) { alert(e.message); }
+        avisar('Categoria excluída' + (movidas ? '; ' + movidas + ' movimentações foram para Outros.' : '.'));
+      } catch (e) { avisar(e.message); }
     }));
 }
 
@@ -3862,11 +4026,14 @@ function htmlAutomacoesAjustes() {
   return htmlCategoriasAjustes() + '<div class="card"><h2>Automações</h2>' +
     (typeof verificarAtualizacao === 'function'
       ? '<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="auto-atualizacao" style="width:auto" ' +
-        (p.atualizacaoAutomatica ? 'checked' : '') + '> Atualizar o app sozinho ao abrir, quando houver versão nova</label>' +
-        '<p class="small">Ligado por padrão: ao abrir, se houver versão nova e o token estiver ativado, o app atualiza sozinho em segundo plano e avisa. Desligue aqui se preferir atualizar só pelo botão. Se uma atualização falhar, ele espera um dia antes de tentar de novo.' +
-        (p.versaoAnterior ? ' Versão anterior registrada: ' + esc(p.versaoAnterior) + '.' : '') + '</p>' +
-        (p.versaoAnterior ? '<button class="btn sec" id="voltar-versao">Voltar para a versão ' + esc(p.versaoAnterior) + '</button>' : '')
+        (p.atualizacaoAutomatica ? 'checked' : '') + '> Publicar sozinho o servidor novo ao abrir, quando uma versão pedir</label>' +
+        '<p class="small">A tela já chega sozinha, sem token. Isto vale só para versões que mexem no servidor: ligado por padrão, com o token ativado o app publica em segundo plano e avisa. Se falhar, ele espera um dia antes de tentar de novo.' +
+        (p.telaAnterior || p.versaoAnterior ? ' Versão anterior registrada: ' + esc(p.telaAnterior || p.versaoAnterior) + '.' : '') + '</p>' +
+        (p.telaAnterior || p.versaoAnterior ? '<button class="btn sec" id="voltar-versao">Voltar para a versão ' + esc(p.telaAnterior || p.versaoAnterior) + '</button>' : '')
       : '<p class="small">Nesta cópia, a atualização do app é publicada pelo seu Muse; os avisos, a previsão e o backup abaixo funcionam aqui.</p>') +
+    '<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="parcelas-no-mes" style="width:auto" ' +
+    (dados?.config?.parcelasNoMes ? 'checked' : '') + '> Contar cada parcela do cartão no mês da fatura</label>' +
+    '<p class="small">Desligado, só a primeira parcela de uma compra entra nas despesas. Ligue se o seu banco manda cada parcela na fatura do mês com o valor da parcela: aí toda parcela conta como despesa do mês em que aparece. O que você corrigiu na mão não muda.</p>' +
     (p.ultimaAplicacao
       ? '<button class="btn sec" id="desfazer-retroativo">Desfazer última correção em massa (' +
         p.ultimaAplicacao.antes.length + ' movimentações)</button>' : '') +
@@ -3906,7 +4073,7 @@ async function listarBackups() {
     ).join('');
     document.querySelectorAll('.auto-restaurar').forEach(botao =>
       botao.addEventListener('click', async () => {
-        if (!confirm('Restaurar este backup? Ele substitui os dados atuais deste aparelho.')) return;
+        if (!await confirmar('Restaurar este backup? Ele substitui os dados atuais deste aparelho.')) return;
         botao.disabled = true; botao.textContent = 'Aguarde...';
         try {
           const r2 = await apiSync('/api/backups/' + botao.dataset.backup);
@@ -3915,7 +4082,7 @@ async function listarBackups() {
             planejamento: r2.dados.planejamento || dados.planejamento,
             automacoes: r2.dados.automacoes || dados.automacoes };
           await salvar();
-          alert('Backup restaurado com ' + movs().length + ' movimentações.');
+          avisar('Backup restaurado com ' + movs().length + ' movimentações.');
           mesAtual = null; view = 'inicio'; render();
         } catch (e) {
           botao.disabled = false; botao.textContent = 'Restaurar';
@@ -4064,33 +4231,45 @@ function ligarAutomacoes() {
       prefsAuto().avisosIgnorados.push(b.dataset.aviso);
       await salvar(); render();
     }));
+  $('#parcelas-no-mes')?.addEventListener('change', async ev => {
+    dados.config.parcelasNoMes = ev.currentTarget.checked;
+    await salvar(); await reclassificarAutomaticas(); render();
+  });
   const caixa = $('#auto-atualizacao');
   if (caixa) caixa.addEventListener('change', async () => {
     prefsAuto().atualizacaoAutomatica = caixa.checked;
     await salvar();
-    alert(caixa.checked
+    avisar(caixa.checked
       ? 'Atualização automática ligada, como já vem por padrão. Ao abrir, se houver versão nova e o token estiver ativado, o app atualiza sozinho e avisa.'
       : 'Atualização automática desligada. Volta a ser só pelo botão.');
   });
   $('#voltar-versao')?.addEventListener('click', async (ev) => {
     const botao = ev.currentTarget;
-    const versao = prefsAuto().versaoAnterior;
-    if (!versao || !confirm('Voltar para a versão ' + versao + '? Dados e conexões ficam.')) return;
+    const tela = prefsAuto().telaAnterior;
+    const versao = tela || prefsAuto().versaoAnterior;
+    if (!versao || !await confirmar('Voltar para a versão ' + versao + '? Dados e conexões ficam.')) return;
     botao.disabled = true; botao.textContent = 'Aguarde, voltando...';
     try {
+      if (tela) {
+        // Só a tela mudou: volta travando a tela anterior, sem token.
+        await travarTela(tela);
+        prefsAuto().telaAnterior = null; await salvar();
+        avisar('A tela volta para a versão ' + tela + ' e fica travada nela. Feche e reabra o app. Para seguir a mais nova de novo, use Você, Atualização do app.');
+        return;
+      }
       const r = await apiSync('/api/voltar', { method: 'POST', body: JSON.stringify({ versao }), prazo: 180000 });
       prefsAuto().atualizacaoAutomatica = false; prefsAuto().versaoAnterior = null;
       await salvar();
-      alert('Versão ' + r.para + ' publicada de volta. A atualização automática foi desligada. Feche e reabra o app.');
+      avisar('Versão ' + r.para + ' publicada de volta. A atualização automática foi desligada. Feche e reabra o app.');
     } catch (e) {
       botao.disabled = false;
-      alert('Não consegui voltar: ' + e.message);
+      avisar('Não consegui voltar: ' + e.message);
     }
   });
   $('#desfazer-retroativo')?.addEventListener('click', async (ev) => {
     ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde...';
     const n = await desfazerRetroativo();
-    alert(n + ' movimentações voltaram à classificação anterior.');
+    avisar(n + ' movimentações voltaram à classificação anterior.');
     render();
   });
   $('#boleto-ler')?.addEventListener('click', () => {
@@ -4112,19 +4291,19 @@ function ligarAutomacoes() {
     $('#cp-salvar', dlg).onclick = async () => {
       const valor = parseFloat($('#cp-valor', dlg).value);
       if (!($('#cp-desc', dlg).value.trim()) || !(valor > 0) || !$('#cp-venc', dlg).value) {
-        alert('Confira descrição, valor e vencimento.'); return;
+        avisar('Confira descrição, valor e vencimento.'); return;
       }
       prefsAuto().contasPagar.push({ id: 'cp-' + Date.now(),
         descricao: $('#cp-desc', dlg).value.trim(), valor,
         vencimento: $('#cp-venc', dlg).value, paga: false });
       await salvar(); fecharDlg(); render();
-      alert('Conta a pagar salva. Ela entra nos avisos e na previsão do mês.');
+      avisar('Conta a pagar salva. Ela entra nos avisos e na previsão do mês.');
     };
   });
   document.querySelectorAll('.auto-pagar').forEach(b =>
     b.addEventListener('click', async () => {
       const conta = prefsAuto().contasPagar.find(c => String(c.id) === String(b.dataset.conta));
-      if (!conta || !confirm('Marcar "' + conta.descricao + '" como paga e lançar a despesa de hoje?')) return;
+      if (!conta || !await confirmar('Marcar "' + conta.descricao + '" como paga e lançar a despesa de hoje?')) return;
       conta.paga = true;
       dados.movimentacoes.push({ id: 'manual-' + Date.now(), date: hojeISO(),
         desc: conta.descricao, amount: -Math.abs(conta.valor),
@@ -4155,10 +4334,23 @@ function ligarAutomacoes() {
 
 async function atualizacaoAutomaticaAoAbrir() {
   if (typeof verificarAtualizacao !== 'function' || !dados || !navigator.onLine) return;
+  // A tela chega sozinha da versão oficial: avisa uma vez quando ela mudou.
+  const vista = prefsAuto().telaVista;
+  if (vista !== VERSAO_APP) {
+    if (vista && compararVersoesApp(VERSAO_APP, vista) > 0) {
+      prefsAuto().telaAnterior = vista;
+      mostrarToast('App atualizado para a versão ' + VERSAO_APP +
+        '. Dá para voltar à ' + vista + ' nas Automações.');
+      setTimeout(esconderToast, 9000);
+    }
+    prefsAuto().telaVista = VERSAO_APP;
+    await salvar();
+  }
   if (!prefsAuto().atualizacaoAutomatica) return;
   try {
     const r = await apiSync('/api/atualizacao');
-    if (!r.temNova || !r.configurado) return;
+    // Só publica quando a versão nova mexe no servidor.
+    if (!(r.precisaServidor ?? r.temNova) || !r.configurado) return;
     const ultimaTentativa = prefsAuto().tentativaAtualizacaoEm
       ? new Date(prefsAuto().tentativaAtualizacaoEm).getTime() : 0;
     if (prefsAuto().tentativaAtualizacao === r.versaoDisponivel
@@ -4352,7 +4544,7 @@ function relatorioMensal(ym) {
   const atual = resumoMes(ym), anterior = resumoMes(somarMes(ym, -1));
   const porCat = lista => {
     const o = {};
-    for (const m of lista) if (m.kind === 'expense') o[m.category] = (o[m.category] || 0) - (+m.amount || 0);
+    for (const m of lista) if (m.kind === 'expense') o[m.category] = (o[m.category] || 0) - valorMes(m);
     return o;
   };
   const catAtual = porCat(atual.doMes), catAnterior = porCat(anterior.doMes);
@@ -4460,7 +4652,7 @@ function sugerirOrcamentos() {
     .map(c => {
       const valores = meses.map(ym => -movs()
         .filter(m => m.kind === 'expense' && m.category === c.id && String(m.date).startsWith(ym))
-        .reduce((s, m) => s + (+m.amount || 0), 0));
+        .reduce((s, m) => s + valorMes(m), 0));
       const comGasto = valores.filter(v => v > 0);
       const media = comGasto.length ? comGasto.reduce((s, v) => s + v, 0) / comGasto.length : 0;
       const sugerido = media > 0 ? Math.ceil(media * 1.1 / 10) * 10 : 0;
@@ -4521,7 +4713,7 @@ function relatorioImprimivel(ym) {
 function resumoViagem(viagem) {
   const lista = movs().filter(m => m.kind === 'expense'
     && m.date >= viagem.inicio && m.date <= viagem.fim);
-  const gasto = -lista.reduce((s, m) => s + (+m.amount || 0), 0);
+  const gasto = -lista.reduce((s, m) => s + valorMes(m), 0);
   const diasTotal = Math.max(1, diasEntre(viagem.inicio, viagem.fim) + 1);
   const diasPassados = Math.max(1, Math.min(diasTotal, diasEntre(viagem.inicio, hojeISO()) + 1));
   const porDia = {};
@@ -4734,7 +4926,7 @@ function ligarPlanejamento() {
         $('#meta-prazo').value, $('#meta-guardado').value);
       await salvar(); render();
       const pr = progressoMeta(meta);
-      alert('Meta "' + meta.nome + '" criada. Aporte calculado: ' + fmt(pr.aporteMensal) + ' por mês.');
+      avisar('Meta "' + meta.nome + '" criada. Aporte calculado: ' + fmt(pr.aporteMensal) + ' por mês.');
     } catch (e) {
       ev.currentTarget.disabled = false; ev.currentTarget.textContent = 'Criar meta';
       const msg = $('#meta-msg'); if (msg) msg.textContent = e.message;
@@ -4742,13 +4934,13 @@ function ligarPlanejamento() {
   });
   document.querySelectorAll('.meta-aportar').forEach(b =>
     b.addEventListener('click', async () => {
-      const valor = lerValor(prompt('Valor do aporte (R$):'));
+      const valor = lerValor(await perguntar('Valor do aporte (R$):'));
       if (!(valor > 0)) return;
       try {
         const pr = aportarMeta(b.dataset.meta, valor);
         await salvar(); render();
-        alert('Aporte registrado. Guardado: ' + fmt(pr.guardado) + ' (' + Math.round(pr.pct) + '%).');
-      } catch (e) { alert(e.message); }
+        avisar('Aporte registrado. Guardado: ' + fmt(pr.guardado) + ' (' + Math.round(pr.pct) + '%).');
+      } catch (e) { avisar(e.message); }
     }));
   $('#sim-calcular')?.addEventListener('click', () => {
     const sim = simularParcelada({ valor: $('#sim-valor').value,
@@ -4763,21 +4955,21 @@ function ligarPlanejamento() {
       '</span><span>' + fmt(item.valor) + ' · saldo após ' + fmt(item.saldoApos) + '</span></div>').join('') +
       '<button class="btn sec" id="sim-lancar">Transformar em parcelas previstas</button>';
     $('#sim-lancar')?.addEventListener('click', async (ev) => {
-      if (!confirm('Lançar ' + sim.parcelas + ' conta(s) a pagar prevista(s) dessa simulação?')) return;
+      if (!await confirmar('Lançar ' + sim.parcelas + ' conta(s) a pagar prevista(s) dessa simulação?')) return;
       ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Aguarde...';
       for (const item of sim.lista)
         prefsAuto().contasPagar.push({ id: 'cp-' + Date.now() + '-' + item.mes + item.rotulo,
           descricao: 'Compra simulada · ' + item.rotulo, valor: item.valor,
           vencimento: item.mes + '-10', paga: false });
       await salvar(); render();
-      alert('Parcelas previstas lançadas como contas a pagar. Elas entram no calendário, avisos e previsão.');
+      avisar('Parcelas previstas lançadas como contas a pagar. Elas entram no calendário, avisos e previsão.');
     });
   });
   $('#sal-salvar')?.addEventListener('click', async (ev) => {
     planejamento().salario = { dia: Math.min(31, Math.max(0, +$('#sal-dia').value || 0)),
       valor: Math.max(0, +$('#sal-valor').value || 0) };
     await salvar(); render();
-    alert('Salário previsto salvo. Ele aparece no calendário financeiro.');
+    avisar('Salário previsto salvo. Ele aparece no calendário financeiro.');
   });
   $('#fat-salvar')?.addEventListener('click', async () => {
     document.querySelectorAll('.fat-fechamento').forEach(inp => {
@@ -4790,32 +4982,32 @@ function ligarPlanejamento() {
     });
     planejamento().limiteFatura = Math.max(0, +($('#fat-limite')?.value || 0));
     await salvar(); render();
-    alert('Dias e limite da fatura salvos. A previsão e os avisos usam esses dias.');
+    avisar('Dias e limite da fatura salvos. A previsão e os avisos usam esses dias.');
   });
   document.querySelectorAll('.orc-aplicar').forEach(b =>
     b.addEventListener('click', async () => {
       const c = catPorId(b.dataset.cat);
-      if (!c || !confirm('Aplicar orçamento de ' + fmt(+b.dataset.valor) + ' para ' + c.name + '?')) return;
+      if (!c || !await confirmar('Aplicar orçamento de ' + fmt(+b.dataset.valor) + ' para ' + c.name + '?')) return;
       c.budget = +b.dataset.valor;
       await salvar(); render();
     }));
   $('#orc-aplicar-tudo')?.addEventListener('click', async () => {
     const sugestoes = sugerirOrcamentos();
-    if (!confirm('Aplicar as ' + sugestoes.length + ' sugestões de orçamento?')) return;
+    if (!await confirmar('Aplicar as ' + sugestoes.length + ' sugestões de orçamento?')) return;
     for (const s of sugestoes) { const c = catPorId(s.categoria); if (c) c.budget = s.sugerido; }
     await salvar(); render();
-    alert('Orçamentos atualizados pela média dos últimos 3 meses + 10%.');
+    avisar('Orçamentos atualizados pela média dos últimos 3 meses + 10%.');
   });
   $('#mes-fechar')?.addEventListener('click', async () => {
     const fech = fechamentoMes(mesAtual);
     const aviso = fech.pendencias.length
       ? 'Ainda há pendências: ' + fech.pendencias.join('; ') + '. Marcar como fechado mesmo assim? Edição continua livre.'
       : 'Marcar ' + rotuloMes(fech.mes) + ' como fechado? É só registro, edição continua livre.';
-    if (!confirm(aviso)) return;
+    if (!await confirmar(aviso)) return;
     planejamento().fechamentos[fech.mes] = { fechadoEm: new Date().toISOString(),
       saldo: fech.saldo, pendencias: fech.pendencias };
     await salvar(); render();
-    alert('Mês marcado como fechado.');
+    avisar('Mês marcado como fechado.');
   });
   $('#exportar-csv')?.addEventListener('click', () => {
     const blob = new Blob([gerarCSV(mesAtual)], { type: 'text/csv;charset=utf-8' });
@@ -4826,7 +5018,7 @@ function ligarPlanejamento() {
   });
   $('#exportar-imprimir')?.addEventListener('click', () => {
     const janela = window.open('', '_blank');
-    if (!janela) { alert('O navegador bloqueou a janela do relatório. Permita pop-up para esta página e tente de novo.'); return; }
+    if (!janela) { avisar('O navegador bloqueou a janela do relatório. Permita pop-up para esta página e tente de novo.'); return; }
     janela.document.write('<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">' +
       '<title>Relatório Financeiro</title><style>body{font-family:sans-serif;margin:24px;color:#111}' +
       'table{border-collapse:collapse}td,th{padding:4px 8px}</style></head><body>' +
@@ -4839,7 +5031,7 @@ function ligarPlanejamento() {
     const destino = $('#viagem-destino').value.trim();
     const inicio = $('#viagem-inicio').value, fim = $('#viagem-fim').value;
     if (!destino || !inicio || !fim || fim < inicio) {
-      alert('Preencha destino, início e fim da viagem.'); return;
+      avisar('Preencha destino, início e fim da viagem.'); return;
     }
     for (const v of planejamento().viagens) v.ativa = false;
     planejamento().viagens.push({ id: 'viagem-' + Date.now(), destino, inicio, fim,
@@ -4847,7 +5039,7 @@ function ligarPlanejamento() {
       tetoDiario: Math.max(0, +$('#viagem-teto-dia').value || 0),
       cambio: Math.max(0, +$('#viagem-cambio').value || 0), ativa: true });
     await salvar(); render();
-    alert('Modo viagem ativado para ' + destino + '. O gasto por dia aparece na tela inicial.');
+    avisar('Modo viagem ativado para ' + destino + '. O gasto por dia aparece na tela inicial.');
   });
   document.querySelectorAll('.viagem-alternar').forEach(b =>
     b.addEventListener('click', async () => {
@@ -4917,11 +5109,22 @@ async function atualizarCompartilhado(reRender) {
   try {
     const r = await apiSync('/api/compartilhado/estado?t=' + Date.now());
     dados.compartilhadoResumo = r;
+    sincronizarPartesDivididas(r);
     await salvar();
     await conferirPixCompartilhado(r);
     if (reRender) render();
     return r;
   } catch (e) { return null; }
+}
+// O Pix que acerta gasto dividido não é receita: o gasto já conta só a minha parte.
+// Só vale quando tudo o que essa pessoa me deve veio de gasto ligado a uma movimentação;
+// dívida lançada à mão continua como antes, para o mês não ficar com gasto cheio e sem a volta.
+function pixAcertoNeutro(m, parceiro, resumo) {
+  const ligadas = new Set(movs().flatMap(x => x._divChaves || []));
+  const abertos = (resumo?.eventos || []).filter(e => e.parceiroId === parceiro.id && e.tipo === 'gasto'
+    && e.status === 'pendente' && e.pagador === 'eu');
+  if (!abertos.length || !abertos.every(e => e.chave && ligadas.has(e.chave))) return;
+  m.kind = 'neutral'; m.category = 'a-receber'; m._autoKind = false; m._acertoDe = parceiro.nome;
 }
 async function conferirPixCompartilhado(resumo) {
   // Baixa automática: Pix recebido com nome do parceiro e valor igual ao
@@ -4943,6 +5146,7 @@ async function conferirPixCompartilhado(resumo) {
       const r = await apiSync('/api/compartilhado/acerto-pix', { method: 'POST',
         body: JSON.stringify({ parceiroId: p.id, valor: +m.amount, data: m.date,
           origemMovId: String(m.id) }) });
+      pixAcertoNeutro(m, p, resumo);
       baixados.add(String(m.id));
       dados.compartilhadoPixBaixados = [...baixados];
       dados.compartilhadoResumo = r.resumo;
@@ -4951,6 +5155,39 @@ async function conferirPixCompartilhado(resumo) {
       setTimeout(esconderToast, 7000);
     } catch {}
   }
+}
+// Pix de uma pessoa pareada com valor diferente do saldo: o app não baixa sozinho, pergunta.
+function pixSugestoesCompartilhado() {
+  const resumo = dados?.compartilhadoResumo;
+  if (!resumo) return [];
+  const fora = new Set([...(dados.compartilhadoPixBaixados || []), ...(dados.compartilhadoPixIgnorados || [])]);
+  const lista = [];
+  for (const p of (resumo.parceiros || []).filter(x => x.ativo && x.saldo > 0)) {
+    const partes = normDesc(p.nome).split(' ').filter(t => t.length > 2);
+    const desde = (resumo.eventos || []).filter(e => e.parceiroId === p.id && e.tipo === 'gasto'
+      && e.status === 'pendente').map(e => e.data).sort()[0] || '';
+    if (!partes.length || !desde) continue;
+    for (const m of movs()) {
+      if (!((+m.amount || 0) > 0) || fora.has(String(m.id)) || !/pix/i.test(m.desc || '') || !(m.date >= desde)) continue;
+      if (!partes.every(t => normDesc(m.desc).includes(t))) continue;
+      lista.push({ mov: m, parceiro: p });
+    }
+  }
+  return lista.sort((a, b) => String(b.mov.date).localeCompare(String(a.mov.date))).slice(0, 5);
+}
+async function responderPixCompartilhado(movId, sim) {
+  const s = pixSugestoesCompartilhado().find(x => String(x.mov.id) === String(movId));
+  if (!s) return;
+  if (sim) {
+    const r = await apiSync('/api/compartilhado/acerto-pix', { method: 'POST',
+      body: JSON.stringify({ parceiroId: s.parceiro.id, valor: +s.mov.amount, data: s.mov.date, origemMovId: String(s.mov.id) }) });
+    pixAcertoNeutro(s.mov, s.parceiro, dados.compartilhadoResumo);
+    dados.compartilhadoPixBaixados = [...new Set([...(dados.compartilhadoPixBaixados || []), String(s.mov.id)])];
+    dados.compartilhadoResumo = r.resumo;
+  } else {
+    dados.compartilhadoPixIgnorados = [...new Set([...(dados.compartilhadoPixIgnorados || []), String(s.mov.id)])].slice(-300);
+  }
+  await salvar();
 }
 function textoAcertoCompartilhado(p) {
   return p.saldo > 0
@@ -5034,7 +5271,13 @@ async function ligarCompartilhado() {
       (g.teto ? ' de teto ' + fmt(g.teto) + (g.totalGasto > g.teto ? ' (estourou)' : '') : '') +
       (g.dias ? ' · ' + fmt(g.mediaDia) + ' por dia em ' + g.dias + ' dia(s)' : '') +
       ' · saldo ' + (g.saldo > 0 ? 'a receber ' + fmt(g.saldo)
-        : g.saldo < 0 ? 'a pagar ' + fmt(-g.saldo) : 'zerado') + '</span></span></div>'
+        : g.saldo < 0 ? 'a pagar ' + fmt(-g.saldo) : 'zerado') + '</span>' +
+      (g.faltam ? '<span class="small">Grupo de ' + g.pessoas + ' pessoas. Falta parear com ' +
+        esc(g.faltamNomes?.length === g.faltam ? g.faltamNomes.join(', ') : g.faltam + ' delas') +
+        ' para dividir aqui. Se a pessoa já está pareada com outro nome, inclua:</span><span class="chips">' +
+        ativos.filter(p => !g.parceiroIds.includes(p.id)).map(p => '<button type="button" class="chip" data-grupo-incluir="' +
+          esc(g.id) + '" data-pessoa-id="' + esc(p.id) + '">Incluir ' + esc(p.nome) + '</button>').join('') + '</span>' : '') +
+      '</span></div>'
     ).join('') : '<p class="small">Nenhum grupo ainda.</p>') + '</div>';
   if (caixa) caixa.innerHTML = ativos.length ? cartaoPessoas + recados + cartaoParear + cartaoGrupo
     : cartaoParear + recados + cartaoPessoas + cartaoGrupo;
@@ -5115,7 +5358,7 @@ async function ligarCompartilhado() {
       const sucesso = 'Pareado com ' + r2.nome + '. Agora toque num gasto no ' +
         'Extrato e divida: o aviso vai sozinho para o app dele(a).';
       avisarPareamento(sucesso);
-      alert(sucesso);
+      avisar(sucesso);
       render();
     } catch (e) {
       let detalhe = String(e.message || e).trim();
@@ -5129,7 +5372,7 @@ async function ligarCompartilhado() {
             'confira sua internet e toque em Parear de novo.'
           : ' Confira sua internet e toque em Parear de novo.';
       avisarPareamento('Não consegui parear: ' + detalhe + proximo);
-      alert('Não consegui parear: ' + detalhe + proximo);
+      avisar('Não consegui parear: ' + detalhe + proximo);
     } finally {
       if (botao.isConnected) {
         botao.disabled = false; botao.textContent = 'Parear com esse código';
@@ -5140,32 +5383,32 @@ async function ligarCompartilhado() {
     b.addEventListener('click', async () => {
       const p = r.parceiros.find(x => x.id === b.dataset.par);
       const texto = textoAcertoCompartilhado(p);
-      try { await navigator.clipboard.writeText(texto); alert('Texto do acerto copiado:\n\n' + texto); }
-      catch { prompt('Copie o texto do acerto:', texto); }
+      try { await navigator.clipboard.writeText(texto); avisar('Texto do acerto copiado:\n\n' + texto); }
+      catch { copiarNaMao(texto); }
     }));
   document.querySelectorAll('.comp-acerto-paguei').forEach(b =>
     b.addEventListener('click', async () => {
       const p = r.parceiros.find(x => x.id === b.dataset.par);
-      if (!confirm('Registrar que você pagou ' + fmt(-p.saldo) + ' para ' + p.nome + '?')) return;
+      if (!await confirmar('Registrar que você pagou ' + fmt(-p.saldo) + ' para ' + p.nome + '?')) return;
       b.disabled = true; b.textContent = 'Aguarde...';
       try {
         await apiSync('/api/compartilhado/acerto', { method: 'POST',
           body: JSON.stringify({ parceiroId: p.id, valor: -p.saldo, data: hojeISO() }) });
         await atualizarCompartilhado(false); render();
-        alert('Acerto registrado. Saldo com ' + p.nome + ' zerado.');
-      } catch (e) { b.disabled = false; alert('Não consegui registrar: ' + e.message); }
+        avisar('Acerto registrado. Saldo com ' + p.nome + ' zerado.');
+      } catch (e) { b.disabled = false; avisar('Não consegui registrar: ' + e.message); }
     }));
   document.querySelectorAll('.comp-desparear').forEach(b =>
     b.addEventListener('click', async () => {
       const p = r.parceiros.find(x => x.id === b.dataset.par);
-      if (!confirm('Desparear de ' + p.nome + '? O histórico continua aqui, ' +
+      if (!await confirmar('Desparear de ' + p.nome + '? O histórico continua aqui, ' +
         'mas nenhum aviso novo atravessa entre os apps.')) return;
       b.disabled = true; b.textContent = 'Aguarde...';
       try {
         await apiSync('/api/compartilhado/desparear', { method: 'POST',
           body: JSON.stringify({ parceiroId: p.id }) });
         await atualizarCompartilhado(false); render();
-      } catch (e) { b.disabled = false; alert('Não consegui desparear: ' + e.message); }
+      } catch (e) { b.disabled = false; avisar('Não consegui desparear: ' + e.message); }
     }));
   // Passo pronto para liberar o webhook no Access, para copiar e mandar.
   const textoPassoAccess = (host, paraOutro) =>
@@ -5290,6 +5533,15 @@ async function ligarCompartilhado() {
       await atualizarCompartilhado(false); render(); }
     catch (e) { botao.disabled = false; msg('Não consegui reenviar: ' + e.message); }
   });
+  document.querySelectorAll('[data-grupo-incluir]').forEach(b => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try {
+      const g = (dados.compartilhadoResumo?.grupos || []).find(x => x.id === b.dataset.grupoIncluir);
+      await apiSync('/api/compartilhado/grupo', { method: 'POST', body: JSON.stringify({ grupoId: b.dataset.grupoIncluir,
+        incluirId: b.dataset.pessoaId, noLugarDe: g?.faltamNomes?.[0] || null }) });
+      await atualizarCompartilhado(false); render();
+    } catch (e) { b.disabled = false; msg('Não consegui incluir no grupo: ' + e.message); }
+  }));
   $('#comp-grupo-criar')?.addEventListener('click', async (ev) => {
     const botao = ev.currentTarget;
     const nome = $('#comp-grupo-nome').value.trim();
@@ -5301,7 +5553,7 @@ async function ligarCompartilhado() {
         body: JSON.stringify({ nome, teto: parseFloat($('#comp-grupo-teto').value) || 0,
           parceiroIds: ids }) });
       await atualizarCompartilhado(false); render();
-      alert('Grupo "' + nome + '" criado. Ao dividir um gasto, escolha o grupo e entra igual para todos.');
+      avisar('Grupo "' + nome + '" criado. Ao dividir um gasto, escolha o grupo e entra igual para todos.');
     } catch (e) { botao.disabled = false; msg('Não consegui criar o grupo: ' + e.message); }
   });
 }
@@ -5477,7 +5729,7 @@ function passosTour() {
   if (generica) {
     passos.push(
       { view: 'ajustes', seletor: '#atualizacao-status', titulo: 'Atualização do app',
-        texto: 'Quando houver versão nova, ela aparece aqui. Com o token ativado, atualizar é um toque; se quiser, ligue a atualização automática nas Automações.' },
+        texto: 'A tela do app se atualiza sozinha ao fechar e reabrir. Quando uma versão mexer no servidor da sua cópia, o aviso aparece aqui com o que fazer.' },
       { view: 'ajustes', seletor: null, titulo: 'Modo Muse',
         texto: 'Se você usa o Muse, dá para ligar seu assistente ao Financeiro para ler resumos, sugerir categorias e criar regras com sua aprovação. O passo a passo está no README do projeto.' });
   }
@@ -5768,6 +6020,7 @@ function render() {
       if (ev.currentTarget.textContent.startsWith('Recarregar')) location.reload();
       else atualizarAgoraApp();
     });
+    $('#tela-fixar')?.addEventListener('click', alternarTravaTela);
     $('#sync-agora')?.addEventListener('click', () => sincronizarAgora());
     $('#sync-conectar')?.addEventListener('click', conectarMeuPluggy);
     $('#sync-item-salvar')?.addEventListener('click', async () => {
@@ -5918,7 +6171,7 @@ function ligarImportacao() {
       const resultado = await importarArquivo(file);
       mesAtual = null; view = 'inicio';
       render();
-      alert(resultado);
+      avisar(resultado);
       // Depois de importar, busca o que já sincronizou dos bancos.
       sincronizarAgora(true);
     } catch (e) {

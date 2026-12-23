@@ -70,6 +70,8 @@ function parcelaAnterior(m, parc) {
   // mais, ou quando a pessoa corrigiu a anterior na mão.
   const nAnt = n - 1;
   if (nAnt >= 2 || ant._manual || ant._autoKind === false) return ant;
+  // Com a opção ligada, a parcela segue a categoria da anterior, como despesa.
+  if (parcelasNoMes() && ant.kind === 'expense') return ant;
   return null;
 }
 function ehContaCartao(m) {
@@ -77,6 +79,8 @@ function ehContaCartao(m) {
   return /cc|cartao/.test(m.account || '') || /cart/i.test(conta?.type || '') ||
     /cartao|gold|platinum|black|infinite/i.test(m.account_name || '');
 }
+// Opção em Você, Automações: cada parcela conta como despesa no mês da fatura em que aparece.
+const parcelasNoMes = () => Boolean(dados?.config?.parcelasNoMes);
 function parcelaAntiga(m) {
   const parc = extrairParcela(m);
   if (parc && !/^1\//.test(parc)) return true;
@@ -128,7 +132,8 @@ async function reclassificarAutomaticas() {
   if (mudaram) {
     dados.avisoReclassificacao = { qtd: mudaram, quando: new Date().toISOString() };
     await salvar();
-    mostrarToast(mudaram + ' movimentações foram reclassificadas: parcelas antigas ' +
+    mostrarToast(parcelasNoMes() ? mudaram + ' movimentações foram reclassificadas: cada parcela conta no mês da fatura.'
+      : mudaram + ' movimentações foram reclassificadas: parcelas antigas ' +
       'saíram das despesas e créditos em conta entraram como receita.');
     setTimeout(esconderToast, 9000);
   }
@@ -138,7 +143,7 @@ async function reclassificarAutomaticas() {
 function composicaoMesDados(ym) {
   ym = ym || mesAtual;
   const doMes = movs().filter(m => String(m.date).startsWith(ym));
-  const valor = m => +m.amount || 0;
+  const valor = valorMes;
   const somaSinal = f => doMes.filter(f).reduce((s, m) => s + valor(m), 0);
   const saidas = f => doMes.filter(m => f(m) && valor(m) < 0)
     .reduce((s, m) => s - valor(m), 0);
@@ -208,8 +213,9 @@ function htmlComposicaoMes() {
   if (c.faturaTransferSaidas > 0.005)
     detalhes += linha('Saídas neutras de fatura, transferência e aplicação',
       c.faturaTransferSaidas);
-  detalhes += '<p class="small">Parcela antiga não conta de novo: a compra já contou quando foi feita. ' +
-    'Compra parcelada nova conta uma vez, no mês da compra.' +
+  detalhes += '<p class="small">' + (parcelasNoMes() ? 'Cada parcela conta como despesa no mês da fatura em que aparece (opção ligada em Você, Automações e alertas).'
+    : 'Parcela antiga não conta de novo: a compra já contou quando foi feita. ' +
+    'Compra parcelada nova conta uma vez, no mês da compra.') +
     (aviso ? ' Na última correção automática, ' + aviso.qtd + ' movimentações foram ajustadas.' : '') +
     '</p>';
   if (c.neutros.length)
@@ -293,9 +299,11 @@ function classificarAuto(m) {
     // Parcela segue a classificação da parcela anterior da mesma compra.
     const parc = extrairParcela(m);
     const anterior = parc && !/^1\//.test(parc) ? parcelaAnterior(m, parc) : null;
-    if (anterior && anterior.category && anterior.kind) return { category: anterior.category, kind: anterior.kind };
+    const herda = anterior && anterior.category && anterior.kind &&
+      !(parcelasNoMes() && anterior.kind === 'neutral' && !anterior._manual && anterior._autoKind !== false);
+    if (herda) return { category: anterior.category, kind: anterior.kind };
   }
-  if (ehCartao && m.amount < 0 && parcelaAntiga(m)) {
+  if (ehCartao && m.amount < 0 && !parcelasNoMes() && parcelaAntiga(m)) {
     return { category: 'cartao', kind: 'neutral' };
   }
   let category = autocat(desc);
@@ -481,11 +489,11 @@ async function sincronizarAgora(silencioso = false) {
   const botao = $('#sync-agora');
   const textoBotao = botao?.textContent;
   if (botao) { botao.disabled = true; botao.textContent = 'Aguarde, atualizando...'; }
-  const avisar = texto => {
+  const avisarSinc = texto => {
     if (relogio) clearInterval(relogio);
     esconderToast();
     if (msg) { msg.textContent = texto; msg.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
-    if (!silencioso) alert(texto);
+    if (!silencioso) avisar(texto);
   };
   let mescladas = 0;
   try {
@@ -510,7 +518,7 @@ async function sincronizarAgora(silencioso = false) {
     await salvar();
     await baixarRegrasMuse();
     enviarEstado();
-    avisar(mescladas
+    avisarSinc(mescladas
       ? mescladas + ' movimentações novas entraram no app.'
       : 'Tudo atualizado, nenhuma movimentação nova.');
     if (mescladas) render();
@@ -522,11 +530,11 @@ async function sincronizarAgora(silencioso = false) {
     if (mescladas) {
       dados.ultimaSync = new Date().toISOString();
       await salvar().catch(() => {});
-      avisar(mescladas + ' movimentações novas entraram no app. A busca nova nos bancos não terminou (' +
+      avisarSinc(mescladas + ' movimentações novas entraram no app. A busca nova nos bancos não terminou (' +
         detalhe + '), toca em atualizar de novo daqui a pouco.');
       render();
     } else {
-      avisar('Não consegui sincronizar: ' + detalhe + '. Toca em atualizar de novo.');
+      avisarSinc('Não consegui sincronizar: ' + detalhe + '. Toca em atualizar de novo.');
     }
   } finally {
     sincronizando = false;
@@ -588,34 +596,48 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.23';
+const VERSAO_APP = '2.0.24';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
   const botao = $('#atualizar-app');
+  const versoes = $('#atualizacao-versoes');
+  const trava = $('#tela-fixar');
   if (!status) return;
   status.textContent = 'Conferindo se tem versão nova...';
   try {
     const r = await apiSync('/api/atualizacao');
-    if (!r.temNova) {
-      status.textContent = 'Você está na versão mais nova (' + r.versaoAtual + ').';
+    const servidor = r.versaoServidor || r.versaoAtual;
+    if (versoes) versoes.textContent = 'Tela: ' + VERSAO_APP + '. Servidor: ' + servidor + '.' +
+      (r.telaFixada ? ' A tela está travada na ' + r.telaFixada.replace(/^v/, '') + '.' : '');
+    if (trava) {
+      trava.hidden = false;
+      trava.dataset.acao = r.telaFixada ? 'soltar' : 'travar';
+      trava.textContent = r.telaFixada ? 'Voltar a seguir a versão mais nova' : 'Travar a tela nesta versão';
+    }
+    const precisaServidor = r.precisaServidor ?? r.temNova;
+    if (!precisaServidor) {
+      const telaAtras = !r.telaFixada && compararVersoesApp(r.versaoDisponivel, VERSAO_APP) > 0;
+      status.textContent = telaAtras
+        ? 'A versão ' + r.versaoDisponivel + ' chega sozinha: feche e reabra o app.'
+        : 'Você está na versão mais nova (' + VERSAO_APP + ').';
       if (botao) botao.hidden = true;
       return;
     }
     if (r.configurado) {
-      status.innerHTML = 'Tem versão nova: <strong>' + r.versaoDisponivel + '</strong> ' +
-        '(você está na ' + r.versaoAtual + '). Um toque publica a versão nova na sua cópia; ' +
+      status.innerHTML = 'A versão <strong>' + r.versaoDisponivel + '</strong> mexe no servidor da sua cópia ' +
+        '(o seu está na ' + servidor + '). Um toque publica o servidor novo; ' +
         'dados, conexões e senhas ficam como estão.';
       if (botao) { botao.hidden = false; botao.disabled = false; botao.textContent = 'Atualizar agora para a ' + r.versaoDisponivel; }
     } else {
-      status.innerHTML = 'Tem versão nova: <strong>' + r.versaoDisponivel + '</strong> ' +
-        '(você está na ' + r.versaoAtual + '), mas a atualização com um toque ainda não está ' +
-        'ativada nesta cópia. Para ativar uma única vez: no Cloudflare, crie um token em ' +
-        'My Profile, API Tokens, com as permissões <strong>Account, Cloudflare Pages, Edit</strong> e <strong>Account, Access: Apps and Policies, Edit</strong> ' +
-        'só na sua conta; no projeto Pages, Settings, Variables and secrets, guarde esse token como ' +
-        'secret <strong>CF_API_TOKEN</strong> e crie as variáveis <strong>CF_ACCOUNT_ID</strong> ' +
-        '(o ID da sua conta) e <strong>CF_PAGES_PROJECT</strong> (o nome do projeto), em produção; ' +
-        'publique uma vez para valer. Ou peça ao seu Muse. Depois disso, atualizar vira um toque aqui.';
+      status.innerHTML = 'A versão <strong>' + r.versaoDisponivel + '</strong> mexe no servidor da sua cópia ' +
+        '(o seu está na ' + servidor + '). As mudanças só de tela chegam sozinhas, mas esta precisa ' +
+        'de uma publicação. O jeito mais simples é rodar o instalador da versão nova ' +
+        '(<strong>python3 instalar.py</strong>, ou pedir ao seu Muse), que publica na mesma cópia sem apagar nada. ' +
+        'Se preferir um toque aqui, crie no Cloudflare um token em My Profile, API Tokens, com ' +
+        '<strong>Account, Cloudflare Pages, Edit</strong> e <strong>Account, Access: Apps and Policies, Edit</strong> ' +
+        'só na sua conta, e guarde no projeto Pages como secret <strong>CF_API_TOKEN</strong>, com as variáveis ' +
+        '<strong>CF_ACCOUNT_ID</strong> e <strong>CF_PAGES_PROJECT</strong>, em produção.';
       if (botao) botao.hidden = true;
     }
   } catch (e) {
@@ -625,6 +647,34 @@ async function verificarAtualizacao() {
       ? 'Não consegui conferir a versão nova agora: ' + e.message
       : 'Não consegui conferir a versão nova agora. Tento de novo depois, sem você precisar fazer nada.';
   }
+}
+function compararVersoesApp(a, b) {
+  const pa = String(a || '').split('.').map(n => parseInt(n, 10) || 0);
+  const pb = String(b || '').split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  }
+  return 0;
+}
+async function travarTela(versao) {
+  const r = await apiSync('/api/tela/fixar', { method: 'POST',
+    body: JSON.stringify({ versao: versao || null }) });
+  return r.fixada;
+}
+async function alternarTravaTela(ev) {
+  const botao = ev.currentTarget;
+  const soltar = botao.dataset.acao === 'soltar';
+  botao.disabled = true; botao.textContent = 'Aguarde...';
+  try {
+    await travarTela(soltar ? null : VERSAO_APP);
+    avisar(soltar
+      ? 'Pronto. A tela volta a seguir a versão mais nova. Feche e reabra o app.'
+      : 'Pronto. A tela fica na versão ' + VERSAO_APP + ' até você soltar aqui.');
+  } catch (e) {
+    avisar('Não consegui mudar agora: ' + e.message);
+  }
+  botao.disabled = false;
+  verificarAtualizacao();
 }
 async function atualizarAgoraApp() {
   if (atualizandoApp) return;
@@ -707,13 +757,16 @@ function telaAjustes() {
   </div>
   ${htmlAutomacoesAjustes()}
   <div class="card"><h2>Atualização do app</h2>
-    <p class="small">Versão instalada: ${VERSAO_APP}.</p>
+    <p class="small" id="atualizacao-versoes">Versão: ${VERSAO_APP}.</p>
     ${dados?.automacoes?.ultimoErroAtualizacao ? `<p class="small">A última atualização automática não foi. Motivo: ${esc(dados.automacoes.ultimoErroAtualizacao)}</p>` : ''}
     <p class="small" id="atualizacao-status">Conferindo se tem versão nova...</p>
     <button class="btn" id="atualizar-app" hidden>Atualizar agora</button>
-    <p class="small">Por padrão, o app se atualiza sozinho ao abrir quando há versão nova e o token está ativado, com aviso na tela. Dá para desligar no cartão Automações e voltar à versão anterior por lá.
-    Ela troca os arquivos do app na sua cópia do Cloudflare e preserva dados,
-    conexões, variáveis e senhas.</p>
+    <button class="btn sec" id="tela-fixar" hidden>Travar a tela nesta versão</button>
+    <p class="small">A tela do app vem direto da versão oficial e chega sozinha ao fechar e reabrir,
+    sem token. Só quando uma versão mexe no servidor da sua cópia é preciso publicar:
+    com o token ativado, o app faz isso sozinho ao abrir; sem ele, pelo instalador.
+    Dados, conexões, variáveis e senhas ficam como estão. Se a tela nova der problema,
+    trave ou volte a anterior aqui ou nas Automações.</p>
   </div>`;
 }
 

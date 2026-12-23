@@ -120,15 +120,50 @@ e autorize cada conta. Depois toque em **Atualizar pelos bancos agora**.
 
 Pronto: o app atualiza sozinho ao abrir, no máximo a cada 12 horas.
 
-## Atualização com um toque
+## Atualização
 
-Quando sair versão nova, o app avisa em **Você, Atualização do app**
-(Você é o botão no canto de cima do Início) e,
-com um toque em **Atualizar agora**, a sua cópia baixa os arquivos da
-release oficial e publica o deploy ela mesma. Nada atualiza sozinho sem o
-seu toque, e dados, conexões com os bancos, variáveis e senhas ficam como
-estão: só os arquivos do app trocam. Depois de atualizar, feche e reabra
-o app.
+Desde a v2.0.23 a atualização tem duas partes:
+
+- **A tela do app chega sozinha, sem token.** Ao abrir, a sua cópia mostra
+  a tela da release oficial mais nova, lida direto deste repositório
+  público (com cache no Cloudflare). Basta fechar e reabrir o app. Não
+  precisa de token, de conta no GitHub nem de deploy. O login do Access, os
+  dados, as conexões, as variáveis e as senhas não mudam: o código da tela
+  já é público, e tudo o que é seu continua na sua conta do Cloudflare.
+- **O servidor da cópia ainda precisa ser publicado** quando uma versão
+  mexe nele (`servidor_minimo` no `versao.json`). Enquanto isso, a sua
+  cópia continua na tela que combina com o servidor dela, e a página Você
+  avisa. Para publicar, rode o instalador da versão nova
+  (`python3 instalar.py`, na mesma cópia, sem apagar nada) ou use a
+  atualização com um toque abaixo.
+
+Se o GitHub estiver fora do ar, ou o arquivo da release não conferir com a
+versão, a cópia abre a tela instalada, como antes. Em **Você,
+Atualização do app** dá para travar a tela na versão atual e soltar
+depois; nas Automações, voltar à versão anterior. Quem mantém o repositório
+consegue voltar a tela de todo mundo mudando a `tag` no `versao.json`.
+
+**Para quem mantém:** numa versão que muda o `_worker.js`, suba
+`servidor_minimo` para a versão nova. Os testes falham se o servidor mudou
+e o `servidor_minimo` ficou para trás.
+
+**O que isso muda na confiança:** quem publica uma release neste
+repositório passa a mudar a tela de todas as cópias na próxima vez que
+elas abrirem, sem a pessoa tocar em nada. Uma release com erro chega a
+todos ao mesmo tempo. Se preferir decidir quando atualizar, trave a tela
+em Você, Atualização do app.
+
+**Quem instalou antes da v2.0.23** precisa de uma última publicação do
+servidor (instalador ou botão Atualizar agora). Depois dela, as mudanças
+só de tela chegam sozinhas.
+
+### Atualização com um toque do servidor (opcional)
+
+Com o token ativado, quando uma versão mexer no servidor o app publica
+sozinho ao abrir, ou com um toque em **Atualizar agora**: a sua cópia baixa
+os arquivos da release oficial e publica o deploy ela mesma. Dados,
+conexões com os bancos, variáveis e senhas ficam como estão. Depois,
+feche e reabra o app.
 
 Para ligar, uma única vez (o instalador automático já oferece):
 
@@ -249,12 +284,15 @@ nos dois ao mesmo tempo, vale a alteração sincronizada por último.
 - **Backup automático semanal**: ao sincronizar, uma vez por semana, o app
   guarda uma cópia datada no seu D1 e mantém as últimas 8. Listar e restaurar fica em Você, Automações e alertas, com confirmação antes de substituir os dados
   do aparelho.
-- **Atualização automática**: ligada por padrão, sem precisar tocar. Ao
-  abrir, com o token de atualização ativado, o app confere e publica a
-  versão nova em segundo plano, com aviso discreto na tela. Em Você, Automações e alertas, dá para desligar e voltar à versão anterior com um toque. Se uma atualização
-  falhar, ele espera um dia antes de tentar de novo. Sem o token ativado,
-  nada trava: a página Você mostra como ativar uma única vez.
-- **Webhook do Pluggy (opcional)**: cadastre no Pluggy a URL mostrada em Você, Automações e alertas, `https://SEU-APP.pages.dev/api/webhook/pluggy`. Ao receber o
+- **Atualização automática**: a tela chega sozinha ao abrir, sem token,
+  com aviso discreto quando mudou. Quando uma versão mexe no servidor e o
+  token está ativado, o app publica o servidor em segundo plano. Em
+  Você dá para travar a tela, desligar a publicação automática e voltar
+  à versão anterior. Se uma publicação falhar, ele espera um dia antes de
+  tentar de novo. Sem o token, nada trava: a página Você diz como publicar
+  pelo instalador.
+- **Webhook do Pluggy (opcional)**: cadastre no Pluggy a URL mostrada em
+  Você, Automações e alertas, `https://SEU-APP.pages.dev/api/webhook/pluggy`. Ao receber o
   evento, o servidor sincroniza as conexões já vinculadas, com trava de
   2 minutos entre disparos. Limite honesto: o corpo do evento não é usado
   nem confiado; ele só dispara a sincronização. Para exigir segredo, guarde
@@ -372,6 +410,27 @@ proporção. Confira a lista antes de dividir: a leitura depende do texto.
 Também nesta versão: erro de atualização e de pareamento diz o motivo e o
 que fazer, quem gera o código de pareamento vê a outra pessoa aparecer
 sozinha, e tocar duas vezes em Dividir não lança o gasto em dobro.
+
+### Acertos, grupos, parcelas e janelas (v2.0.23)
+
+- **Já paguei** avisa o app da outra pessoa e baixa a dívida dos dois lados
+  (os dois na v2.0.23; com app antigo do outro lado, vale só no seu até a
+  pessoa tocar em Recebi). Pagamento acima do devido fica como crédito e
+  abate o próximo gasto.
+- **Pix de valor diferente do saldo**: o app não baixa sozinho, pergunta em
+  Dividir se é acerto. O app acha o Pix pelo nome da pessoa na descrição.
+- **Grupo de três ou mais**: quem recebe um gasto de grupo vê quantas
+  pessoas o grupo tem e com quem falta parear, e só divide no grupo depois
+  de parear com todos. O centavo que sobra da divisão fica com quem pagou.
+- **Gasto dividido conta só a sua parte** nos totais do mês, nas categorias
+  e no orçamento. O Extrato segue com o valor cheio e mostra "sua parte".
+  O Pix que acerta esse gasto vira neutro, não receita. Vale para o que for
+  dividido a partir desta versão; o que já estava dividido não muda.
+- **Parcelas do cartão**: em Você, Automações e alertas, a opção "Contar
+  cada parcela do cartão no mês da fatura" faz toda parcela entrar como
+  despesa do mês em que aparece. Vem desligada, como era antes.
+- Avisos, confirmações e perguntas usam uma janela do próprio app, e toda
+  janela tem um botão de fechar no topo. O ícone acompanha o visual novo.
 
 ### Parcelas e receitas (correção da v2.0)
 

@@ -156,7 +156,7 @@ function detectarAvisos() {
   // Orçamento perto ou acima do limite no mês atual.
   const r = resumoMes(mesAtual || hojeISO().slice(0, 7));
   const porCat = {};
-  for (const m of r.doMes) if (m.kind === 'expense') porCat[m.category] = (porCat[m.category] || 0) - (+m.amount || 0);
+  for (const m of r.doMes) if (m.kind === 'expense') porCat[m.category] = (porCat[m.category] || 0) - valorMes(m);
   for (const c of categorias()) {
     if (!c.budget) continue;
     const gasto = porCat[c.id] || 0, pct = gasto / c.budget * 100;
@@ -233,7 +233,7 @@ function resumoSemanal() {
   const desde = new Date(Date.now() - 6 * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
   const semana = movs().filter(m => m.date >= desde && m.date <= ate);
   const receitas = semana.filter(m => m.kind === 'income').reduce((s, m) => s + (+m.amount || 0), 0);
-  const despesas = -semana.filter(m => m.kind === 'expense').reduce((s, m) => s + (+m.amount || 0), 0);
+  const despesas = -semana.filter(m => m.kind === 'expense').reduce((s, m) => s + valorMes(m), 0);
   const maiores = semana.filter(m => m.kind === 'expense')
     .sort((a, b) => (+a.amount || 0) - (+b.amount || 0)).slice(0, 3);
   return { desde, ate, receitas, despesas, saldo: receitas - despesas,

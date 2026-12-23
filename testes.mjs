@@ -2,6 +2,8 @@
 // Rode com: node testes.mjs
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
+// A regra de quanto um gasto conta no mês vem do próprio app, para todos os trechos avaliados abaixo.
+globalThis.valorMes = eval('(' + fs.readFileSync('src/10-armazenamento.js', 'utf8').match(/const valorMes = ([\s\S]*?);\nfunction resumoMes/)[1] + ')');
 const worker = (await import('./_worker.js')).default;
 
 const tabelas = { estado: null, regras: [] };
@@ -114,6 +116,7 @@ const contas = () => dados.config.contas;
 const salvar = async () => {};
 const render = () => {};
 globalThis.alert = () => {};
+globalThis.avisar = async () => {}; globalThis.confirmar = async () => true; globalThis.perguntar = async () => null; globalThis.copiarNaMao = async () => {};
 const noServidor = [
   { id: 'srv-1', date: '2026-12-20', desc: 'SUPERMERCADO X', amount: -120.5,
     account: 'conta_639a20', account_name: 'Conta', category: null, parc: null },
@@ -224,7 +227,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.23' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.24' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -883,9 +886,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.23 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.23'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.23'"));
+confere('versão 2.0.24 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.24'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.24'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
@@ -977,7 +980,7 @@ confere('botão muda na hora para Aguarde, pareando, antes de validar',
   html.indexOf("botao.textContent = 'Aguarde, pareando...'") <
   html.indexOf("avisarPareamento('Falta seu nome", html.indexOf("$('#comp-aceitar')")));
 confere('erro de pareamento mostra próximo passo visível',
-  html.includes('peça um código novo') && html.includes("alert('Não consegui parear: '"));
+  html.includes('peça um código novo') && html.includes("avisar('Não consegui parear: '"));
 r = await worker.fetch(reqAna('/api/compartilhado/convite', { method: 'POST', headers: donoAna,
   body: JSON.stringify({ nome: 'Ana' }) }), envAna);
 const convite2 = await r.json();
@@ -1402,6 +1405,16 @@ confere('parcela herda a classificação da parcela anterior da mesma compra',
   classificar({ id: 'p4', date: '2026-12-10', desc: 'LOJA PARCELADA 04/10', amount: -200, account: 'cartao_1' }).category === 'a-receber');
 confere('parcela 2 de compra automática segue neutra, sem herdar a despesa da 1',
   classificar({ id: 'q2', date: '2026-12-10', desc: 'OUTRA LOJA 02/05', amount: -90, account: 'cartao_1' }).kind === 'neutral');
+dados.config.parcelasNoMes = true;
+confere('opção ligada: parcela 2 em diante conta como despesa no mês, com a categoria da anterior',
+  classificar({ id: 'q2', date: '2026-12-10', desc: 'OUTRA LOJA 02/05', amount: -90, account: 'cartao_1' }).kind === 'expense' &&
+  classificar({ id: 'q2', date: '2026-12-10', desc: 'OUTRA LOJA 02/05', amount: -90, account: 'cartao_1' }).category === 'compras' &&
+  classificar({ desc: 'LOJA Z', amount: -100, account: 'c6cc_1234', parc: '3/10' }).kind === 'expense');
+confere('opção ligada: o que foi corrigido na mão continua valendo para as parcelas seguintes',
+  classificar({ id: 'p4', date: '2026-12-10', desc: 'LOJA PARCELADA 04/10', amount: -200, account: 'cartao_1' }).category === 'a-receber');
+confere('opção ligada: pagamento de fatura continua neutro',
+  classificar({ desc: 'PGTO FAT CARTAO', amount: -3000, account: 'c6' }).kind === 'neutral');
+dados.config.parcelasNoMes = false;
 confere('parcela de outra compra ou outro cartão não herda',
   classificar({ id: 'x4', date: '2026-12-10', desc: 'LOJA PARCELADA 04/10', amount: -200, account: 'cartao_2' }).category === 'cartao' &&
   classificar({ id: 'y4', date: '2026-12-10', desc: 'MERCADO TAL 04/10', amount: -200, account: 'cartao_1' }).category === 'cartao');
@@ -1741,6 +1754,150 @@ confere('sem nada em aberto o topo diz que está tudo acertado e a lista explica
 confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a pessoa a uma aba que não existe mais',
   passosDoTour.every(p => !/\b(em|nos|Em|Nos) Ajustes\b/.test(p.texto)) && !html.includes('Dá para desfazer nos Ajustes') &&
   !html.includes('Começar abre os Ajustes') && !/Nas outras abas, o mesmo botão/.test(html));
+// Tela direto da release: chega sem token, cai na instalada quando precisa.
+{
+  const fetchAntes = globalThis.fetch;
+  const cfg = {};
+  const dbTela = { prepare(sql) { return { args: [], bind(...a) { this.args = a; return this; },
+    async run() {
+      if (sql.includes('INSERT OR REPLACE INTO config_tela')) cfg.fixar = this.args[0];
+      if (sql.includes('DELETE FROM config_tela')) delete cfg.fixar;
+      return { meta: { changes: 1 } };
+    },
+    async first() { return sql.includes('config_tela') && cfg.fixar ? { valor: cfg.fixar } : null; },
+    async all() { return { results: [] }; } }; } };
+  const envTela = { DB: dbTela, EMAIL_PERMITIDO: 'dono@exemplo.com',
+    ASSETS: { fetch: async () => new Response("<script>const VERSAO_APP = '2.0.23';</script>",
+      { headers: { 'x-origem': 'instalada' } }) } };
+  let oficial = { versao: '2.0.24', tag: 'v2.0.24', servidor_minimo: '2.0.23' };
+  let githubFora = false, indexErrado = false;
+  globalThis.fetch = async (u) => {
+    u = String(u);
+    if (githubFora) throw new Error('sem rede');
+    if (u.endsWith('/main/versao.json')) return new Response(JSON.stringify(oficial));
+    const m = u.match(/\/(v[\d.]+)\/index\.html$/);
+    if (m) return new Response("<script>const VERSAO_APP = '" +
+      (indexErrado ? '9.9.9' : m[1].slice(1)) + "';</script>");
+    if (/\/v[\d.]+\/(sw\.js|manifest\.webmanifest|icons\/)/.test(u)) return new Response('arquivo');
+    return new Response('nao achei', { status: 404 });
+  };
+  const dono = { 'cf-access-authenticated-user-email': 'dono@exemplo.com' };
+  const reconferir = async () => (await worker.fetch(req('/api/atualizacao?forcar=1', { headers: dono }), envTela)).json();
+  const abrirTela = (c = '/') => worker.fetch(req(c), envTela);
 
+  let info = await reconferir();
+  let r = await abrirTela();
+  confere('tela nova chega da release, sem token',
+    r.headers.get('X-Financeiro-Tela') === 'v2.0.24' && (await r.text()).includes("'2.0.24'"));
+  confere('tela da release mantém os cabeçalhos de segurança',
+    r.headers.get('X-Frame-Options') === 'DENY' && r.headers.get('X-Content-Type-Options') === 'nosniff');
+  confere('versão só de tela não pede publicação', info.precisaServidor === false && info.temNova === false);
+  r = await abrirTela('/sw.js');
+  confere('sw.js também vem da release, sem cache longo',
+    r.headers.get('X-Financeiro-Tela') === 'v2.0.24' && r.headers.get('Cache-Control') === 'no-cache');
+  r = await abrirTela('/outro.txt');
+  confere('arquivo fora da lista vem da cópia instalada', r.headers.get('x-origem') === 'instalada');
+
+  oficial = { versao: '2.0.25', tag: 'v2.0.25', servidor_minimo: '2.0.25' };
+  info = await reconferir();
+  r = await abrirTela();
+  confere('versão que mexe no servidor: tela instalada e pede publicação',
+    r.headers.get('x-origem') === 'instalada' && info.precisaServidor === true && info.temNova === true);
+
+  oficial = { versao: '2.0.24', tag: 'v2.0.24', servidor_minimo: '2.0.23' };
+  await reconferir();
+  indexErrado = true;
+  r = await abrirTela();
+  confere('index.html que não confere com a tag não é servido', r.headers.get('x-origem') === 'instalada');
+  indexErrado = false;
+
+  r = await worker.fetch(req('/api/tela/fixar', { method: 'POST', headers: dono,
+    body: JSON.stringify({ versao: '2.0.23' }) }), envTela);
+  confere('dono trava a tela numa versão', (await r.json()).fixada === 'v2.0.23');
+  r = await abrirTela();
+  confere('tela travada vence a mais nova', r.headers.get('X-Financeiro-Tela') === 'v2.0.23');
+  r = await worker.fetch(req('/api/tela/fixar', { method: 'POST', body: JSON.stringify({ versao: '2.0.1' }) }), envTela);
+  confere('travar a tela sem Access recebe 403', r.status === 403);
+  r = await worker.fetch(req('/api/tela/fixar', { method: 'POST', headers: dono,
+    body: JSON.stringify({ versao: '../evil' }) }), envTela);
+  confere('travar recusa versão inválida', r.status === 502 && cfg.fixar === 'v2.0.23');
+  r = await worker.fetch(req('/api/tela/fixar', { method: 'POST', headers: dono, body: JSON.stringify({}) }), envTela);
+  confere('soltar a trava volta a seguir a mais nova',
+    (await r.json()).fixada === null && (await abrirTela()).headers.get('X-Financeiro-Tela') === 'v2.0.24');
+
+  githubFora = true;
+  await reconferir().catch(() => null);
+  r = await abrirTela();
+  confere('GitHub fora: abre a tela instalada', r.headers.get('x-origem') === 'instalada');
+  r = await worker.fetch(req('/api/muse/resumo'), envTela);
+  confere('rotas da API seguem no servidor instalado', r.status === 401);
+  globalThis.fetch = fetchAntes;
+}
+
+// Trava contra release que mexe no servidor sem subir servidor_minimo: o
+// servidor desta versão tem que ser igual ao da tag do servidor mínimo.
+{
+  const v = JSON.parse(fs.readFileSync('./versao.json', 'utf8'));
+  const minimo = String(v.servidor_minimo || v.versao);
+  confere('versao.json tem servidor_minimo válido e não maior que a versão',
+    /^\d+\.\d+\.\d+$/.test(minimo) && compVersao(minimo, v.versao) <= 0);
+  if (minimo !== v.versao) {
+    let antigo = null;
+    try { antigo = execFileSync('git', ['show', 'v' + minimo + ':_worker.js'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch {}
+    const tirarVersao = t => t.replace(/const VERSAO_ATUAL = '[^']*';/, '');
+    if (antigo === null) {
+      console.log('AVISO sem a tag v' + minimo + ' no git: não deu para conferir o servidor_minimo');
+    } else {
+      confere('servidor igual ao da v' + minimo + ' (senão, suba servidor_minimo para ' + v.versao + ')',
+        tirarVersao(antigo) === tirarVersao(fs.readFileSync('./_worker.js', 'utf8')));
+    }
+  }
+  function compVersao(a, b) {
+    const pa = a.split('.').map(Number), pb = b.split('.').map(Number);
+    for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] - pb[i];
+    return 0;
+  }
+}
+
+
+// v2.0.23: acerto dos dois lados, crédito, grupo de três, gasto dividido contando só a parte da pessoa.
+{
+  let saida = '';
+  try { saida = execFileSync(process.execPath, ['testes-dividir.mjs', '_worker.js'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); }
+  catch (e) { saida = String(e.stdout || ''); }
+  confere('Dividir entre apps de verdade: acerto avisa o outro lado, crédito, fila e grupo de três (' +
+    (saida.match(/^OK/gm) || []).length + ' verificações)', /Tudo passou\s*$/.test(saida) && !/^FALHOU/m.test(saida));
+  if (/^FALHOU/m.test(saida)) console.log(saida.split('\n').filter(l => l.startsWith('FALHOU')).join('\n'));
+  confere('gasto dividido conta só a parte da pessoa; sem marca, conta cheio; receita e neutro não mudam',
+    valorMes({ kind: 'expense', amount: -200, _parteMinha: 100 }) === -100 &&
+    valorMes({ kind: 'expense', amount: -200, _parteMinha: 0 }) === 0 &&
+    valorMes({ kind: 'expense', amount: -200 }) === -200 &&
+    valorMes({ kind: 'expense', amount: -200, _parteMinha: 999 }) === -200 &&
+    valorMes({ kind: 'income', amount: 300, _parteMinha: 1 }) === 300 &&
+    valorMes({ kind: 'neutral', amount: -50, _parteMinha: 1 }) === -50);
+  const fDiv = fs.readFileSync('src/35-dividir.js', 'utf8');
+  const trecho = fDiv.slice(fDiv.indexOf('function parteDividida'), fDiv.indexOf('// Envia a divisão.'));
+  const movsT = [{ id: 'm1', kind: 'expense', amount: -200 }, { id: 'm2', kind: 'expense', amount: -90 }];
+  const api = eval('(() => { const centavos = v => Math.round(v * 100) / 100; const movs = () => movsT;' +
+    'const partesDivisao = (total, e) => ({ n: e.n, cada: e.cada });' + trecho + '; return { parteDividida, marcarDividida, sincronizarPartesDivididas }; })()');
+  let marca = api.parteDividida(movsT[0], { pagou: 'eu', chave: 'k1', n: 1, cada: 100 }, 200);
+  api.marcarDividida(movsT[0], 'Bruno', marca);
+  confere('dividir meio a meio marca a parte da pessoa na movimentação', movsT[0]._parteMinha === 100 && movsT[0]._divChaves.join() === 'k1');
+  confere('quando a outra pessoa pagou, a movimentação não é marcada', api.parteDividida(movsT[1], { pagou: 'outro', chave: 'k2', n: 1, cada: 45 }, 90) === null);
+  marca = api.parteDividida(movsT[1], { pagou: 'eu', chave: 'k3', n: 2, cada: 30 }, 90);
+  api.marcarDividida(movsT[1], 'grupo', marca);
+  confere('grupo de três: a parte da pessoa é o total menos as duas partes', movsT[1]._parteMinha === 30);
+  api.sincronizarPartesDivididas({ eventos: [{ chave: 'k1', tipo: 'gasto', pagador: 'eu', status: 'pendente', parteOutro: 60 }] });
+  confere('ajuste aceito no Dividir refaz a parte da pessoa', movsT[0]._parteMinha === 140 && movsT[1]._parteMinha === 30);
+  api.sincronizarPartesDivididas({ eventos: [{ chave: 'k1', tipo: 'gasto', pagador: 'eu', status: 'recusado', parteOutro: 60 }] });
+  confere('gasto recusado ou cancelado volta a contar cheio', movsT[0]._parteMinha === 200);
+  const fontes = fs.readdirSync('src').filter(f => f.endsWith('.js')).map(f => fs.readFileSync('src/' + f, 'utf8')).join('\n');
+  confere('nenhuma caixa do sistema: aviso, confirmação e pergunta usam a janela do app',
+    !/(^|[^\w.])(alert|confirm|prompt)\(/m.test(fontes) && /<dialog id="dlg2"/.test(html) && /const confirmar = /.test(fontes));
+  const fComp = fs.readFileSync('src/80-compartilhado.js', 'utf8');
+  confere('Pix parcial pergunta antes de baixar e o acerto ligado a gasto dividido vira neutro',
+    /function pixSugestoesCompartilhado/.test(fComp) && /function pixAcertoNeutro/.test(fComp) &&
+    /data-pix-sim/.test(fs.readFileSync('src/37-gasto.js', 'utf8')));
+}
 console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou');
 process.exit(falhas ? 1 : 0);

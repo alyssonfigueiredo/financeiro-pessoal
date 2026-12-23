@@ -119,6 +119,7 @@ main{max-width:560px;margin:0 auto;padding:4px 16px 24px}
 .lk{min-height:44px;padding:0 2px;display:inline-flex;align-items:center;gap:6px;background:none;border:0;color:var(--acc-text);
   font-weight:600;font-size:14px;line-height:1.2;font-family:inherit;cursor:pointer;text-decoration:none;text-align:left}
 .lk.c{width:100%;justify-content:center}
+#avisos-todos{margin-top:4px}
 .secao-titulo{font-size:18px;font-weight:650;letter-spacing:-.02em;margin:18px 4px 10px;color:var(--ink)}
 .pos{color:var(--pos)} .neg{color:var(--neg)} .amb{color:var(--warn)}
 .small{font-size:13px;color:var(--ink2);line-height:1.5}
@@ -403,6 +404,14 @@ dialog{margin:auto auto 0;width:min(100%,520px);max-width:100%;max-height:88vh;m
   box-shadow:0 -24px 60px rgba(0,0,0,.45)}
 dialog::before{content:"";display:block;width:40px;height:4px;margin:0 auto 16px;border-radius:2px;background:var(--line2)}
 dialog::backdrop{background:rgba(4,6,9,.62)}
+dialog::before{margin-bottom:46px}
+#dlg2::before{margin-bottom:16px}
+.dlg2-texto{margin:0 0 14px;font-size:16px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
+#dlg2 input,#dlg2 textarea{width:100%;margin:0}
+.dlg-x-cx{position:sticky;top:0;height:0;z-index:3}
+.dlg-x{position:absolute;right:-6px;top:-52px;width:44px;height:44px;padding:0;border:0;border-radius:50%;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;background:var(--s3);color:var(--ink)}
+.dlg-x .ic{width:20px;height:20px}
 dialog h3{margin:0 0 6px;font-size:21px;font-weight:750;letter-spacing:-.03em}
 dialog .sub{color:var(--ink2);font-size:14px;margin-bottom:14px;line-height:1.5}
 dialog .aviso{margin:12px 0}
@@ -550,6 +559,7 @@ dialog:focus,dialog:focus-visible{outline:0}
   <button id="novo-lanc" aria-label="Novo lançamento"><span data-ic="mais"></span></button>
 </nav>
 <dialog id="dlg" tabindex="-1"></dialog>
+<dialog id="dlg2" tabindex="-1" aria-label="Aviso"></dialog>
 <script>
 /*__CODIGO__*/
 </script>

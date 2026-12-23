@@ -16,7 +16,9 @@ const escolhaNova = () => ({ pessoas: new Set(), grupo: '', modo: 'igual', valor
 // Quanto cada pessoa escolhida paga. "tudo", "valor" e "itens" só com uma pessoa.
 function partesDivisao(total, esc_) {
   const grupo = compGrupos().find(g => g.id === esc_.grupo);
-  const n = grupo ? grupo.parceiroIds.length : esc_.pessoas.size;
+  // Só conta quem continua pareado, como o servidor faz.
+  const ativosIds = new Set(compAtivos().map(p => p.id));
+  const n = grupo ? grupo.parceiroIds.filter(id => ativosIds.has(id)).length : esc_.pessoas.size;
   if (!n) return { n: 0, cada: 0 };
   if (n === 1 && !grupo && esc_.modo === 'tudo') return { n, cada: total };
   if (n === 1 && !grupo && esc_.modo === 'valor') return { n, cada: centavos(lerValor(esc_.valor)) };
@@ -26,6 +28,10 @@ function partesDivisao(total, esc_) {
   }
   return { n, cada: centavos(total / (n + 1)) };
 }
+
+const textoGrupoIncompleto = g => 'O grupo ' + g.nome + ' tem ' + g.pessoas + ' pessoas e falta você parear com ' +
+  (g.faltamNomes?.length === g.faltam ? g.faltamNomes.join(', ') : g.faltam + ' delas') +
+  '. Pareie em Pessoas e grupos e inclua no grupo para dividir aqui.';
 
 function htmlEscolha(esc_, total, comCupom) {
   const ativos = compAtivos();
@@ -37,6 +43,7 @@ function htmlEscolha(esc_, total, comCupom) {
   if (!uma) esc_.pagou = 'eu';
   const outro = uma && esc_.pagou === 'outro';
   const rotulo = t => '<div class="rotulo">' + t + '</div>';
+  const grupoSel = compGrupos().find(g => g.id === esc_.grupo);
   return '<div class="chips">' +
     ativos.map(x => chip('data-pessoa', x.id, x.nome, esc_.pessoas.has(x.id), avatar(x.nome, 'mini'))).join('') +
     compGrupos().map(g => chip('data-grupo', g.id, 'Grupo ' + g.nome, esc_.grupo === g.id, ic('pessoas'))).join('') +
@@ -52,7 +59,8 @@ function htmlEscolha(esc_, total, comCupom) {
         ' do cupom · conferir' : 'Ler o cupom') + '</button></div>' : '') +
     (uma && esc_.modo === 'valor' ? '<input class="valor-parte" inputmode="decimal" aria-label="Parte da outra pessoa" ' +
       'placeholder="' + (outro ? 'Sua parte' : 'Parte de ' + esc(nomes[0] || '')) + ' (R$)" value="' + esc(esc_.valor) + '">' : '') +
-    (p.n ? '<div class="resultado"><span>' + esc(outro ? 'Você deve a ' + (nomes[0] || '')
+    (grupoSel?.faltam ? '<p class="small" data-grupo-incompleto>' + esc(textoGrupoIncompleto(grupoSel)) + '</p>' : '') +
+    (p.n && !grupoSel?.faltam ? '<div class="resultado"><span>' + esc(outro ? 'Você deve a ' + (nomes[0] || '')
       : uma ? (nomes[0] || '') + ' te paga' : 'Cada pessoa te paga') +
       '</span><strong class="parte">' + fmt(p.cada) + '</strong></div>' : '');
 }
@@ -94,11 +102,40 @@ function ligarEscolha(caixa, esc_, total, mudou, abrirCupom) {
   return desenhar;
 }
 
+// Quanto do gasto continua meu depois desta divisão, para os totais do mês.
+// Só quando eu paguei: se a outra pessoa pagou, o gasto do banco não é este.
+function parteDividida(m, esc_, total) {
+  if (!m || esc_.pagou === 'outro') return null;
+  const p = partesDivisao(total, esc_);
+  const base = m._parteMinha != null ? +m._parteMinha : Math.abs(+m.amount || 0);
+  return { chave: esc_.chave, parte: centavos(Math.max(0, base - p.cada * p.n)) };
+}
+function marcarDividida(m, nomes, marca) {
+  m._dividido = nomes;
+  if (marca) { m._parteMinha = marca.parte; m._divChaves = [...(m._divChaves || []), marca.chave]; }
+}
+// Ajuste, recusa ou cancelamento mudam a parte dos outros: refaz a minha a partir dos gastos do Dividir.
+function sincronizarPartesDivididas(resumo) {
+  const porChave = {};
+  for (const ev of resumo?.eventos || []) if (ev.chave && ev.tipo === 'gasto') (porChave[ev.chave] = porChave[ev.chave] || []).push(ev);
+  let mudou = false;
+  for (const m of movs()) {
+    if (!m._divChaves?.length || !m._divChaves.every(c => porChave[c])) continue;
+    const outros = m._divChaves.flatMap(c => porChave[c])
+      .filter(ev => ev.pagador === 'eu' && ev.status !== 'recusado' && ev.status !== 'cancelado')
+      .reduce((s, ev) => s + (+ev.parteOutro || 0), 0);
+    const parte = centavos(Math.max(0, Math.abs(+m.amount || 0) - outros));
+    if (parte !== m._parteMinha) { m._parteMinha = parte; mudou = true; }
+  }
+  return mudou;
+}
 // Envia a divisão. Várias pessoas soltas viram um grupo (reaproveitado depois).
 async function enviarDivisao({ desc, data, total }, esc_) {
   const p = partesDivisao(total, esc_);
   if (!(total > 0)) throw new Error('Digite o valor do gasto.');
   if (!p.n) throw new Error('Escolha com quem dividir.');
+  const gInc = compGrupos().find(g => g.id === esc_.grupo);
+  if (gInc?.faltam) throw new Error(textoGrupoIncompleto(gInc));
   const porItem = p.n === 1 && !esc_.grupo && esc_.modo === 'itens';
   if (porItem && !esc_.cupom?.itens?.length) throw new Error('Leia o cupom ou marque os itens antes de dividir.');
   const corpo = { descricao: desc || 'Gasto dividido', data, total, chave: esc_.chave };
@@ -272,18 +309,18 @@ function telaConvidar() {
 async function cobrarPessoa(p) {
   const texto = textoAcertoCompartilhado(p);
   try { await navigator.clipboard.writeText(texto); mostrarToast('Texto copiado. Cole na conversa com ' + primeiroNome(p.nome) + '.'); setTimeout(esconderToast, 4000); }
-  catch { prompt('Copie o texto:', texto); }
+  catch { copiarNaMao(texto); }
 }
 async function acertarPessoa(p, botao) {
   const recebi = p.saldo > 0;
-  if (!confirm((recebi ? 'Registrar que ' + p.nome + ' te pagou ' : 'Registrar que você pagou ') +
+  if (!await confirmar((recebi ? 'Registrar que ' + p.nome + ' te pagou ' : 'Registrar que você pagou ') +
       fmt(Math.abs(p.saldo)) + (recebi ? '?' : ' para ' + p.nome + '?'))) return;
   if (botao) botao.disabled = true;
   try {
     const r = await apiSync(recebi ? '/api/compartilhado/acerto-pix' : '/api/compartilhado/acerto',
       { method: 'POST', body: JSON.stringify({ parceiroId: p.id, valor: Math.abs(p.saldo), data: hojeISO() }) });
     dados.compartilhadoResumo = r.resumo; await salvar(); fecharDlg(); render();
-  } catch (e) { if (botao) botao.disabled = false; alert('Não consegui registrar: ' + e.message); }
+  } catch (e) { if (botao) botao.disabled = false; avisar('Não consegui registrar: ' + e.message); }
 }
 // Com mais de uma pessoa na conta, pergunta de quem se trata.
 function escolherPessoa(titulo, lista, aoEscolher) {
@@ -345,17 +382,17 @@ function ligarDividirNovo() {
   valor.addEventListener('input', () => { if (!gasto()) rascunhoDividir.valor = valor.value; ajustarValorzao(valor); rotular(); redesenhar(); });
   botao.addEventListener('click', async () => {
     const m = gasto();
-    if (m?._dividido && !confirm('Este gasto já foi dividido com ' + m._dividido + '. Dividir de novo?')) return;
+    if (m?._dividido && !await confirmar('Este gasto já foi dividido com ' + m._dividido + '. Dividir de novo?')) return;
     botao.disabled = true;
     try {
-      const nomes = nomesDaEscolha(escolhaTela);
+      const nomes = nomesDaEscolha(escolhaTela), marca = parteDividida(m, escolhaTela, lerValor(valor.value));
       const aviso = await enviarDivisao({ desc: m ? m.desc : desc.value.trim(), data: m?.date || hojeISO(),
         total: lerValor(valor.value) }, escolhaTela);
-      if (m) { m._dividido = nomes; await salvar(); }
+      if (m) { marcarDividida(m, nomes, marca); await salvar(); }
       gastoEscolhido = ''; escolhaTela = escolhaNova(); rascunhoDividir = { desc: '', valor: '' };
       irPara('dividir');
       mostrarToast(aviso); setTimeout(esconderToast, 6000);
-    } catch (e) { botao.disabled = false; alert(e.message); }
+    } catch (e) { botao.disabled = false; avisar(e.message); }
   });
   if (cupomAoAbrir) { cupomAoAbrir = false; abrirCupom(); }
 }
@@ -378,12 +415,12 @@ function ligarTelaDividir() {
   });
   $('#perfil-desparear')?.addEventListener('click', async ev => {
     const b = ev.currentTarget, p = parceiroPorId(b.dataset.par);
-    if (!p || !confirm('Desparear de ' + p.nome + '? O histórico continua aqui, ' +
+    if (!p || !await confirmar('Desparear de ' + p.nome + '? O histórico continua aqui, ' +
       'mas nenhum aviso novo atravessa entre os apps.')) return;
     b.disabled = true;
     try {
       await apiSync('/api/compartilhado/desparear', { method: 'POST', body: JSON.stringify({ parceiroId: p.id }) });
       await atualizarCompartilhado(false); irPara('dividir');
-    } catch (e) { b.disabled = false; alert('Não consegui desparear: ' + e.message); }
+    } catch (e) { b.disabled = false; avisar('Não consegui desparear: ' + e.message); }
   });
 }

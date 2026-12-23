@@ -24,11 +24,22 @@ async function atualizarCompartilhado(reRender) {
   try {
     const r = await apiSync('/api/compartilhado/estado?t=' + Date.now());
     dados.compartilhadoResumo = r;
+    sincronizarPartesDivididas(r);
     await salvar();
     await conferirPixCompartilhado(r);
     if (reRender) render();
     return r;
   } catch (e) { return null; }
+}
+// O Pix que acerta gasto dividido não é receita: o gasto já conta só a minha parte.
+// Só vale quando tudo o que essa pessoa me deve veio de gasto ligado a uma movimentação;
+// dívida lançada à mão continua como antes, para o mês não ficar com gasto cheio e sem a volta.
+function pixAcertoNeutro(m, parceiro, resumo) {
+  const ligadas = new Set(movs().flatMap(x => x._divChaves || []));
+  const abertos = (resumo?.eventos || []).filter(e => e.parceiroId === parceiro.id && e.tipo === 'gasto'
+    && e.status === 'pendente' && e.pagador === 'eu');
+  if (!abertos.length || !abertos.every(e => e.chave && ligadas.has(e.chave))) return;
+  m.kind = 'neutral'; m.category = 'a-receber'; m._autoKind = false; m._acertoDe = parceiro.nome;
 }
 async function conferirPixCompartilhado(resumo) {
   // Baixa automática: Pix recebido com nome do parceiro e valor igual ao
@@ -50,6 +61,7 @@ async function conferirPixCompartilhado(resumo) {
       const r = await apiSync('/api/compartilhado/acerto-pix', { method: 'POST',
         body: JSON.stringify({ parceiroId: p.id, valor: +m.amount, data: m.date,
           origemMovId: String(m.id) }) });
+      pixAcertoNeutro(m, p, resumo);
       baixados.add(String(m.id));
       dados.compartilhadoPixBaixados = [...baixados];
       dados.compartilhadoResumo = r.resumo;
@@ -58,6 +70,39 @@ async function conferirPixCompartilhado(resumo) {
       setTimeout(esconderToast, 7000);
     } catch {}
   }
+}
+// Pix de uma pessoa pareada com valor diferente do saldo: o app não baixa sozinho, pergunta.
+function pixSugestoesCompartilhado() {
+  const resumo = dados?.compartilhadoResumo;
+  if (!resumo) return [];
+  const fora = new Set([...(dados.compartilhadoPixBaixados || []), ...(dados.compartilhadoPixIgnorados || [])]);
+  const lista = [];
+  for (const p of (resumo.parceiros || []).filter(x => x.ativo && x.saldo > 0)) {
+    const partes = normDesc(p.nome).split(' ').filter(t => t.length > 2);
+    const desde = (resumo.eventos || []).filter(e => e.parceiroId === p.id && e.tipo === 'gasto'
+      && e.status === 'pendente').map(e => e.data).sort()[0] || '';
+    if (!partes.length || !desde) continue;
+    for (const m of movs()) {
+      if (!((+m.amount || 0) > 0) || fora.has(String(m.id)) || !/pix/i.test(m.desc || '') || !(m.date >= desde)) continue;
+      if (!partes.every(t => normDesc(m.desc).includes(t))) continue;
+      lista.push({ mov: m, parceiro: p });
+    }
+  }
+  return lista.sort((a, b) => String(b.mov.date).localeCompare(String(a.mov.date))).slice(0, 5);
+}
+async function responderPixCompartilhado(movId, sim) {
+  const s = pixSugestoesCompartilhado().find(x => String(x.mov.id) === String(movId));
+  if (!s) return;
+  if (sim) {
+    const r = await apiSync('/api/compartilhado/acerto-pix', { method: 'POST',
+      body: JSON.stringify({ parceiroId: s.parceiro.id, valor: +s.mov.amount, data: s.mov.date, origemMovId: String(s.mov.id) }) });
+    pixAcertoNeutro(s.mov, s.parceiro, dados.compartilhadoResumo);
+    dados.compartilhadoPixBaixados = [...new Set([...(dados.compartilhadoPixBaixados || []), String(s.mov.id)])];
+    dados.compartilhadoResumo = r.resumo;
+  } else {
+    dados.compartilhadoPixIgnorados = [...new Set([...(dados.compartilhadoPixIgnorados || []), String(s.mov.id)])].slice(-300);
+  }
+  await salvar();
 }
 function textoAcertoCompartilhado(p) {
   return p.saldo > 0
@@ -141,7 +186,13 @@ async function ligarCompartilhado() {
       (g.teto ? ' de teto ' + fmt(g.teto) + (g.totalGasto > g.teto ? ' (estourou)' : '') : '') +
       (g.dias ? ' · ' + fmt(g.mediaDia) + ' por dia em ' + g.dias + ' dia(s)' : '') +
       ' · saldo ' + (g.saldo > 0 ? 'a receber ' + fmt(g.saldo)
-        : g.saldo < 0 ? 'a pagar ' + fmt(-g.saldo) : 'zerado') + '</span></span></div>'
+        : g.saldo < 0 ? 'a pagar ' + fmt(-g.saldo) : 'zerado') + '</span>' +
+      (g.faltam ? '<span class="small">Grupo de ' + g.pessoas + ' pessoas. Falta parear com ' +
+        esc(g.faltamNomes?.length === g.faltam ? g.faltamNomes.join(', ') : g.faltam + ' delas') +
+        ' para dividir aqui. Se a pessoa já está pareada com outro nome, inclua:</span><span class="chips">' +
+        ativos.filter(p => !g.parceiroIds.includes(p.id)).map(p => '<button type="button" class="chip" data-grupo-incluir="' +
+          esc(g.id) + '" data-pessoa-id="' + esc(p.id) + '">Incluir ' + esc(p.nome) + '</button>').join('') + '</span>' : '') +
+      '</span></div>'
     ).join('') : '<p class="small">Nenhum grupo ainda.</p>') + '</div>';
   if (caixa) caixa.innerHTML = ativos.length ? cartaoPessoas + recados + cartaoParear + cartaoGrupo
     : cartaoParear + recados + cartaoPessoas + cartaoGrupo;
@@ -222,7 +273,7 @@ async function ligarCompartilhado() {
       const sucesso = 'Pareado com ' + r2.nome + '. Agora toque num gasto no ' +
         'Extrato e divida: o aviso vai sozinho para o app dele(a).';
       avisarPareamento(sucesso);
-      alert(sucesso);
+      avisar(sucesso);
       render();
     } catch (e) {
       let detalhe = String(e.message || e).trim();
@@ -236,7 +287,7 @@ async function ligarCompartilhado() {
             'confira sua internet e toque em Parear de novo.'
           : ' Confira sua internet e toque em Parear de novo.';
       avisarPareamento('Não consegui parear: ' + detalhe + proximo);
-      alert('Não consegui parear: ' + detalhe + proximo);
+      avisar('Não consegui parear: ' + detalhe + proximo);
     } finally {
       if (botao.isConnected) {
         botao.disabled = false; botao.textContent = 'Parear com esse código';
@@ -247,32 +298,32 @@ async function ligarCompartilhado() {
     b.addEventListener('click', async () => {
       const p = r.parceiros.find(x => x.id === b.dataset.par);
       const texto = textoAcertoCompartilhado(p);
-      try { await navigator.clipboard.writeText(texto); alert('Texto do acerto copiado:\n\n' + texto); }
-      catch { prompt('Copie o texto do acerto:', texto); }
+      try { await navigator.clipboard.writeText(texto); avisar('Texto do acerto copiado:\n\n' + texto); }
+      catch { copiarNaMao(texto); }
     }));
   document.querySelectorAll('.comp-acerto-paguei').forEach(b =>
     b.addEventListener('click', async () => {
       const p = r.parceiros.find(x => x.id === b.dataset.par);
-      if (!confirm('Registrar que você pagou ' + fmt(-p.saldo) + ' para ' + p.nome + '?')) return;
+      if (!await confirmar('Registrar que você pagou ' + fmt(-p.saldo) + ' para ' + p.nome + '?')) return;
       b.disabled = true; b.textContent = 'Aguarde...';
       try {
         await apiSync('/api/compartilhado/acerto', { method: 'POST',
           body: JSON.stringify({ parceiroId: p.id, valor: -p.saldo, data: hojeISO() }) });
         await atualizarCompartilhado(false); render();
-        alert('Acerto registrado. Saldo com ' + p.nome + ' zerado.');
-      } catch (e) { b.disabled = false; alert('Não consegui registrar: ' + e.message); }
+        avisar('Acerto registrado. Saldo com ' + p.nome + ' zerado.');
+      } catch (e) { b.disabled = false; avisar('Não consegui registrar: ' + e.message); }
     }));
   document.querySelectorAll('.comp-desparear').forEach(b =>
     b.addEventListener('click', async () => {
       const p = r.parceiros.find(x => x.id === b.dataset.par);
-      if (!confirm('Desparear de ' + p.nome + '? O histórico continua aqui, ' +
+      if (!await confirmar('Desparear de ' + p.nome + '? O histórico continua aqui, ' +
         'mas nenhum aviso novo atravessa entre os apps.')) return;
       b.disabled = true; b.textContent = 'Aguarde...';
       try {
         await apiSync('/api/compartilhado/desparear', { method: 'POST',
           body: JSON.stringify({ parceiroId: p.id }) });
         await atualizarCompartilhado(false); render();
-      } catch (e) { b.disabled = false; alert('Não consegui desparear: ' + e.message); }
+      } catch (e) { b.disabled = false; avisar('Não consegui desparear: ' + e.message); }
     }));
   // Passo pronto para liberar o webhook no Access, para copiar e mandar.
   const textoPassoAccess = (host, paraOutro) =>
@@ -397,6 +448,15 @@ async function ligarCompartilhado() {
       await atualizarCompartilhado(false); render(); }
     catch (e) { botao.disabled = false; msg('Não consegui reenviar: ' + e.message); }
   });
+  document.querySelectorAll('[data-grupo-incluir]').forEach(b => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try {
+      const g = (dados.compartilhadoResumo?.grupos || []).find(x => x.id === b.dataset.grupoIncluir);
+      await apiSync('/api/compartilhado/grupo', { method: 'POST', body: JSON.stringify({ grupoId: b.dataset.grupoIncluir,
+        incluirId: b.dataset.pessoaId, noLugarDe: g?.faltamNomes?.[0] || null }) });
+      await atualizarCompartilhado(false); render();
+    } catch (e) { b.disabled = false; msg('Não consegui incluir no grupo: ' + e.message); }
+  }));
   $('#comp-grupo-criar')?.addEventListener('click', async (ev) => {
     const botao = ev.currentTarget;
     const nome = $('#comp-grupo-nome').value.trim();
@@ -408,7 +468,7 @@ async function ligarCompartilhado() {
         body: JSON.stringify({ nome, teto: parseFloat($('#comp-grupo-teto').value) || 0,
           parceiroIds: ids }) });
       await atualizarCompartilhado(false); render();
-      alert('Grupo "' + nome + '" criado. Ao dividir um gasto, escolha o grupo e entra igual para todos.');
+      avisar('Grupo "' + nome + '" criado. Ao dividir um gasto, escolha o grupo e entra igual para todos.');
     } catch (e) { botao.disabled = false; msg('Não consegui criar o grupo: ' + e.message); }
   });
 }
