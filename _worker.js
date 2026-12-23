@@ -896,6 +896,20 @@ function compSaldoParceiro(e, parceiroId, grupoId) {
   if (!grupoId) saldo += +(e.parceiros.find(p => p.id === parceiroId)?.credito) || 0;
   return Math.round(saldo * 100) / 100;
 }
+// Grupo que chegou de outra pessoa diz quantas pessoas tem e o nome das outras.
+// Quem tem o mesmo nome entre os meus pareados entra sozinho; o resto falta parear.
+const compNomeChave = s => String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function compMembrosGrupo(e, g) {
+  const ids = [...g.parceiroIds];
+  const sobram = [];
+  for (const nome of g.outros || []) {
+    const p = e.parceiros.find(x => x.ativo && compNomeChave(x.nome) === compNomeChave(nome));
+    if (p) { if (!ids.includes(p.id)) ids.push(p.id); } else sobram.push(nome);
+  }
+  const ativos = ids.filter(id => e.parceiros.some(p => p.id === id && p.ativo)).length;
+  const faltam = g.pessoas ? Math.max(0, g.pessoas - 1 - ativos) : 0;
+  return { ids, faltam, faltamNomes: faltam ? sobram.slice(0, faltam) : [] };
+}
 function compResumo(e) {
   const parceiros = e.parceiros.map(p => ({ id: p.id, nome: p.nome, ativo: p.ativo,
     saldo: compSaldoParceiro(e, p.id),
@@ -906,10 +920,11 @@ function compResumo(e) {
     const soma = unicos.reduce((s, ev) => s + ev.total, 0);
     const porDia = {};
     for (const ev of unicos) porDia[ev.data] = (porDia[ev.data] || 0) + ev.total;
-    return { ...g, totalGasto: soma,
+    const mg = compMembrosGrupo(e, g);
+    return { ...g, parceiroIds: mg.ids, faltam: mg.faltam, faltamNomes: mg.faltamNomes, totalGasto: soma,
       porDia, dias: Object.keys(porDia).length,
       mediaDia: Object.keys(porDia).length ? soma / Object.keys(porDia).length : 0,
-      saldo: g.parceiroIds.reduce((s, id) => s + compSaldoParceiro(e, id, g.id), 0),
+      saldo: mg.ids.reduce((s, id) => s + compSaldoParceiro(e, id, g.id), 0),
       eventos: unicos.length };
   });
   // Todo gasto em aberto vai para a tela, para a lista fechar com o saldo; do
@@ -1271,6 +1286,12 @@ async function rotaCompartilhadoPeer(request, env, url) {
       if (!g) { g = { id: compId('grupo'), nome: String(corpo.grupoNome).slice(0, 60),
         teto: +corpo.grupoTeto || 0, parceiroIds: [parceiro.id] }; e.grupos.push(g); }
       if (!g.parceiroIds.includes(parceiro.id)) g.parceiroIds.push(parceiro.id);
+      const n = Math.floor(+corpo.grupoPessoas);
+      if (n >= 2 && n <= 30) {
+        g.pessoas = Math.max(g.pessoas || 0, n);
+        g.outros = [...new Set([...(g.outros || []), ...(Array.isArray(corpo.grupoOutros) ? corpo.grupoOutros : [])
+          .filter(x => typeof x === 'string' && x.trim()).map(x => x.trim().slice(0, 40))])].slice(0, 29);
+      }
       grupoId = g.id;
     }
     // Itens do cupom, do ponto de vista de quem recebe: 'r' é de quem mandou.
@@ -1391,6 +1412,16 @@ async function rotaCompartilhadoDono(request, env, url) {
     }
     return json({ ok: true, resultados, resumo: compResumo(e) });
   }
+  if (url.pathname === '/api/compartilhado/grupo' && request.method === 'POST' && corpo.grupoId) {
+    // Incluir no grupo alguém já pareado (o nome daqui pode ser diferente do que veio no aviso).
+    const grupo = e.grupos.find(g => g.id === corpo.grupoId);
+    const p = e.parceiros.find(x => x.id === corpo.incluirId && x.ativo);
+    if (!grupo || !p) return json({ ok: false, erro: 'grupo ou pessoa não encontrada' }, 404);
+    if (!grupo.parceiroIds.includes(p.id)) grupo.parceiroIds.push(p.id);
+    if (corpo.noLugarDe) grupo.outros = (grupo.outros || []).filter(n => n !== corpo.noLugarDe);
+    await compSalvar(env.DB, e);
+    return json({ ok: true, resumo: compResumo(e) });
+  }
   if (url.pathname === '/api/compartilhado/grupo' && request.method === 'POST') {
     const nome = String(corpo.nome || '').trim().slice(0, 60);
     const ids = (corpo.parceiroIds || []).filter(id => e.parceiros.some(p => p.id === id && p.ativo));
@@ -1429,7 +1460,14 @@ async function rotaCompartilhadoDono(request, env, url) {
     if (corpo.grupoId) {
       grupo = e.grupos.find(g => g.id === corpo.grupoId);
       if (!grupo) return json({ ok: false, erro: 'grupo não encontrado' }, 404);
+      const mg = compMembrosGrupo(e, grupo);
+      grupo.parceiroIds = mg.ids;
       alvos = grupo.parceiroIds.map(id => e.parceiros.find(p => p.id === id && p.ativo)).filter(Boolean);
+      // Grupo incompleto deste lado repartiria por menos gente: não divide até parear com todos.
+      if (mg.faltam)
+        return json({ ok: false, grupoIncompleto: true, erro: 'O grupo ' + grupo.nome + ' tem ' + grupo.pessoas +
+          ' pessoas e falta você parear com ' + (mg.faltamNomes.length === mg.faltam ? mg.faltamNomes.join(', ') : mg.faltam + ' delas') +
+          '. Pareie em Dividir, Pessoas e grupos, e inclua no grupo. Nada foi lançado.' }, 409);
     } else {
       const p = e.parceiros.find(x => x.id === corpo.parceiroId && x.ativo);
       if (p) alvos = [p];
@@ -1464,7 +1502,8 @@ async function rotaCompartilhadoDono(request, env, url) {
         eventoId: ev.id, descricao: ev.descricao, data: ev.data, total,
         parteRemetente: parteMinha, parteDestinatario: parteOutro,
         ...(itens ? { itens: itens.map(it => ({ n: it.n, v: it.v, q: { eu: 'r', outro: 'd', meio: 'm' }[it.q] })) } : {}),
-        grupoNome: grupo?.nome || null, grupoTeto: grupo?.teto || 0 });
+        grupoNome: grupo?.nome || null, grupoTeto: grupo?.teto || 0,
+        ...(grupo ? { grupoPessoas: alvos.length + 1, grupoOutros: alvos.filter(a => a.id !== parceiro.id).map(a => a.nome) } : {}) });
     }
     await compProcessarFila(env, e, true);
     await compSalvar(env.DB, e);

@@ -141,7 +141,13 @@ async function ligarCompartilhado() {
       (g.teto ? ' de teto ' + fmt(g.teto) + (g.totalGasto > g.teto ? ' (estourou)' : '') : '') +
       (g.dias ? ' · ' + fmt(g.mediaDia) + ' por dia em ' + g.dias + ' dia(s)' : '') +
       ' · saldo ' + (g.saldo > 0 ? 'a receber ' + fmt(g.saldo)
-        : g.saldo < 0 ? 'a pagar ' + fmt(-g.saldo) : 'zerado') + '</span></span></div>'
+        : g.saldo < 0 ? 'a pagar ' + fmt(-g.saldo) : 'zerado') + '</span>' +
+      (g.faltam ? '<span class="small">Grupo de ' + g.pessoas + ' pessoas. Falta parear com ' +
+        esc(g.faltamNomes?.length === g.faltam ? g.faltamNomes.join(', ') : g.faltam + ' delas') +
+        ' para dividir aqui. Se a pessoa já está pareada com outro nome, inclua:</span><span class="chips">' +
+        ativos.filter(p => !g.parceiroIds.includes(p.id)).map(p => '<button type="button" class="chip" data-grupo-incluir="' +
+          esc(g.id) + '" data-pessoa-id="' + esc(p.id) + '">Incluir ' + esc(p.nome) + '</button>').join('') + '</span>' : '') +
+      '</span></div>'
     ).join('') : '<p class="small">Nenhum grupo ainda.</p>') + '</div>';
   if (caixa) caixa.innerHTML = ativos.length ? cartaoPessoas + recados + cartaoParear + cartaoGrupo
     : cartaoParear + recados + cartaoPessoas + cartaoGrupo;
@@ -397,6 +403,15 @@ async function ligarCompartilhado() {
       await atualizarCompartilhado(false); render(); }
     catch (e) { botao.disabled = false; msg('Não consegui reenviar: ' + e.message); }
   });
+  document.querySelectorAll('[data-grupo-incluir]').forEach(b => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try {
+      const g = (dados.compartilhadoResumo?.grupos || []).find(x => x.id === b.dataset.grupoIncluir);
+      await apiSync('/api/compartilhado/grupo', { method: 'POST', body: JSON.stringify({ grupoId: b.dataset.grupoIncluir,
+        incluirId: b.dataset.pessoaId, noLugarDe: g?.faltamNomes?.[0] || null }) });
+      await atualizarCompartilhado(false); render();
+    } catch (e) { b.disabled = false; msg('Não consegui incluir no grupo: ' + e.message); }
+  }));
   $('#comp-grupo-criar')?.addEventListener('click', async (ev) => {
     const botao = ev.currentTarget;
     const nome = $('#comp-grupo-nome').value.trim();

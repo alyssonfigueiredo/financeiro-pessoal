@@ -29,6 +29,10 @@ function partesDivisao(total, esc_) {
   return { n, cada: centavos(total / (n + 1)) };
 }
 
+const textoGrupoIncompleto = g => 'O grupo ' + g.nome + ' tem ' + g.pessoas + ' pessoas e falta você parear com ' +
+  (g.faltamNomes?.length === g.faltam ? g.faltamNomes.join(', ') : g.faltam + ' delas') +
+  '. Pareie em Pessoas e grupos e inclua no grupo para dividir aqui.';
+
 function htmlEscolha(esc_, total, comCupom) {
   const ativos = compAtivos();
   const chip = (attr, id, nome, on, antes) => '<button type="button" class="chip' + (on ? ' on' : '') +
@@ -39,6 +43,7 @@ function htmlEscolha(esc_, total, comCupom) {
   if (!uma) esc_.pagou = 'eu';
   const outro = uma && esc_.pagou === 'outro';
   const rotulo = t => '<div class="rotulo">' + t + '</div>';
+  const grupoSel = compGrupos().find(g => g.id === esc_.grupo);
   return '<div class="chips">' +
     ativos.map(x => chip('data-pessoa', x.id, x.nome, esc_.pessoas.has(x.id), avatar(x.nome, 'mini'))).join('') +
     compGrupos().map(g => chip('data-grupo', g.id, 'Grupo ' + g.nome, esc_.grupo === g.id, ic('pessoas'))).join('') +
@@ -54,7 +59,8 @@ function htmlEscolha(esc_, total, comCupom) {
         ' do cupom · conferir' : 'Ler o cupom') + '</button></div>' : '') +
     (uma && esc_.modo === 'valor' ? '<input class="valor-parte" inputmode="decimal" aria-label="Parte da outra pessoa" ' +
       'placeholder="' + (outro ? 'Sua parte' : 'Parte de ' + esc(nomes[0] || '')) + ' (R$)" value="' + esc(esc_.valor) + '">' : '') +
-    (p.n ? '<div class="resultado"><span>' + esc(outro ? 'Você deve a ' + (nomes[0] || '')
+    (grupoSel?.faltam ? '<p class="small" data-grupo-incompleto>' + esc(textoGrupoIncompleto(grupoSel)) + '</p>' : '') +
+    (p.n && !grupoSel?.faltam ? '<div class="resultado"><span>' + esc(outro ? 'Você deve a ' + (nomes[0] || '')
       : uma ? (nomes[0] || '') + ' te paga' : 'Cada pessoa te paga') +
       '</span><strong class="parte">' + fmt(p.cada) + '</strong></div>' : '');
 }
@@ -101,6 +107,8 @@ async function enviarDivisao({ desc, data, total }, esc_) {
   const p = partesDivisao(total, esc_);
   if (!(total > 0)) throw new Error('Digite o valor do gasto.');
   if (!p.n) throw new Error('Escolha com quem dividir.');
+  const gInc = compGrupos().find(g => g.id === esc_.grupo);
+  if (gInc?.faltam) throw new Error(textoGrupoIncompleto(gInc));
   const porItem = p.n === 1 && !esc_.grupo && esc_.modo === 'itens';
   if (porItem && !esc_.cupom?.itens?.length) throw new Error('Leia o cupom ou marque os itens antes de dividir.');
   const corpo = { descricao: desc || 'Gasto dividido', data, total, chave: esc_.chave };
