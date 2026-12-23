@@ -39,18 +39,24 @@ function cupomNome(texto) {
 }
 // Tira do começo o número de ordem e o código de barras; devolve também o
 // número solto que sobra na frente ("2 CHOPP", "3 x REFRI"), que pode ser a quantidade.
+const CUPOM_CONTAGEM = /^(un|und|unid|uni|pc|pcs|pct|cx)$/i;
 function cupomDescricao(bruto) {
-  let s = String(bruto).trim()
+  // Sujeira que a câmera põe na frente ("É 004 999 BUFFET"): símbolos e um pedaço de até 2 letras antes de um número.
+  let s = String(bruto).trim().replace(/^[^A-Za-zÀ-ÿ0-9]+/, '')
+    .replace(/^(?:[A-Za-zÀ-ÿ]{1,2}|\S{0,2}[^A-Za-zÀ-ÿ0-9\s]\S{0,2})\s+(?=\d)/, '')
     .replace(/^\d{1,4}\s+(?=\d{4,14}\s)/, '').replace(/^\d{4,14}\s+/, '').replace(/^0\d{1,2}\s+/, '');
-  let lider = null, comX = false, qtdFim = null;
+  // "ARROZ 5KG 1 UN 28,90 28,90": a quantidade vem solta depois do nome.
+  const fimQtd = t => t.match(new RegExp('\\s(\\d+(?:[.,]\\d{1,3})?)\\s?[:.]?\\s?(' + CUPOM_UNIDADES + ')\\.?[\\s:.|]*$', 'i'));
+  // NFC-e: "001 999 BUFFET 1 Un". Com a quantidade no fim, o número da frente é o código do produto.
+  if (fimQtd(s)) s = s.replace(/^\d{1,6}(?:[.,]\d{1,2})?\s+(?=\D)/, '');
+  let lider = null, comX = false, qtdFim = null, contagem = false;
   const m = s.match(/^(\d{1,3})\s*([xX×*])?\s+(?=\D)/);
   if (m) { lider = +m[1]; comX = Boolean(m[2]); s = s.slice(m[0].length); }
-  // "ARROZ 5KG 1 UN 28,90 28,90": a quantidade vem solta depois do nome.
-  const f = s.match(new RegExp('\\s(\\d+(?:[.,]\\d{1,3})?)\\s?(?:' + CUPOM_UNIDADES + ')\\.?\\s*$', 'i'));
+  const f = fimQtd(s);
   // Só vale se fechar com os valores; "LEITE 1L" e "CAFE 500G" são o tamanho da embalagem.
   let semQtd = s;
-  if (f && cupomTemNome(s.slice(0, f.index))) { qtdFim = cupomNumero(f[1]); semQtd = s.slice(0, f.index); }
-  return { texto: s, lider, comX, qtdFim, semQtd };
+  if (f && cupomTemNome(s.slice(0, f.index))) { qtdFim = cupomNumero(f[1]); semQtd = s.slice(0, f.index); contagem = CUPOM_CONTAGEM.test(f[2]); }
+  return { texto: s, lider, comX, qtdFim, semQtd, contagem };
 }
 // Rótulos de fechamento e de pagamento: a linha espera um valor, mas não é item.
 const CUPOM_FECHO = /^(sub\s*-?\s*total|(valor\s+|vlr?\.?\s*)?total|(valor\s+|total\s+|vlr?\.?\s+)?a\s+pagar|descontos?|acrescimo|servico|serv\b|taxa\b|gorjeta|couvert|frete|entrega|forma|pagamento|cartao|credito|debito|dinheiro|pix|troco|vale\b|voucher|ticket)/;
@@ -115,7 +121,8 @@ function cupomSeparar(linhas) {
       espera = '';
       if (ultimo != null && !cupomTemNome(linha.replace(/[xX]/g, ''))) { tot[campo] = ultimo; continue; }
     }
-    if (!loja && !vals.length && cupomTemNome(linha) &&
+    const cabecalho = !vals.length && (n.match(/\b(codigo|cod|descricao|descr|desc|qtde?|quant|un|unid|vl|vlr|valor|unit|unitario|total|item|st)\b/g) || []).length >= 3;
+    if (!loja && !vals.length && !cabecalho && cupomTemNome(linha) &&
         !/\b(cnpj|cpf|ie|cep|danfe|nfc-?e|cupom|documento|extrato|www|http)\b/.test(n)) loja = cupomNome(linha).slice(0, 40);
     // Linhas de fechamento: depois da primeira, acabaram os itens.
     const fecha = /^(valor\s+|total\s+|vlr?\.?\s+)?(total\s+)?a\s+pagar\b/.test(n) ? 'aPagar'
@@ -128,7 +135,7 @@ function cupomSeparar(linhas) {
     if (fecha && n.replace(/[^a-z]/g, '').length <= 16) { espera = fecha; zona = false; continue; }
     // Forma de pagamento e tributos: os itens já acabaram, mesmo sem linha de total.
     if (/^(forma|pagamento|cartao|credito|debito|dinheiro|pix|troco|vale\b|voucher|ticket)/.test(n)) { zona = false; continue; }
-    if (/tribut|ibpt|lei federal/.test(n)) continue;
+    if (/tribut|ibpt|lei federal|[ie]mpost|mpost[ao]s\b|\baprox/.test(n)) continue;
     if (/\bdescontos?\b/.test(n) && ultimo != null) {
       if (zona) regs.push({ t: 'desconto', v: Math.abs(ultimo) }); else tot.desconto += Math.abs(ultimo);
       continue;
@@ -139,7 +146,7 @@ function cupomSeparar(linhas) {
       continue;
     }
     // Cabeçalho da tabela: o que veio antes (nome e endereço da loja) não é item.
-    if (!vals.length && (n.match(/\b(codigo|cod|descricao|descr|desc|qtde?|quant|un|unid|vl|vlr|valor|unit|unitario|total|item|st)\b/g) || []).length >= 3) {
+    if (cabecalho) {
       regs = []; continue;
     }
     if (/\b(cnpj|cpf|cep|danfe|chave de acesso|protocolo|consumidor|troco)\b/.test(n)) continue;
@@ -147,6 +154,11 @@ function cupomSeparar(linhas) {
     const qFim = q ? q.index + q[0].length : -1;
     const corte = Math.min(q ? q.index : linha.length, vals.length ? vals[0].i : linha.length);
     let d = cupomDescricao(linha.slice(0, corte));
+    // "2 x 4,99 LEITE INTEGRAL 9,98": o nome vem entre a quantidade e o total.
+    if (!cupomTemNome(d.texto) && q && vals.length && vals[vals.length - 1].i > qFim) {
+      const meio = cupomDescricao(linha.slice(qFim, vals[vals.length - 1].i));
+      if (cupomTemNome(meio.texto) && meio.texto.replace(/[^A-Za-zÀ-ÿ]/g, '').length > 3) d = { ...meio, lider: null, qtdFim: null };
+    }
     if (!cupomTemNome(d.texto) && vals.length) {
       const depois = cupomDescricao(linha.slice(vals[vals.length - 1].f));
       if (cupomTemNome(depois.texto) && depois.texto.replace(/[^A-Za-zÀ-ÿ]/g, '').length > 3) d = depois;
@@ -200,6 +212,9 @@ function cupomSeparar(linhas) {
     let texto = it.d.texto;
     if (qtd == null && it.d.qtdFim > 0 && a != null && Math.abs(it.d.qtdFim * a - it.valor) < 0.03) {
       qtd = it.d.qtdFim; unit = a; texto = it.d.semQtd;
+    }
+    if (qtd == null && it.d.contagem && Number.isInteger(it.d.qtdFim) && it.d.qtdFim >= 1 && it.d.qtdFim <= 99) {
+      qtd = it.d.qtdFim; unit = Math.round(it.valor / qtd * 100) / 100; texto = it.d.semQtd;
     }
     if (qtd == null && it.d.lider != null && it.d.lider > 0 && (it.d.comX || !ordem)) {
       qtd = it.d.lider;
@@ -287,34 +302,72 @@ function carregarOcr() {
     document.head.appendChild(s);
   });
 }
-async function textoDaFoto(arquivo, andamento) {
+// Iguala a luz da foto: cada ponto é comparado com a média da vizinhança, o
+// que tira sombra, reflexo e o fundo colorido. Com binario, vira preto e branco puro.
+function cupomPrepararFoto(tela, binario) {
+  const w = tela.width, h = tela.height, ctx = tela.getContext('2d');
+  const d = ctx.getImageData(0, 0, w, h), p = d.data;
+  const g = new Uint8Array(w * h), soma = new Uint32Array((w + 1) * (h + 1));
+  for (let i = 0; i < w * h; i++) g[i] = (p[i * 4] * 77 + p[i * 4 + 1] * 150 + p[i * 4 + 2] * 29) >> 8;
+  for (let y = 0; y < h; y++) {
+    let linha = 0;
+    for (let x = 0; x < w; x++) { linha += g[y * w + x]; soma[(y + 1) * (w + 1) + x + 1] = soma[y * (w + 1) + x + 1] + linha; }
+  }
+  const r = Math.max(8, Math.round(w / 24));
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
+      const media = (soma[y1 * (w + 1) + x1] - soma[y0 * (w + 1) + x1] - soma[y1 * (w + 1) + x0] + soma[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0)) || 1;
+      const v = binario ? (g[y * w + x] < media * 0.85 ? 0 : 255) : Math.min(255, g[y * w + x] / media * 200);
+      const i = (y * w + x) * 4;
+      p[i] = p[i + 1] = p[i + 2] = v;
+    }
+  }
+  ctx.putImageData(d, 0, 0);
+}
+// Com cupom: true, lê de até três jeitos e fica com a leitura em que os itens fecham com o total.
+async function textoDaFoto(arquivo, andamento, opcoes = {}) {
   await carregarOcr();
   const url = URL.createObjectURL(arquivo);
-  const tela = document.createElement('canvas');
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    const escala = Math.min(1, 2200 / Math.max(img.naturalWidth, img.naturalHeight));
-    tela.width = Math.round(img.naturalWidth * escala);
-    tela.height = Math.round(img.naturalHeight * escala);
-    tela.getContext('2d').drawImage(img, 0, 0, tela.width, tela.height);
-  } finally { URL.revokeObjectURL(url); }
+  const img = new Image();
+  try { img.src = url; await img.decode(); } finally { URL.revokeObjectURL(url); }
+  const jeitos = [{ lado: 3000, preparo: 'luz', modo: '6' }, { lado: 3000, preparo: 'pb', modo: '6' }, { lado: 2200, preparo: '', modo: '4' }]
+    .slice(0, opcoes.cupom ? 3 : 1);
   const leitor = await window.Tesseract.createWorker('por', 1, {
     workerPath: OCR_CDN + 'tesseract.js@6.0.1/dist/worker.min.js',
     corePath: OCR_CDN + 'tesseract.js-core@6.0.0',
     langPath: OCR_CDN + '@tesseract.js-data/por@1.0.0/4.0.0_best_int',
-    logger: m => { if (m.status === 'recognizing text') andamento(Math.round(m.progress * 100)); }
+    logger: m => { if (m.status === 'recognizing text') andamento(Math.round((feitos + m.progress) / jeitos.length * 100)); }
   });
+  let feitos = 0, melhor = null;
   try {
-    // Cupom é uma coluna só, com o preço na mesma linha do item.
-    await leitor.setParameters({ tessedit_pageseg_mode: '4', preserve_interword_spaces: '1' });
-    return (await leitor.recognize(tela)).data.text;
+    for (const jeito of jeitos) {
+      const tela = document.createElement('canvas');
+      const escala = Math.min(jeito.preparo ? 2 : 1, jeito.lado / Math.max(img.naturalWidth, img.naturalHeight));
+      tela.width = Math.round(img.naturalWidth * escala);
+      tela.height = Math.round(img.naturalHeight * escala);
+      const ctx = tela.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, tela.width, tela.height);
+      if (jeito.preparo) cupomPrepararFoto(tela, jeito.preparo === 'pb');
+      await leitor.setParameters({ tessedit_pageseg_mode: jeito.modo, preserve_interword_spaces: '1' });
+      const texto = (await leitor.recognize(tela)).data.text;
+      feitos++;
+      if (!opcoes.cupom) return texto;
+      const r = lerCupom(texto);
+      // Nota: fechou com o total > leu o total > mais itens.
+      const nota = (r.itens.length && r.totalLido && !r.conferir ? 1e6 : 0) + (r.totalLido ? 1e3 : 0) + r.itens.length -
+        (r.totalLido && r.total > 0 ? Math.min(900, Math.abs(r.diferenca - r.acrescimo + r.desconto) / r.total * 900) : 0);
+      if (!melhor || nota > melhor.nota) melhor = { texto, nota };
+      if (nota >= 1e6) break;
+    }
+    return melhor ? melhor.texto : '';
   } finally { await leitor.terminate(); }
 }
 const cupomNovo = () => ({ texto: '', itens: [], total: 0, loja: '', semTotal: false, conferir: false });
 const cupomCampo = v => v > 0 ? (Math.round(v * 100) / 100).toFixed(2).replace('.', ',') : '';
-function abrirLeitorCupom(c, { nomeOutro, totalFixo }, aoUsar) {
+function abrirLeitorCupom(c, { nomeOutro, totalFixo }, aoUsar, aoLimpar) {
   const curto = nomeOutro ? String(nomeOutro).trim().split(/\s+/)[0].slice(0, 12) : '';
   let editando = -1, aviso = '';
   const seg = (quem, attr) => '<div class="seg" role="group"' + attr + '>' +
@@ -330,7 +383,7 @@ function abrirLeitorCupom(c, { nomeOutro, totalFixo }, aoUsar) {
       '<input type="file" id="cp-galeria" accept="image/*" hidden>' +
       '<textarea id="cp-texto" rows="7" aria-label="Texto do cupom" placeholder="Texto do cupom">' + esc(c.texto) + '</textarea>' +
       '<div class="chips"><button type="button" class="chip" id="cp-colar">Colar</button>' +
-      '<button type="button" class="chip" id="cp-limpar">Limpar</button></div>' +
+      '<button type="button" class="chip" id="cp-limpar">Limpar tudo</button></div>' +
       '<p class="small amb" id="cp-msg" role="status" aria-live="polite">' + esc(aviso) + '</p>' +
       '<button class="btn" id="cp-ler">Separar os itens</button>' +
       '<button class="btn sec" id="cp-manual">Digitar os itens</button>' +
@@ -345,7 +398,7 @@ function abrirLeitorCupom(c, { nomeOutro, totalFixo }, aoUsar) {
       lendo = true;
       msg('Preparando o leitor...');
       try {
-        const texto = await textoDaFoto(arquivo, p => msg('Lendo a foto... ' + p + '%'));
+        const texto = await textoDaFoto(arquivo, p => msg('Lendo a foto... ' + p + '%'), { cupom: true });
         if (!caixa.isConnected) return;
         caixa.value = texto.trim();
         msg('');
@@ -360,7 +413,8 @@ function abrirLeitorCupom(c, { nomeOutro, totalFixo }, aoUsar) {
       try { caixa.value = await navigator.clipboard.readText(); msg(''); }
       catch { msg('Não consegui colar sozinho. Toque na caixa e escolha Colar.'); caixa.focus(); }
     };
-    $('#cp-limpar', dlg).onclick = () => { caixa.value = ''; msg(''); caixa.focus(); };
+    // Limpar tudo apaga o texto, os itens e o total guardados: ao voltar, o leitor abre vazio.
+    $('#cp-limpar', dlg).onclick = () => { Object.assign(c, cupomNovo()); editando = -1; caixa.value = ''; msg(''); aoLimpar && aoLimpar(); };
     $('#cp-fechar', dlg).onclick = () => { c.texto = caixa.value; fecharDlg(); };
     $('#cp-manual', dlg).onclick = () => {
       c.texto = caixa.value; aviso = '';
@@ -405,6 +459,7 @@ function abrirLeitorCupom(c, { nomeOutro, totalFixo }, aoUsar) {
         '<div><span class="small">Parte de ' + esc(curto) + '</span><strong id="cp-outro"></strong></div></div>' : '') +
       '<button class="btn" id="cp-usar"></button>' +
       '<button class="btn sec" id="cp-voltar">Ler outro texto</button>' +
+      '<button class="btn sec" id="cp-apagar">Apagar tudo e começar de novo</button>' +
       '<button class="btn sec" id="cp-fechar">Fechar</button>');
     const pago = () => totalFixo > 0 ? totalFixo : lerValor($('#cp-total', dlg).value);
     const contas = () => {
@@ -471,6 +526,7 @@ function abrirLeitorCupom(c, { nomeOutro, totalFixo }, aoUsar) {
     };
     $('#cp-total', dlg)?.addEventListener('input', () => { c.semTotal = c.conferir = false; guardar(); contas(); });
     $('#cp-voltar', dlg).onclick = () => { guardar(); editando = -1; passoTexto(); };
+    $('#cp-apagar', dlg).onclick = () => { Object.assign(c, cupomNovo()); editando = -1; aviso = ''; aoLimpar && aoLimpar(); passoTexto(); };
     $('#cp-fechar', dlg).onclick = () => { guardar(); fecharDlg(); };
     $('#cp-usar', dlg).onclick = () => {
       guardar();

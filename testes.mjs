@@ -1973,6 +1973,23 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
       /CREATE TABLE IF NOT EXISTS saldos/.test(w) && /url\.pathname === '\/api\/saldos'/.test(w) && /INSERT OR REPLACE INTO saldos/.test(w) &&
       /c\.saldoTipo !== 'CREDIT'/.test(fs.readFileSync('src/30-telas.js', 'utf8')) && /await baixarSaldos\(\);/.test(fs.readFileSync('src/50-bancos.js', 'utf8')));
   }
+  {
+    const cup = fs.readFileSync('src/36-cupom.js', 'utf8');
+    const lerCupomT = new Function('esc', cup + '; return lerCupom;')(x => x);
+    const nota = lerCupomT(['Restaurante Exemplo', 'CNPJ: 00.000.000/0001-00', 'Item Código Descrição Qtde Un. Vl.Unit Vl.Total',
+      '001 999 BUFFET 1 Un 49,90', '(Vlr.Aprox.Impostos R$ 16,19)', '002 75 REFRIGERANTE LATA 1 UN 9,90', '(Vlr.Aprox.Impostos R$ 3,42)',
+      '003 75 REFRIGERANTE LATA 2 UN 19,80', '(Vlr.Aprox.Impostos R$ 6,84)', '004 0.1 TAXA DE SERVICO 1 Un 7,96', '(Vlr.Aprox.Impostos R$ 2,58)',
+      'QTD.TOTAL DE ITENS 004', 'Valor Total R$ 87,56', 'FORMA DE PAGAMENTO Valor Pago', 'Cartão de Crédito 87,56'].join('\n'));
+    confere('cupom de nota fiscal com ordem e código: linha de imposto não vira item, o código não vira quantidade e a conta fecha',
+      nota.itens.map(i => i.nome + '|' + i.qtd + '|' + i.valor).join(';') === 'Buffet|1|49.9;Refrigerante lata|1|9.9;Refrigerante lata|2|19.8;Taxa de servico|1|7.96' &&
+      nota.total === 87.56 && nota.totalLido && !nota.conferir && nota.loja === 'Restaurante exemplo', nota);
+    const sujo = lerCupomT('É 004 999 BUFFET 1: Un 49,90\n2 x 4,99 LEITE INTEGRAL 9,98\nLEITE 1L 4,99\nTOTAL 64,87');
+    confere('cupom: sujeira da câmera na frente sai, nome entre quantidade e total fica, e tamanho da embalagem não vira quantidade',
+      sujo.itens.map(i => i.nome + '|' + i.qtd).join(';') === 'Buffet|1;Leite integral|2;Leite 1l|1' && !sujo.conferir, sujo.itens);
+    confere('leitor de cupom: Limpar tudo e Apagar tudo zeram o que estava guardado; foto é preparada e lida de mais de um jeito',
+      /id="cp-limpar">Limpar tudo</.test(cup) && /id="cp-apagar"/.test(cup) && (cup.match(/Object\.assign\(c, cupomNovo\(\)\)/g) || []).length === 2 &&
+      /function cupomPrepararFoto/.test(cup) && /\{ cupom: true \}/.test(cup));
+  }
   const fontes = fs.readdirSync('src').filter(f => f.endsWith('.js')).map(f => fs.readFileSync('src/' + f, 'utf8')).join('\n');
   confere('nenhuma caixa do sistema: aviso, confirmação e pergunta usam a janela do app',
     !/(^|[^\w.])(alert|confirm|prompt)\(/m.test(fontes) && /<dialog id="dlg2"/.test(html) && /const confirmar = /.test(fontes));

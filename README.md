@@ -429,6 +429,10 @@ sozinha, e tocar duas vezes em Dividir não lança o gasto em dobro.
 - **Parcelas do cartão**: em Você, Automações e alertas, a opção "Contar
   cada parcela do cartão no mês da fatura" faz toda parcela entrar como
   despesa do mês em que aparece. Vem desligada, como era antes.
+- **Leitor de cupom** (v2.0.27): a foto é preparada antes da leitura (tira sombra e
+  reflexo) e lida de até três jeitos; nota fiscal com ordem e código do produto
+  não confunde mais código com quantidade nem imposto aproximado com item;
+  "Limpar tudo" e "Apagar tudo e começar de novo" zeram o que estava guardado.
 - **Saldos** (v2.0.27): o Início mostra o saldo que o banco informa em cada conta
   sincronizada e um cartão com o total; fatura de cartão aparece à parte e não
   entra no total. Precisa do servidor desta versão.

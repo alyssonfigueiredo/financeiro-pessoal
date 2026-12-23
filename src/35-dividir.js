@@ -356,6 +356,10 @@ function ligarDividirNovo() {
       }
       if (r.porItem) escolhaTela.modo = 'itens';
       rotular(); redesenhar();
+    }, () => {
+      // Cupom apagado: a divisão por item não tem mais de onde tirar as partes.
+      if (escolhaTela.modo === 'itens') escolhaTela.modo = 'igual';
+      rotular(); redesenhar();
     });
     redesenhar();
   };
