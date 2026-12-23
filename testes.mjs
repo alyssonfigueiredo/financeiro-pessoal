@@ -773,6 +773,29 @@ r = await worker.fetch(new Request(avisoGasto.url, { method: 'POST',
   headers: { 'content-type': 'application/json', 'x-comp-assinatura': 'assinatura-errada' },
   body: avisoGasto.corpo }), envBruno);
 confere('assinatura inválida é recusada', r.status === 401);
+// Webhook público: formato, tamanho e valores.
+const postarBruno = (texto, assinatura = 'x') => worker.fetch(new Request(avisoGasto.url, { method: 'POST',
+  headers: { 'content-type': 'application/json', 'x-comp-assinatura': assinatura }, body: texto }), envBruno);
+r = await postarBruno('isto não é json');
+confere('webhook recusa corpo que não é JSON com 400 legível', r.status === 400 && /formato inválido/.test((await r.json()).erro));
+r = await postarBruno('null');
+confere('webhook recusa corpo nulo com 400 legível', r.status === 400);
+r = await postarBruno(JSON.stringify({ lixo: 'x'.repeat(20000) }));
+confere('webhook recusa corpo grande demais', r.status === 413);
+const segredoPar = JSON.parse((await envBruno.DB.prepare('SELECT json FROM comp_estado WHERE id = 1').first()).json).parceiros[0].segredo;
+const assinarTeste = async texto => { const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(segredoPar), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return [...new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(texto)))].map(b => b.toString(16).padStart(2, '0')).join(''); };
+const gastoForjado = async campos => { const t = JSON.stringify({ ...JSON.parse(avisoGasto.corpo), eventoId: 'forjado-' + Math.random(), ...campos });
+  return postarBruno(t, await assinarTeste(t)); };
+// Mesmo evento já registrado, reassinado aqui: se voltar "repetido", a assinatura de teste vale e nada muda no saldo.
+r = await gastoForjado({ eventoId: JSON.parse(avisoGasto.corpo).eventoId, descricao: 'reassinado' });
+const assinaturaTesteVale = r.status === 200 && (await r.json()).repetido === true;
+r = await gastoForjado({ parteDestinatario: -5000 });
+confere('aviso assinado com parte negativa é recusado', assinaturaTesteVale && r.status === 400);
+r = await gastoForjado({ total: 100, parteDestinatario: 900, parteRemetente: 0 });
+confere('aviso assinado com parte maior que o total é recusado', r.status === 400);
+r = await gastoForjado({ total: 'abc' });
+confere('aviso assinado com total que não é número é recusado', r.status === 400);
 brunoOffline = true;
 r = await worker.fetch(reqAna('/api/compartilhado/dividir', { method: 'POST', headers: donoAna,
   body: JSON.stringify({ parceiroId: idBruno, descricao: 'Ingresso', data: '2026-12-21',

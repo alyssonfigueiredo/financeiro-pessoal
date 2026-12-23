@@ -808,23 +808,28 @@ async function compAssinar(segredo, texto) {
 // dele responde em JSON com ok verdadeiro. Sem isso, a tela de login do
 // Cloudflare Access do outro lado (redirecionamento ou HTML) passava como
 // sucesso e um lado ficava pareado sozinho.
+const COMP_PRAZO_MS = 10000;
 async function compPostar(base, segredo, payload) {
   const alvo = String(base || '').replace(/\/$/, '');
   let host = '';
   try { host = new URL(alvo).host; } catch {}
   const corpo = typeof payload === 'string' ? payload : JSON.stringify(payload);
   let res;
+  // Sem prazo, um app parado do outro lado segurava a fila inteira e a tela de quem enviou.
+  const corte = new AbortController();
+  const relogio = setTimeout(() => corte.abort(), COMP_PRAZO_MS);
   try {
     res = await fetch(alvo + '/api/muse/compartilhado/webhook', {
-      method: 'POST', redirect: 'manual',
+      method: 'POST', redirect: 'manual', signal: corte.signal,
       headers: { 'Content-Type': 'application/json',
         'x-comp-assinatura': await compAssinar(segredo, corpo) },
       body: corpo });
   } catch (err) {
     return { ok: false, host, status: 0, data: {},
       erro: 'não consegui falar com o app da outra pessoa em ' + host + ' (' +
-        String(err.message || err).slice(0, 80) + ')' };
-  }
+        (corte.signal.aborted ? 'sem resposta em ' + COMP_PRAZO_MS / 1000 + ' segundos'
+          : String(err.message || err).slice(0, 80)) + ')' };
+  } finally { clearTimeout(relogio); }
   const local = res.headers.get('location') || '';
   const tipo = res.headers.get('content-type') || '';
   const texto = await res.text().catch(() => '');
@@ -934,10 +939,18 @@ function compAlocarAcerto(e, parceiroId, valor, pagadorAcerto) {
   }
   return restante;
 }
+const COMP_CORPO_MAX = 16384;
 async function rotaCompartilhadoPeer(request, env, url) {
   if (!env.DB) return json({ ok: false, erro: 'banco D1 não vinculado' }, 500);
+  // Rota pública: antes de tocar no banco, recusa o que é grande demais ou não é JSON.
+  if (+request.headers.get('content-length') > COMP_CORPO_MAX)
+    return json({ ok: false, erro: 'aviso grande demais' }, 413);
   const texto = await request.text();
-  const corpo = JSON.parse(texto || '{}');
+  if (texto.length > COMP_CORPO_MAX) return json({ ok: false, erro: 'aviso grande demais' }, 413);
+  let corpo = null;
+  try { corpo = JSON.parse(texto || '{}'); } catch {}
+  if (!corpo || typeof corpo !== 'object' || Array.isArray(corpo))
+    return json({ ok: false, erro: 'aviso em formato inválido' }, 400);
   const assinatura = request.headers.get('x-comp-assinatura') || '';
   const e = await compEstado(env.DB);
   // Pareamento: valida contra o convite de uso único ainda válido.
@@ -997,6 +1010,12 @@ async function rotaCompartilhadoPeer(request, env, url) {
     const euPaguei = corpo.tipo === 'gasto-dividido-v2' && corpo.pagou === 'destinatario';
     if (e.eventos.some(ev => ev.id === corpo.eventoId))
       return json({ ok: true, repetido: true });
+    // A assinatura prova quem mandou, não que a conta faz sentido: valor
+    // negativo ou parte maior que o total inverteria o saldo deste lado.
+    const [vTotal, vMinha, vOutro] = [corpo.total, corpo.parteDestinatario, corpo.parteRemetente].map(Number);
+    if (![vTotal, vMinha, vOutro].every(v => Number.isFinite(v) && v >= 0) || !(vTotal > 0) ||
+        vMinha + vOutro > vTotal + 0.05)
+      return json({ ok: false, erro: 'valores do gasto inválidos' }, 400);
     let grupoId = null;
     if (corpo.grupoNome) {
       let g = e.grupos.find(x => x.nome === corpo.grupoNome);
@@ -1018,7 +1037,9 @@ async function rotaCompartilhadoPeer(request, env, url) {
   if (corpo.tipo === 'acerto') {
     if (e.eventos.some(ev => ev.id === corpo.eventoId))
       return json({ ok: true, repetido: true });
-    const valor = +corpo.valor || 0;
+    const valor = +corpo.valor;
+    if (!Number.isFinite(valor) || !(valor > 0))
+      return json({ ok: false, erro: 'valor do acerto inválido' }, 400);
     compAlocarAcerto(e, parceiro.id, valor, 'eu');
     e.eventos.push({ id: String(corpo.eventoId), parceiroId: parceiro.id, tipo: 'acerto',
       descricao: 'Acerto pago para ' + parceiro.nome, data: String(corpo.data || '').slice(0, 10),
@@ -1151,9 +1172,9 @@ async function rotaCompartilhadoDono(request, env, url) {
     for (const parceiro of alvos) {
       const parteOutro = grupo ? parteIgual
         : Math.round((total - parteMinha) * 100) / 100;
-      if (outroPagou ? !(parteMinha > 0 && parteOutro >= 0) : !(parteOutro > 0))
+      if (outroPagou ? !(parteMinha > 0 && parteOutro >= 0) : !(parteOutro > 0 && parteMinha >= 0))
         return json({ ok: false, erro: outroPagou ? 'a sua parte precisa ser maior que zero e não passar do total'
-          : 'a parte da outra pessoa precisa ser maior que zero' }, 400);
+          : 'a parte da outra pessoa precisa ser maior que zero e não passar do total' }, 400);
       const ev = { id: compId('gasto'), gastoId, parceiroId: parceiro.id,
         grupoId: grupo?.id || null, grupoNome: grupo?.nome || null, tipo: 'gasto',
         descricao: String(corpo.descricao || 'Gasto dividido').slice(0, 120),
