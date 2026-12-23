@@ -698,17 +698,68 @@ async function rotaMuse(request, env, url) {
    publicado nem em resposta para o navegador. O caminho do webhook usa
    /api/muse/compartilhado/ para aproveitar o bypass já existente do
    Access; quem protege é a assinatura. Fila com reenvio sem duplicar. */
-async function compEstado(db) {
-  await garantirTabelas(db);
-  const linha = await db.prepare('SELECT json FROM comp_estado WHERE id = 1').first();
-  const e = linha ? JSON.parse(linha.json) : {};
+// O estado é um JSON só. Cada leitura guarda o que leu e a marca da linha;
+// a gravação só entra se ninguém gravou no meio. Se gravou (duas abas, o
+// webhook do parceiro chegando durante um envio lento), junta as duas
+// versões item a item em vez de uma apagar o que a outra fez.
+const COMP_BASE = new WeakMap();
+const COMP_LISTAS = { parceiros: 'id', convites: 'codigo', grupos: 'id', eventos: 'id', fila: 'id' };
+function compNormalizar(e) {
   e.parceiros = e.parceiros || []; e.convites = e.convites || [];
   e.grupos = e.grupos || []; e.eventos = e.eventos || []; e.fila = e.fila || [];
   return e;
 }
+async function compEstado(db) {
+  await garantirTabelas(db);
+  const linha = await db.prepare('SELECT json, updated_at FROM comp_estado WHERE id = 1').first();
+  const e = compNormalizar(linha ? JSON.parse(linha.json) : {});
+  COMP_BASE.set(e, { json: linha ? linha.json : null, marca: linha ? linha.updated_at : null });
+  return e;
+}
+// Junta em três vias: base (o que eu li), meu (como deixei) e deles (o que
+// está gravado agora). Item novo de qualquer lado fica; item que um lado
+// apagou continua apagado; item que só um lado mexeu vale o desse lado; se
+// os dois mexeram no mesmo item, vale o meu (o mais recente).
+function compJuntar(meu, base, deles) {
+  for (const [campo, chave] of Object.entries(COMP_LISTAS)) {
+    const b = new Map((base[campo] || []).map(x => [x[chave], JSON.stringify(x)]));
+    const m = new Map((meu[campo] || []).map(x => [x[chave], x]));
+    const saida = [];
+    for (const x of deles[campo] || []) {
+      const k = x[chave];
+      if (m.has(k)) {
+        const meuItem = m.get(k);
+        saida.push(JSON.stringify(meuItem) === b.get(k) ? x : meuItem);
+        m.delete(k);
+      } else if (!b.has(k)) saida.push(x);
+    }
+    for (const [k, x] of m) if (!b.has(k)) saida.push(x);
+    meu[campo] = saida;
+  }
+  for (const campo of new Set([...Object.keys(deles), ...Object.keys(meu)])) {
+    if (campo in COMP_LISTAS) continue;
+    if (JSON.stringify(meu[campo]) !== JSON.stringify(base[campo])) continue;
+    if (campo in deles) meu[campo] = deles[campo]; else delete meu[campo];
+  }
+}
 async function compSalvar(db, e) {
-  await db.prepare('INSERT OR REPLACE INTO comp_estado (id, json, updated_at) VALUES (1, ?, ?)')
-    .bind(JSON.stringify(e), new Date().toISOString()).run();
+  for (let tentativa = 0; tentativa < 6; tentativa++) {
+    const base = COMP_BASE.get(e) || { json: null, marca: null };
+    const texto = JSON.stringify(e);
+    if (base.json === texto) return;
+    const marca = new Date().toISOString() + '#' + compId('r');
+    const r = base.marca == null
+      ? await db.prepare('INSERT OR IGNORE INTO comp_estado (id, json, updated_at) VALUES (1, ?, ?)')
+          .bind(texto, marca).run()
+      : await db.prepare('UPDATE comp_estado SET json = ?, updated_at = ? WHERE id = 1 AND updated_at = ?')
+          .bind(texto, marca, base.marca).run();
+    if (r?.meta?.changes) { COMP_BASE.set(e, { json: texto, marca }); return; }
+    const linha = await db.prepare('SELECT json, updated_at FROM comp_estado WHERE id = 1').first();
+    compJuntar(e, compNormalizar(base.json ? JSON.parse(base.json) : {}),
+      compNormalizar(linha ? JSON.parse(linha.json) : {}));
+    COMP_BASE.set(e, { json: linha ? linha.json : null, marca: linha ? linha.updated_at : null });
+  }
+  throw new Error('não consegui gravar o Compartilhado agora. Tente de novo em instantes.');
 }
 const compId = p => p + '-' + Date.now().toString(36) + '-' +
   [...crypto.getRandomValues(new Uint8Array(6))].map(b => b.toString(16).padStart(2, '0')).join('');

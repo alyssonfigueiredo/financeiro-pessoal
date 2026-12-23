@@ -690,7 +690,13 @@ function bancoComp() {
   const t = { comp: null, estado: null };
   const prepare = sql => ({ args: [], bind(...a) { this.args = a; return this; },
     async run() {
-      if (sql.includes('INSERT OR REPLACE INTO comp_estado')) t.comp = { json: this.args[0] };
+      if (sql.includes('INSERT OR IGNORE INTO comp_estado')) {
+        if (t.comp) return { meta: { changes: 0 } };
+        t.comp = { json: this.args[0], updated_at: this.args[1] };
+      } else if (sql.includes('UPDATE comp_estado SET json')) {
+        if (!t.comp || t.comp.updated_at !== this.args[2]) return { meta: { changes: 0 } };
+        t.comp = { json: this.args[0], updated_at: this.args[1] };
+      }
       else if (sql.includes('INSERT OR REPLACE INTO estado')) t.estado = { json: this.args[0], updated_at: this.args[1] };
       return { meta: { changes: 1 } };
     },
@@ -858,7 +864,7 @@ function bancoSync() {
         }
         return { meta: { changes: n } };
       }
-      if (sql.includes('INSERT OR REPLACE INTO comp_estado')) return { meta: { changes: 1 } };
+      if (/comp_estado/.test(sql)) return { meta: { changes: 1 } };
       return { meta: { changes: 1 } };
     },
     async first() {
