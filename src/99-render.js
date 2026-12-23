@@ -79,6 +79,7 @@ function render() {
       if (ev.currentTarget.textContent.startsWith('Recarregar')) location.reload();
       else atualizarAgoraApp();
     });
+    $('#tela-fixar')?.addEventListener('click', alternarTravaTela);
     $('#sync-agora')?.addEventListener('click', () => sincronizarAgora());
     $('#sync-conectar')?.addEventListener('click', conectarMeuPluggy);
     $('#sync-item-salvar')?.addEventListener('click', async () => {

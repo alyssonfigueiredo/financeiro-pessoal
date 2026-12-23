@@ -120,14 +120,50 @@ conta. Depois toque em **Atualizar pelos bancos agora**.
 
 Pronto: o app atualiza sozinho ao abrir, no máximo a cada 12 horas.
 
-## Atualização com um toque
+## Atualização
 
-Quando sair versão nova, o app avisa em **Ajustes, Atualização do app** e,
-com um toque em **Atualizar agora**, a sua cópia baixa os arquivos da
-release oficial e publica o deploy ela mesma. Nada atualiza sozinho sem o
-seu toque, e dados, conexões com os bancos, variáveis e senhas ficam como
-estão: só os arquivos do app trocam. Depois de atualizar, feche e reabra
-o app.
+Desde a v2.0.19 a atualização tem duas partes:
+
+- **A tela do app chega sozinha, sem token.** Ao abrir, a sua cópia mostra
+  a tela da release oficial mais nova, lida direto deste repositório
+  público (com cache no Cloudflare). Basta fechar e reabrir o app. Não
+  precisa de token, de conta no GitHub nem de deploy. O login do Access, os
+  dados, as conexões, as variáveis e as senhas não mudam: o código da tela
+  já é público, e tudo o que é seu continua na sua conta do Cloudflare.
+- **O servidor da cópia ainda precisa ser publicado** quando uma versão
+  mexe nele (`servidor_minimo` no `versao.json`). Enquanto isso, a sua
+  cópia continua na tela que combina com o servidor dela, e os Ajustes
+  avisam. Para publicar, rode o instalador da versão nova
+  (`python3 instalar.py`, na mesma cópia, sem apagar nada) ou use a
+  atualização com um toque abaixo.
+
+Se o GitHub estiver fora do ar, ou o arquivo da release não conferir com a
+versão, a cópia abre a tela instalada, como antes. Em **Ajustes,
+Atualização do app** dá para travar a tela na versão atual e soltar
+depois; nas Automações, voltar à versão anterior. Quem mantém o repositório
+consegue voltar a tela de todo mundo mudando a `tag` no `versao.json`.
+
+**Para quem mantém:** numa versão que muda o `_worker.js`, suba
+`servidor_minimo` para a versão nova. Os testes falham se o servidor mudou
+e o `servidor_minimo` ficou para trás.
+
+**O que isso muda na confiança:** quem publica uma release neste
+repositório passa a mudar a tela de todas as cópias na próxima vez que
+elas abrirem, sem a pessoa tocar em nada. Uma release com erro chega a
+todos ao mesmo tempo. Se preferir decidir quando atualizar, trave a tela
+nos Ajustes.
+
+**Quem instalou antes da v2.0.19** precisa de uma última publicação do
+servidor (instalador ou botão Atualizar agora). Depois dela, as mudanças
+só de tela chegam sozinhas.
+
+### Atualização com um toque do servidor (opcional)
+
+Com o token ativado, quando uma versão mexer no servidor o app publica
+sozinho ao abrir, ou com um toque em **Atualizar agora**: a sua cópia baixa
+os arquivos da release oficial e publica o deploy ela mesma. Dados,
+conexões com os bancos, variáveis e senhas ficam como estão. Depois,
+feche e reabra o app.
 
 Para ligar, uma única vez (o instalador automático já oferece):
 
@@ -253,12 +289,13 @@ nos dois ao mesmo tempo, vale a alteração sincronizada por último.
   guarda uma cópia datada no seu D1 e mantém as últimas 8. Listar e
   restaurar fica nos Ajustes, com confirmação antes de substituir os dados
   do aparelho.
-- **Atualização automática**: ligada por padrão, sem precisar tocar. Ao
-  abrir, com o token de atualização ativado, o app confere e publica a
-  versão nova em segundo plano, com aviso discreto na tela. Nos Ajustes dá
-  para desligar e voltar à versão anterior com um toque. Se uma atualização
-  falhar, ele espera um dia antes de tentar de novo. Sem o token ativado,
-  nada trava: os Ajustes mostram como ativar uma única vez.
+- **Atualização automática**: a tela chega sozinha ao abrir, sem token,
+  com aviso discreto quando mudou. Quando uma versão mexe no servidor e o
+  token está ativado, o app publica o servidor em segundo plano. Nos
+  Ajustes dá para travar a tela, desligar a publicação automática e voltar
+  à versão anterior. Se uma publicação falhar, ele espera um dia antes de
+  tentar de novo. Sem o token, nada trava: os Ajustes dizem como publicar
+  pelo instalador.
 - **Webhook do Pluggy (opcional)**: cadastre no Pluggy a URL mostrada nos
   Ajustes, `https://SEU-APP.pages.dev/api/webhook/pluggy`. Ao receber o
   evento, o servidor sincroniza as conexões já vinculadas, com trava de

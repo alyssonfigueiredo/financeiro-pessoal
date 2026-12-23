@@ -206,9 +206,11 @@ async function sincronizar(env, dias, origem = 'app') {
    só na conta dele), com CF_ACCOUNT_ID e CF_PAGES_PROJECT como variáveis.
    O token nunca vai ao navegador nem aparece em resposta ou log. O deploy
    não mexe em variáveis, secrets, bindings nem no banco D1: só troca os
-   arquivos do app. Nada atualiza sem o toque: conferir é leitura, publicar
-   é só pelo botão nos Ajustes, atrás do Access e do e-mail permitido. */
-const VERSAO_ATUAL = '2.0.18';
+   arquivos do app. Conferir é leitura; publicar é pelo botão nos Ajustes ou
+   pela atualização automática, atrás do Access e do e-mail permitido.
+   Desde a v2.0.19 isto só é preciso quando a versão nova mexe no servidor
+   (servidor_minimo no versao.json): a tela vem sozinha da release. */
+const VERSAO_ATUAL = '2.0.19';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],
@@ -273,9 +275,18 @@ async function ultimaRelease(forcar = false) {
 }
 async function conferirAtualizacao(env, forcar = false) {
   const rel = await ultimaRelease(forcar);
+  if (forcar) cacheVersaoOficial = null;
+  let oficial = null;
+  try { oficial = await versaoOficial(); } catch {}
+  const servidorMinimo = oficial && oficial.tag === rel.tag ? oficial.servidorMinimo : rel.versao;
+  // temNova = precisa publicar o servidor. Versão que só muda a tela chega
+  // sozinha ao abrir, sem token, e não dispara publicação.
+  const precisaServidor = compararVersoes(servidorMinimo, VERSAO_ATUAL) > 0;
   return {
-    ok: true, versaoAtual: VERSAO_ATUAL, versaoDisponivel: rel.versao, tag: rel.tag,
-    temNova: compararVersoes(rel.versao, VERSAO_ATUAL) > 0,
+    ok: true, versaoAtual: VERSAO_ATUAL, versaoServidor: VERSAO_ATUAL,
+    versaoDisponivel: rel.versao, tag: rel.tag, servidorMinimo,
+    temNova: precisaServidor, precisaServidor,
+    telaFixada: await telaFixada(env),
     configurado: atualizacaoConfigurada(env), releaseUrl: rel.url
   };
 }
@@ -1212,11 +1223,109 @@ async function conferirAcesso(request, env) {
   return { email: cabecalho, protegido: false };
 }
 
+/* ---------- Tela servida direto da release ----------
+   A tela (index.html, sw.js, manifest, ícones) vem da release oficial do
+   repositório público, sem deploy e sem token. O servidor (este arquivo)
+   continua sendo o instalado: mudança nele ainda pede uma publicação.
+   versao.json da main diz qual tag servir e o servidor mínimo que a tela
+   dessa tag pede (servidor_minimo). Se o GitHub falhar, o arquivo não
+   conferir ou a tela pedir um servidor mais novo, vale a tela instalada
+   (env.ASSETS), igual à de antes. O dono pode travar a tela numa versão. */
+const TELA_ARQUIVOS = {
+  '/': ['index.html', 'text/html; charset=utf-8'],
+  '/index.html': ['index.html', 'text/html; charset=utf-8'],
+  '/sw.js': ['sw.js', 'application/javascript'],
+  '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
+  '/icons/icon-192.png': ['icons/icon-192.png', 'image/png'],
+  '/icons/icon-512.png': ['icons/icon-512.png', 'image/png'],
+  '/icons/apple-touch-icon.png': ['icons/apple-touch-icon.png', 'image/png']
+};
+// O _headers não vale para resposta montada aqui, então repete os mesmos.
+const TELA_CABECALHOS = {
+  'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+  'X-Frame-Options': 'DENY',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()'
+};
+const TAG_VALIDA = /^v\d+\.\d+\.\d+$/;
+let cacheVersaoOficial = null;
+async function versaoOficial() {
+  if (cacheVersaoOficial && Date.now() - cacheVersaoOficial.quando < 5 * 60 * 1000) {
+    return cacheVersaoOficial.dados;
+  }
+  const res = await fetch('https://raw.githubusercontent.com/' + REPO_OFICIAL + '/main/versao.json',
+    { headers: { 'User-Agent': 'financeiro-pessoal' }, cf: { cacheTtl: 300 } });
+  if (!res.ok) throw new Error('versao.json HTTP ' + res.status);
+  const d = await res.json();
+  if (!TAG_VALIDA.test(d.tag || '')) throw new Error('versao.json sem tag válida');
+  const dados = { tag: d.tag, versao: d.tag.slice(1),
+    servidorMinimo: String(d.servidor_minimo || d.tag.slice(1)) };
+  cacheVersaoOficial = { dados, quando: Date.now() };
+  return dados;
+}
+async function telaFixada(env) {
+  if (!env.DB) return null;
+  const linha = await env.DB.prepare(
+    "SELECT valor FROM config_tela WHERE chave = 'fixar'").first().catch(() => null);
+  return linha && TAG_VALIDA.test(linha.valor) ? linha.valor : null;
+}
+// Qual tela esta cópia mostra agora e por quê.
+async function telaAlvo(env) {
+  const fixada = await telaFixada(env);
+  let oficial = null;
+  try { oficial = await versaoOficial(); } catch {}
+  if (fixada) return { tag: fixada, fixada: true, oficial };
+  if (!oficial) return { tag: null, motivo: 'sem-github', oficial };
+  if (compararVersoes(VERSAO_ATUAL, oficial.servidorMinimo) < 0) {
+    return { tag: null, motivo: 'precisa-servidor', oficial };
+  }
+  return { tag: oficial.tag, oficial };
+}
+async function servirTela(request, env, url) {
+  const arq = TELA_ARQUIVOS[url.pathname];
+  if (!arq || request.method !== 'GET') return env.ASSETS.fetch(request);
+  try {
+    const alvo = await telaAlvo(env);
+    if (!alvo.tag) return env.ASSETS.fetch(request);
+    // Endereço de tag não muda: cache longo no Cloudflare, poucas idas ao GitHub.
+    const res = await fetch('https://raw.githubusercontent.com/' + REPO_OFICIAL + '/' +
+      alvo.tag + '/' + arq[0], { headers: { 'User-Agent': 'financeiro-pessoal' },
+      cf: { cacheTtl: 86400, cacheEverything: true } });
+    if (!res.ok) return env.ASSETS.fetch(request);
+    const corpo = await res.arrayBuffer();
+    if (arq[0] === 'index.html') {
+      const v = (new TextDecoder().decode(corpo).match(/VERSAO_APP\s*=\s*'([^']+)'/) || [])[1];
+      if ('v' + v !== alvo.tag) return env.ASSETS.fetch(request); // arquivo não confere
+    }
+    const h = new Headers(TELA_CABECALHOS);
+    h.set('Content-Type', arq[1]);
+    h.set('Cache-Control', 'no-cache');
+    h.set('X-Financeiro-Tela', alvo.tag);
+    return new Response(corpo, { status: 200, headers: h });
+  } catch {
+    return env.ASSETS.fetch(request); // GitHub fora: tela instalada
+  }
+}
+async function fixarTela(env, tag) {
+  if (!env.DB) throw new Error('banco D1 não vinculado ao projeto');
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS config_tela (chave TEXT PRIMARY KEY, valor TEXT)').run();
+  if (!tag) {
+    await env.DB.prepare("DELETE FROM config_tela WHERE chave = 'fixar'").run();
+    return { ok: true, fixada: null };
+  }
+  if (!TAG_VALIDA.test(tag)) throw new Error('versão inválida');
+  // A tela fixada também precisa existir e conferir na tag oficial.
+  const bytes = await baixarArquivoDaTag(tag, 'index.html');
+  const v = (new TextDecoder().decode(bytes).match(/VERSAO_APP\s*=\s*'([^']+)'/) || [])[1];
+  if ('v' + v !== tag) throw new Error('a versão ' + tag + ' não confere no repositório oficial');
+  await env.DB.prepare("INSERT OR REPLACE INTO config_tela (chave, valor) VALUES ('fixar', ?)").bind(tag).run();
+  return { ok: true, fixada: tag };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) {
-      return env.ASSETS.fetch(request);
+      return servirTela(request, env, url);
     }
     if (url.pathname === '/api/muse/compartilhado/webhook' && request.method === 'POST') {
       try { return await rotaCompartilhadoPeer(request, env, url); }
@@ -1266,6 +1375,12 @@ export default {
       }
       if (url.pathname === '/api/atualizar' && request.method === 'POST') {
         return json(await atualizarApp(env));
+      }
+      if (url.pathname === '/api/tela/fixar' && request.method === 'POST') {
+        const corpo = await request.json().catch(() => ({}));
+        let tag = corpo.versao ? String(corpo.versao) : null;
+        if (tag && !tag.startsWith('v')) tag = 'v' + tag;
+        return json(await fixarTela(env, tag));
       }
       if (url.pathname === '/api/voltar' && request.method === 'POST') {
         const corpo = await request.json().catch(() => ({}));
