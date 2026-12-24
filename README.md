@@ -429,6 +429,9 @@ sozinha, e tocar duas vezes em Dividir não lança o gasto em dobro.
 - **Parcelas do cartão**: em Você, Automações e alertas, a opção "Contar
   cada parcela do cartão no mês da fatura" faz toda parcela entrar como
   despesa do mês em que aparece. Vem desligada, como era antes.
+- **Cupom com desconto por item** (v2.0.36): o item sai com o preço final mesmo
+  quando a câmera perde o valor dele, joga os valores para a linha de baixo ou
+  erra uma letra de "Desconto"; o item de cima não é mais alterado por engano.
 - **Leitor de cupom com foto ruim** (v2.0.35): ignora a sujeira que a câmera lê na
   borda do papel, entende desconto por item, tira "1 UN" do nome, corrige dígito
   trocado quando o unitário fecha com o total e cruza as três leituras da foto.

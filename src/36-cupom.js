@@ -142,7 +142,8 @@ function cupomSeparar(linhas) {
     // Forma de pagamento e tributos: os itens já acabaram, mesmo sem linha de total.
     if (/^(forma|pagamento|cartao|credito|debito|dinheiro|pix|troco|vale\b|voucher|ticket)/.test(n)) { zona = false; continue; }
     if (/tribut|ibpt|lei federal|[ie]mpost|mpost[ao]s\b|\baprox/.test(n)) continue;
-    if (/\bdescontos?\b/.test(n) && ultimo != null) {
+    // "Descanto", "Desc0nto": a câmera erra uma letra do rótulo. Na lista de itens, a linha pode vir até sem valor.
+    if (/\bde[s5]c[ao0]nt[o0]s?\b/.test(n) && (ultimo != null || zona)) {
       if (zona) regs.push({ t: 'desconto', vals: vals.map(v => Math.abs(v.v)) }); else tot.desconto += Math.abs(ultimo);
       continue;
     }
@@ -177,7 +178,7 @@ function cupomSeparar(linhas) {
     if (cupomTemNome(d.texto)) {
       if (valor == null) { regs.push({ t: 'desc', d }); continue; }
       regs.push({ t: 'item', d, qtd, unit, valor, vals: vals.map(v => v.v) });
-    } else if (valor != null) regs.push({ t: 'vals', qtd, unit, valor, semTotal });
+    } else if (valor != null) regs.push({ t: 'vals', qtd, unit, valor, semTotal, vals: vals.map(v => v.v) });
   }
   // Junta descrição e valores que vieram em linhas separadas.
   const itens = [];
@@ -191,7 +192,18 @@ function cupomSeparar(linhas) {
     if (r.t === 'desc') { pend.push(r.d); continue; }
     if (r.t === 'desconto') {
       // "Desconto: 40% 5,50 7,99": desconto e valor final. Com um valor só, pode ser um ou outro: o total decide.
+      // Os valores do desconto vieram na linha de baixo.
+      if (!r.vals.length && regs[i + 1] && regs[i + 1].t === 'vals' && regs[i + 1].qtd == null) { r.vals = regs[i + 1].vals.map(Math.abs); i++; }
+      // O item acima veio sem valor ("XAROPE 1 UN" e o preço só na linha do desconto): o valor final é o do desconto.
+      if (pend.length && r.vals.length) {
+        const liq = r.vals[r.vals.length - 1], dsc = r.vals.length >= 2 ? r.vals[r.vals.length - 2] : null;
+        const novo = montarItem(pend[pend.length - 1], { qtd: null, unit: null, valor: liq, vals: [] });
+        if (dsc != null) novo.base = Math.round((liq + dsc) * 100) / 100; else novo.descLinha = true;
+        itens.push(novo); pend = [];
+        continue;
+      }
       const u = itens[itens.length - 1];
+      if (u && !r.vals.length) { u.descAberto = true; continue; }
       if (u) {
         const base = u.valor, a2 = x => Math.round(x * 100) / 100, cand = [];
         const liq = r.vals[r.vals.length - 1], dsc = r.vals.length >= 2 ? r.vals[r.vals.length - 2] : null;
@@ -217,6 +229,12 @@ function cupomSeparar(linhas) {
       : [pend[pend.length - 1]];
     grupo.forEach((g, j) => itens.push(montarItem(descs[j] || { texto: '', lider: null, comX: false, qtdFim: null, semQtd: '' }, g)));
     pend = [];
+  }
+  // Linha de desconto sem valor num item só, e o cupom informa o desconto total: é desse item.
+  const abertos = itens.filter(it => it.descAberto && it.base == null);
+  if (abertos.length === 1 && tot.desconto > 0 && tot.desconto < abertos[0].valor && !itens.some(it => it.base != null)) {
+    abertos[0].base = abertos[0].valor;
+    abertos[0].valor = Math.round((abertos[0].valor - tot.desconto) * 100) / 100;
   }
   // Não fechou com o total lido: tenta os outros valores lidos nas mesmas linhas. Só troca se fechar exato.
   const alvoBruto = tot.aPagar != null ? tot.aPagar : tot.total;
@@ -279,7 +297,9 @@ function cupomSeparar(linhas) {
   }
   const soma = Math.round(saida.reduce((s, it) => s + it.valor, 0) * 100) / 100;
   const jaNoItem = itens.reduce((s, it) => s + (it.base != null ? it.base - it.valor : 0), 0);
-  const esperado = Math.round((soma - Math.max(0, tot.desconto - jaNoItem) + tot.acrescimo) * 100) / 100;
+  // Item cujo preço veio só da linha de desconto já está líquido: o desconto do rodapé é o dele.
+  const jaLiquido = itens.some(it => it.descLinha) && tot.aPagar != null && Math.abs(soma + tot.acrescimo - tot.aPagar) <= 0.05;
+  const esperado = Math.round((soma - (jaLiquido ? 0 : Math.max(0, tot.desconto - jaNoItem)) + tot.acrescimo) * 100) / 100;
   let total = tot.aPagar != null ? tot.aPagar : tot.total;
   // "Valor total" bruto seguido de desconto, sem linha de "a pagar": o pago é o líquido.
   if (tot.aPagar == null && tot.total != null && tot.desconto > 0 && Math.abs(tot.total - soma) < 0.05)

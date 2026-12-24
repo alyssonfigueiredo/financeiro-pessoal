@@ -653,7 +653,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.35';
+const VERSAO_APP = '2.0.36';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');

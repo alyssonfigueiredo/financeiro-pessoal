@@ -228,7 +228,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.35' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.36' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -889,9 +889,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.35 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.35'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.35'"));
+confere('versão 2.0.36 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.36'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.36'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
@@ -1843,7 +1843,7 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
   r = await abrirTela('/outro.txt');
   confere('arquivo fora da lista vem da cópia instalada', r.headers.get('x-origem') === 'instalada');
 
-  oficial = { versao: '2.0.37', tag: 'v2.0.37', servidor_minimo: '2.0.37' };
+  oficial = { versao: '2.0.38', tag: 'v2.0.38', servidor_minimo: '2.0.38' };
   info = await reconferir();
   r = await abrirTela();
   confere('versão que mexe no servidor: tela instalada e pede publicação',
@@ -2097,6 +2097,18 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
       r2.itens.map(i => i.valor).join() === '11.84,29.99' && r2.exato && !r2.conferir);
     const r3 = ler('Loja Exemplo\n1001 SABONETE 1 UN 11,84 11,04\n1002 ESCOVA 1 UN 29,99 29,99\nTOTAL 99,00');
     confere('cupom: sem combinação que feche, nada é trocado e a tela pede conferência', r3.itens.map(i => i.valor).join() === '11.04,29.99' && r3.conferir);
+    { // v2.0.36: item com linha de desconto, do jeito que a câmera costuma estragar.
+      const cab = 'Farmacia Exemplo\nCodigo Descricao Qtde UN Vl Unit Vl Total\n105755 ESPONJA 1 UN 11,99 11,99\n99156 FIO DENTAL 1 UN 29,99 29,99\n';
+      const fim = '\n115760 PASTILHA 10 1 UN 11,84 11,84\nQtde. total de itens 6\nValor total R$ 67,31\nDesconto R$ 5,50\nValor a Pagar R$ 61,81';
+      const casos = ['471400 XAROPE 75MG/ML 1 1 UN 13,49\nDesconto: 40.77% 5,50 7,99', '471400 XAROPE 75MG/ML 1 1 UN\nDesconto: 40.77% 5,50 7,99',
+        '471400 XAROPE 75MG/ML 1 1 UN\nDesconto: 40.77% 7,99', '471400 XAROPE 75MG/ML 1 1 UN 13,49\nDesconto: 40.77%',
+        '471400 XAROPE 75MG/ML 1 1 UN 13,49\nDesconto: 40.77%\n5,50 7,99', '471400 XAROPE 75MG/ML 1 1 UN\nDesconto: 40.77%\n5,50 7,99',
+        '471400 XAROPE 75MG/ML 1 1 UN 13,49\nDesconto: 40.77 5,50 7,99', '471400 XAROPE 75MG/ML 1 1 UN 13,49\nDescanto: 40.77% 5,50 7,99'];
+      const ruins = casos.filter(c => { const r = ler(cab + c + fim);
+        return !(r.itens.length === 4 && r.itens[2].valor === 7.99 && /xarope/i.test(r.itens[2].nome) && r.itens[1].valor === 29.99 && !r.conferir && r.total === 61.81); });
+      confere('cupom: item com linha de desconto sai com o preço final em 8 jeitos de leitura, sem mexer no item de cima', ruins.length === 0, ruins);
+      const semDesc = ler(cab.replace('Farmacia', 'Mercado') + '1003 ARROZ 5KG 1 UN 28,90 28,90\nVALOR A PAGAR 70,88');
+      confere('cupom sem desconto continua igual', semDesc.itens.length === 3 && semDesc.exato); }
     const tA = 'Loja Exemplo\n1001 SABONETE 1 UN 11,84 11,84\n1002 ESCOVA 1 UN 29,99 29,99\nVALOR A PAGAR 41,23';
     const tB = 'Loja Exemplo\n1001 SABONETE 1 UN 11,84\n1002 ESC0VA\nVALOR A PAGAR 41,83';
     const cruz = cruzar([tA, tB].map(texto => ({ texto, r: ler(texto) })));
