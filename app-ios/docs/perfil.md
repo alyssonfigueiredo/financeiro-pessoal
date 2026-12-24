@@ -26,7 +26,9 @@ perfil de ninguém, e nenhum perfil real entra neste repositório.
 - `regras.contem`: trecho da descrição, sem diferença de maiúsculas e acentos, mínimo de 3 letras.
 - `regras.sentido`: `entrada` ou `saida`; sem ele, vale para os dois.
 - `regras.trata`: `abate` (entrada que diminui a despesa da categoria: reembolso), `receita` ou `neutro`.
-- `regras.valores`: lista de valores em reais; a regra só vale para eles (ex.: `[60, 120]`).
+- `regras.valores`: lista de valores em reais; a regra só vale para eles (ex.: `[60, 120]`). Com valores, `contem` pode faltar.
+- `regras.onde`: `conta` ou `cartao`; sem ele, vale para os dois.
+- O trecho é procurado na descrição e no nome de quem está do outro lado, sem contar pontuação.
 - `regras.reserva`: só vale quando nenhuma outra regra bate.
 - Entre regras que batem, vence a de descrição igual, depois o trecho mais longo, depois a que tem sentido, depois a que tem valor.
 - `excecoes`: correção pontual de uma movimentação, por data, valor (negativo para saída) e trecho. Vence qualquer regra.

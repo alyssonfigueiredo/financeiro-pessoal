@@ -17,7 +17,7 @@ export interface Perfil {
   nome?: string;
   categorias: { nome: string; tipo: Natureza; cor?: string; icone?: string }[];
   contas: { final: string; nome?: string; minha?: boolean }[];
-  regras: { contem: string; categoria: string; sentido?: Sentido; trata?: 'abate' | 'receita' | 'neutro'; reserva?: boolean; valores?: number[] }[];
+  regras: { contem?: string; onde?: 'conta' | 'cartao'; categoria: string; sentido?: Sentido; trata?: 'abate' | 'receita' | 'neutro'; reserva?: boolean; valores?: number[] }[];
   orcamentos: { categoria: string; valor: number }[];
   excecoes: { data: string; valor: number; contem?: string; categoria: string; trata?: 'abate' | 'receita' | 'neutro' | 'despesa' }[];
 }
@@ -74,13 +74,15 @@ export function lerPerfil(bruto: string): Perfil {
   });
   lista(j.regras, 'regras').forEach((r, i) => {
     const onde = 'regras, item ' + (i + 1);
-    const contem = texto(r.contem, onde);
-    if (normalizar(contem).length < TRECHO_MINIMO) throw erro(onde, 'o trecho "' + contem + '" precisa ter pelo menos ' + TRECHO_MINIMO + ' letras');
+    const temValores = Array.isArray(r.valores) && r.valores.length > 0;
+    const contem = r.contem === undefined && temValores ? undefined : texto(r.contem, onde);
+    if (contem !== undefined && normalizar(contem).length < TRECHO_MINIMO) throw erro(onde, 'o trecho "' + contem + '" precisa ter pelo menos ' + TRECHO_MINIMO + ' letras');
+    if (r.onde !== undefined && r.onde !== 'conta' && r.onde !== 'cartao') throw erro(onde, '"onde" precisa ser conta ou cartao');
     if (r.sentido !== undefined && r.sentido !== 'entrada' && r.sentido !== 'saida') throw erro(onde, '"sentido" precisa ser entrada ou saida');
     if (r.reserva !== undefined && typeof r.reserva !== 'boolean') throw erro(onde, '"reserva" precisa ser true ou false');
     if (r.valores !== undefined && (!Array.isArray(r.valores) || r.valores.length === 0 || r.valores.length > 50)) throw erro(onde, '"valores" precisa ser uma lista de valores em reais');
     const valores = (r.valores as unknown[] | undefined)?.map((v) => Math.abs(dinheiro(v, onde)));
-    p.regras.push({ valores, contem, categoria: texto(r.categoria, onde, 30), sentido: r.sentido as Sentido | undefined, trata: trataDe(r.trata, onde, ['abate', 'receita', 'neutro']) as 'abate' | undefined, reserva: r.reserva as boolean | undefined });
+    p.regras.push({ valores, contem, onde: r.onde as 'conta' | undefined, categoria: texto(r.categoria, onde, 30), sentido: r.sentido as Sentido | undefined, trata: trataDe(r.trata, onde, ['abate', 'receita', 'neutro']) as 'abate' | undefined, reserva: r.reserva as boolean | undefined });
   });
   lista(j.orcamentos, 'orcamentos').forEach((o, i) => {
     const onde = 'orcamentos, item ' + (i + 1);
@@ -154,11 +156,11 @@ export async function aplicarPerfil(db: Db, p: Perfil): Promise<ResultadoPerfil>
 
     for (const [i, g] of p.regras.entries()) {
       const onde = 'regras, item ' + (i + 1);
-      const o: OpcoesRegra = { sentido: g.sentido, trata: g.trata, reserva: g.reserva, valores: g.valores?.map((v) => Math.round(v * 100)) };
+      const o: OpcoesRegra = { sentido: g.sentido, trata: g.trata, reserva: g.reserva, onde: g.onde, valores: g.valores?.map((v) => Math.round(v * 100)) };
       try {
-        await inserirRegraPorTrecho(db, g.contem, categoria(g.categoria, onde).id, o);
+        await inserirRegraPorTrecho(db, g.contem ?? '', categoria(g.categoria, onde).id, o);
       } catch (e) {
-        throw new Error(onde + ' ("' + g.contem + '"): ' + (e instanceof Error ? e.message.replace(/^regras, item \d+: /, '') : String(e)));
+        throw new Error(onde + (g.contem ? ' ("' + g.contem + '")' : '') + ': ' + (e instanceof Error ? e.message.replace(/^regras, item \d+: /, '') : String(e)));
       }
       r.regras++;
     }

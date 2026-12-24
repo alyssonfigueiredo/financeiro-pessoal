@@ -14,6 +14,8 @@ export interface MovClassificavel {
   descricao: string;
   /** Negativo é saída, positivo é entrada. */
   valor: number;
+  /** Nome de quem está do outro lado, quando o banco informa. As regras da pessoa também olham aqui. */
+  contraparte?: string | null;
   data: string;
   /** Categoria informada pela fonte, quando existe (na Pluggy, só no plano Pro). */
   categoriaFonte?: string | null;
@@ -47,6 +49,8 @@ export interface RegraDaPessoa {
   categoria: string;
   /** Nulo: o sinal decide. 'despesa' numa entrada abate a despesa (reembolso). */
   natureza: Natureza | null;
+  /** Só em conta ou só em cartão de crédito. Vazio vale para os dois. */
+  onde?: '' | 'conta' | 'cartao';
   /** Só vale para estes valores, em centavos e sem sinal. */
   valores?: number[] | null;
   /** Negativo é regra de reserva: só vale quando nenhuma outra bate. */
@@ -80,7 +84,7 @@ export function casaPalavra(d: string, k: string): boolean {
 export function autocat(descricao: string, ctx: Pick<Contexto, 'categorias' | 'regras'>): string {
   const d = normalizar(descricao);
   // Só regras sem sentido: aqui não se sabe se é entrada ou saída.
-  const livres = ctx.regras.filter((r) => !r.sentido && !r.valores?.length && (r.peso ?? 0) >= 0);
+  const livres = ctx.regras.filter((r) => !r.sentido && !r.onde && !r.valores?.length && (r.peso ?? 0) >= 0);
   const exata = livres.find((r) => r.padrao === d);
   if (exata) return exata.categoria;
   const contida = livres.filter((r) => r.padrao.length >= 4 && d.includes(r.padrao)).sort((x, y) => y.padrao.length - x.padrao.length)[0];
@@ -212,19 +216,42 @@ export function classificarAuto(m: MovClassificavel, ctx: Contexto): Classificad
   return { categoria: categoria === 'outros' ? 'receita' : categoria, natureza: 'receita', motivo: null };
 }
 
+/** Sem pontuação: "PIX - Recebido" e "pix recebido" são o mesmo trecho. */
+const solto = (t: string) => t.replace(/[^a-z0-9]+/g, ' ').trim();
+
+export interface AlvoDaRegra {
+  descricao: string;
+  /** Descrição mais o nome da contraparte, sem pontuação. */
+  texto: string;
+  valor: number;
+  ehCartao: boolean;
+}
+export function alvoDaRegra(m: Pick<MovClassificavel, 'descricao' | 'contraparte' | 'valor' | 'ehCartao'>): AlvoDaRegra {
+  const d = normalizar(m.descricao);
+  return { descricao: d, texto: solto(d + ' ' + normalizar(m.contraparte)), valor: m.valor, ehCartao: m.ehCartao };
+}
+/** A regra vale para esta movimentação? Usada na classificação e na contagem da tela de regras. */
+export function regraBate(r: RegraDaPessoa, a: AlvoDaRegra): boolean {
+  if (r.sentido && r.sentido !== (a.valor < 0 ? 'saida' : 'entrada')) return false;
+  if (r.onde && (r.onde === 'cartao') !== a.ehCartao) return false;
+  if (r.valores?.length && !r.valores.includes(Math.abs(a.valor))) return false;
+  if (!r.contem) return r.padrao === a.descricao;
+  const trecho = solto(r.padrao);
+  // Regra sem trecho só existe com valor: "toda saída de R$ 60".
+  if (!trecho) return Boolean(r.valores?.length);
+  return a.descricao.includes(r.padrao) || a.texto.includes(trecho);
+}
+
 /** Classificação final: a regra que a pessoa ensinou (mesma descrição) vence a automática. */
 export function classificar(m: MovClassificavel, ctx: Contexto): Classificado & { porRegra: boolean } {
   const auto = classificarAuto(m, ctx);
-  const d = normalizar(m.descricao);
   // Vence: peso maior; depois descrição igual; depois o trecho mais longo; depois a regra com sentido; depois a com valor.
-  const lado: Sentido = m.valor < 0 ? 'saida' : 'entrada';
   let regra: RegraDaPessoa | undefined;
   let nota = '';
+  const alvo = alvoDaRegra(m);
   for (const r of ctx.regras) {
-    if (r.sentido && r.sentido !== lado) continue;
-    if (r.contem ? !d.includes(r.padrao) : r.padrao !== d) continue;
-    if (r.valores?.length && !r.valores.includes(Math.abs(m.valor))) continue;
-    const n = [String((r.peso ?? 0) + 500).padStart(4, '0'), r.contem ? 0 : 1, String(r.padrao.length).padStart(4, '0'), r.sentido ? 1 : 0, r.valores?.length ? 1 : 0].join('|');
+    if (!regraBate(r, alvo)) continue;
+    const n = [String((r.peso ?? 0) + 500).padStart(4, '0'), r.contem ? 0 : 1, String(r.padrao.length).padStart(4, '0'), r.sentido ? 1 : 0, r.valores?.length ? 1 : 0, r.onde ? 1 : 0].join('|');
     if (n > nota) {
       nota = n;
       regra = r;

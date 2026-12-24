@@ -43,6 +43,7 @@ export default function Regras() {
   const [escolha, setEscolha] = useState<LinhaCategoria | null>(null);
   const [mais, setMais] = useState(false);
   const [sentido, setSentido] = useState<'' | 'entrada' | 'saida'>('');
+  const [onde, setOnde] = useState<'' | 'conta' | 'cartao'>('');
   const [valoresTxt, setValoresTxt] = useState('');
   const [abate, setAbate] = useState(false);
   const [reserva, setReserva] = useState(false);
@@ -87,7 +88,13 @@ export default function Regras() {
                       <Opcao texto="Só entradas" marcada={sentido === 'entrada'} aoTocar={() => setSentido('entrada')} />
                       <Opcao texto="Só saídas" marcada={sentido === 'saida'} aoTocar={() => setSentido('saida')} />
                     </View>
-                    <Campo rotulo="Só nestes valores (opcional)" value={valoresTxt} onChangeText={setValoresTxt} placeholder="ex.: 60, 120" keyboardType="numbers-and-punctuation" ajuda={valores === null ? 'Não entendi os valores. Escreva como 60, 120 ou 1.200,50.' : 'Deixe vazio para qualquer valor. Separe com vírgula e espaço.'} />
+                    <T v="pequeno">Onde</T>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }} accessibilityRole="radiogroup">
+                      <Opcao texto="Contas e cartões" marcada={onde === ''} aoTocar={() => setOnde('')} />
+                      <Opcao texto="Só em conta" marcada={onde === 'conta'} aoTocar={() => setOnde('conta')} />
+                      <Opcao texto="Só em cartão" marcada={onde === 'cartao'} aoTocar={() => setOnde('cartao')} />
+                    </View>
+                    <Campo rotulo="Só nestes valores (opcional)" value={valoresTxt} onChangeText={setValoresTxt} placeholder="ex.: 60, 120" keyboardType="numbers-and-punctuation" ajuda={valores === null ? 'Não entendi os valores. Escreva como 60, 120 ou 1.200,50.' : 'Deixe vazio para qualquer valor. Separe com vírgula e espaço. Com valores, o trecho da descrição pode ficar vazio.'} />
                     {podeAbater ? <Liga titulo="É reembolso" texto="A entrada diminui a despesa desta categoria, em vez de contar como receita." valor={abate} aoMudar={setAbate} /> : null}
                     <Liga titulo="Regra de reserva" texto="Só vale quando nenhuma outra regra sua bate. Boa para um padrão geral, como “pix recebido”." valor={reserva} aoMudar={setReserva} />
                     <T v="pequeno">Para o que não é seu (gasto de outra pessoa, dinheiro que vai e volta), escolha uma categoria do tipo “Não conta”. Dá para criar uma em Minhas categorias.</T>
@@ -97,14 +104,15 @@ export default function Regras() {
                 )}
                 <Botao
                   texto="Criar regra"
-                  desativado={!escolha || trecho.trim().length < TRECHO_MINIMO || valores === null}
+                  desativado={!escolha || valores === null || (trecho.trim().length < TRECHO_MINIMO && !(trecho.trim() === '' && valores.length > 0))}
                   ocupado={ocupado}
                   aoTocar={() =>
                     void fazer(async () => {
-                      const r = await criarRegra(db, trecho, escolha!.id, { sentido, valores: valores ?? [], reserva, trata: podeAbater && abate ? 'abate' : undefined });
+                      const r = await criarRegra(db, trecho, escolha!.id, { sentido, onde, valores: valores ?? [], reserva, trata: podeAbater && abate ? 'abate' : undefined });
                       setTrecho('');
                       setEscolha(null);
                       setSentido('');
+                      setOnde('');
                       setValoresTxt('');
                       setAbate(false);
                       setReserva(false);
@@ -130,10 +138,11 @@ export default function Regras() {
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                       <Ladrilho icone={r.categoria_icone} tinta={r.categoria_cor} />
                       <View style={{ flex: 1, gap: 2 }}>
-                        <T v="forte">{r.padrao_norm}</T>
+                        <T v="forte">{r.padrao_norm || 'Qualquer descrição'}</T>
                         <T v="pequeno">
                           {r.modo === 'contem' ? 'Descrição contém' : 'Descrição igual'}
-                          {r.sentido === 'entrada' ? ' · só entradas' : r.sentido === 'saida' ? ' · só saídas' : ''} · {r.sentido === 'entrada' && r.natureza === 'despesa' ? 'abate a despesa de ' : 'vai para '}
+                          {r.sentido === 'entrada' ? ' · só entradas' : r.sentido === 'saida' ? ' · só saídas' : ''}
+                          {r.onde === 'conta' ? ' · só em conta' : r.onde === 'cartao' ? ' · só em cartão' : ''} · {r.sentido === 'entrada' && r.natureza === 'despesa' ? 'abate a despesa de ' : 'vai para '}
                           {r.categoria_nome}
                           {r.natureza === 'neutro' ? ' · não conta no mês' : ''}
                           {r.valores ? ' · só de ' + (JSON.parse(r.valores) as number[]).map((v) => dinheiro(v)).join(' ou ') : ''}

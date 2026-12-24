@@ -224,6 +224,19 @@ ALTER TABLE regras ADD COLUMN peso INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE regras ADD COLUMN valores TEXT;
 `,
   },
+  {
+    versao: 7,
+    nome: 'regra por tipo de conta',
+    sql: `
+-- sentido: '' (qualquer), 'entrada' ou 'saida'. onde: '' (qualquer), 'conta' ou 'cartao'.
+ALTER TABLE regras ADD COLUMN sentido TEXT NOT NULL DEFAULT '';
+ALTER TABLE regras ADD COLUMN onde TEXT NOT NULL DEFAULT '';
+UPDATE regras SET sentido = contraparte;
+-- contraparte vira a chave que distingue regras de mesmo trecho: sentido|onde|valores.
+UPDATE regras SET contraparte = sentido || '||' || COALESCE(replace(replace(replace(valores, '[', ''), ']', ''), ' ', ''), '')
+ WHERE sentido <> '' OR valores IS NOT NULL;
+`,
+  },
 ];
 
 export const VERSAO_ESQUEMA = MIGRACOES[MIGRACOES.length - 1].versao;
