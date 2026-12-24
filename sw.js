@@ -1,7 +1,7 @@
 // Service worker do Financeiro Pessoal.
 // Cache apenas do app (HTML, manifest, ícones). Nenhum dado financeiro
 // passa por aqui: os dados ficam no IndexedDB do aparelho.
-const CACHE = 'financeiro-generico-v44';
+const CACHE = 'financeiro-generico-v45';
 const ASSETS = [
   './',
   './index.html',

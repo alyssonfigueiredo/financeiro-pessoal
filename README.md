@@ -429,6 +429,9 @@ sozinha, e tocar duas vezes em Dividir não lança o gasto em dobro.
 - **Parcelas do cartão**: em Você, Automações e alertas, a opção "Contar
   cada parcela do cartão no mês da fatura" faz toda parcela entrar como
   despesa do mês em que aparece. Vem desligada, como era antes.
+- **Foto e grupo sem espera** (v2.0.33): quando o outro lado atualiza, a foto e o
+  grupo que estavam esperando chegam na abertura seguinte do app. O recado de
+  falha antiga de atualização some quando o servidor já está em dia.
 - **Acertar só o grupo** (v2.0.32): na tela da pessoa, dá para registrar o
   pagamento só de um grupo (a viagem), sem mexer nas outras contas entre os dois.
   Precisa do app atualizado dos dois lados; senão é recusado e nada é registrado.

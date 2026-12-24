@@ -653,7 +653,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.32';
+const VERSAO_APP = '2.0.33';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
@@ -679,6 +679,8 @@ async function verificarAtualizacao() {
         ? 'A versão ' + r.versaoDisponivel + ' chega sozinha: feche e reabra o app.'
         : 'Você está na versão mais nova (' + VERSAO_APP + ').';
       if (botao) botao.hidden = true;
+      // Recado de uma falha antiga não vale mais quando o servidor já está em dia.
+      if (dados?.automacoes?.ultimoErroAtualizacao) { dados.automacoes.ultimoErroAtualizacao = null; $('#erro-atualizacao')?.remove(); salvar(); }
       return;
     }
     if (r.configurado) {
@@ -817,7 +819,7 @@ function telaAjustes() {
   ${htmlAutomacoesAjustes()}
   <div class="card"><h2>Atualização do app</h2>
     <p class="small" id="atualizacao-versoes">Versão: ${VERSAO_APP}.</p>
-    ${dados?.automacoes?.ultimoErroAtualizacao ? `<p class="small">A última atualização automática não foi. Motivo: ${esc(dados.automacoes.ultimoErroAtualizacao)}</p>` : ''}
+    ${dados?.automacoes?.ultimoErroAtualizacao ? `<p class="small" id="erro-atualizacao">A última atualização automática não foi. Motivo: ${esc(dados.automacoes.ultimoErroAtualizacao)}</p>` : ''}
     <p class="small" id="atualizacao-status">Conferindo se tem versão nova...</p>
     <button class="btn" id="atualizar-app" hidden>Atualizar agora</button>
     <button class="btn sec" id="tela-fixar" hidden>Travar a tela nesta versão</button>

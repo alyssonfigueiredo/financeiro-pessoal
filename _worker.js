@@ -242,7 +242,7 @@ async function sincronizar(env, dias, origem = 'app') {
    pela atualização automática, atrás do Access e do e-mail permitido.
    Desde a v2.0.23 isto só é preciso quando a versão nova mexe no servidor
    (servidor_minimo no versao.json): a tela vem sozinha da release. */
-const VERSAO_ATUAL = '2.0.32';
+const VERSAO_ATUAL = '2.0.33';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],
@@ -1455,6 +1455,21 @@ async function rotaCompartilhadoDono(request, env, url) {
   const e = await compEstado(env.DB);
   const corpo = request.method === 'POST' ? await request.json().catch(() => ({})) : {};
   if (url.pathname === '/api/compartilhado/estado' && request.method === 'GET') {
+    // Foto ou grupo esperando o outro lado atualizar: pergunta (no máximo a cada 10 minutos) se ele já entende
+    // o aviso, e manda na hora em vez de esperar as 6 horas.
+    const agoraIso = new Date().toISOString();
+    for (const p of e.parceiros) {
+      if (!p.ativo || !p.segredo) continue;
+      const gruposDele = e.grupos.filter(g => g.tentarDe > agoraIso && g.parceiroIds.includes(p.id));
+      if (!(p.fotoTentarDe > agoraIso) && !gruposDele.length) continue;
+      if (p.sondadoEm && Date.now() - Date.parse(p.sondadoEm) < 600000) continue;
+      p.sondadoEm = agoraIso;
+      const rr = await compPostar(p.url, p.segredo, { tipo: 'recursos', parId: p.id }).catch(() => ({ ok: false }));
+      if (!rr.ok) continue;
+      p.recursos = (rr.data.recursos || []).filter(x => typeof x === 'string').slice(0, 20);
+      if (p.recursos.includes('foto')) p.fotoTentarDe = null;
+      if (p.recursos.includes('grupo')) for (const g of gruposDele) g.tentarDe = null;
+    }
     // Grupo criado aqui antes de existir o aviso de criação, e ainda sem gasto: avisa agora, uma vez.
     for (const g of e.grupos)
       if (g.criadoEm && !g.avisadoEm && !(g.tentarDe > new Date().toISOString()) && !e.eventos.some(ev => ev.grupoId === g.id)) compAvisarGrupo(e, g);

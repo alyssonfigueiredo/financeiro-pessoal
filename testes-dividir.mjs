@@ -212,6 +212,19 @@ confere('grupo criado por mim não tem bloqueio', (await estado(carla)).grupos.f
   e3 = ler(); e3.parceiros.forEach(p => { if (p.fotoTentarDe) p.fotoTentarDe = '2020-01-01T00:00:00.000Z'; }); gravar(e3);
   await estado(davi);
   confere('outro lado antigo: nenhum aviso de foto fica preso, e a foto chega depois que ele atualiza', !presa && await fotoDe(eva, 'Davi') === F1);
+  // v2.0.33: sem esperar as 6 horas. Assim que o outro lado atualiza, a próxima abertura do app manda.
+  rede.antigo.add('eva');
+  await davi('/api/compartilhado/foto', { foto: F2 });
+  await davi('/api/compartilhado/grupo', { nome: 'Carnaval', parceiroIds: [dEva], teto: 0 });
+  await estado(davi);
+  const aindaNao = await fotoDe(eva, 'Davi') === F1 && !(await estado(eva)).grupos.some(x => x.nome === 'Carnaval');
+  rede.antigo.delete('eva');
+  await estado(davi);   // sondou há menos de 10 minutos: ainda espera
+  const semInsistir = await fotoDe(eva, 'Davi') === F1;
+  e3 = ler(); e3.parceiros.forEach(p => delete p.sondadoEm); gravar(e3);
+  await estado(davi);
+  confere('outro lado atualizou: foto e grupo chegam na abertura seguinte, sem esperar 6 horas e sem sondar a cada abertura',
+    aindaNao && semInsistir && await fotoDe(eva, 'Davi') === F2 && (await estado(eva)).grupos.filter(x => x.nome === 'Carnaval').length === 1);
   await davi('/api/compartilhado/foto', { foto: '' });
   confere('remover a foto tira do outro lado', await fotoDe(eva, 'Davi') === null && await fotoDe(ana, 'Davi') === null);
   confere('fotos guardadas no aviso são apagadas depois do envio', !ler().fila.some(f => f.payload.foto));
