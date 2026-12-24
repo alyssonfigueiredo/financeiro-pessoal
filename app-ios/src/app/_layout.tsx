@@ -140,6 +140,8 @@ function Trava({ children }: PropsWithChildren) {
   }, []);
 
   useEffect(() => {
+    // Pedir a biometria é falar com o sistema; o estado só muda depois da resposta.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (ligada && !aberta) void pedir();
   }, [ligada, aberta, pedir]);
 
