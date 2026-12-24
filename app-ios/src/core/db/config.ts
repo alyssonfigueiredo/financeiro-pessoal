@@ -6,7 +6,10 @@ export type ChaveConfig =
   | 'ocultar_valores'
   | 'ocultar_parcelas_futuras'
   | 'ultima_sync_em'
-  | 'demo_gerada_em';
+  | 'demo_gerada_em'
+  | 'parcelas_no_mes' // '1' = cada parcela conta como despesa no mês da fatura
+  | 'tem_credenciais' // '1' = há credenciais do Passport no Keychain (o valor nunca fica aqui)
+  | 'avisos'; // '1' = notificações locais ligadas
 
 export async function lerConfig(db: Db, chave: ChaveConfig): Promise<string | null> {
   const linha = await db.first<{ valor: string }>('SELECT valor FROM config WHERE chave = ?', [chave]);

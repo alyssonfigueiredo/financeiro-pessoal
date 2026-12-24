@@ -177,6 +177,18 @@ CREATE TABLE marcas_sync (
 );
 `,
   },
+  {
+    versao: 2,
+    nome: 'campos da fonte usados na classificação',
+    sql: `
+-- operationType e paymentType da Pluggy, guardados para reclassificar sem nova leitura.
+ALTER TABLE movimentacoes ADD COLUMN operacao TEXT;
+ALTER TABLE movimentacoes ADD COLUMN tipo_pagamento TEXT;
+-- Motivo, em texto, de a conta ter entrado fora dos totais (conjunta, adicional, outro titular).
+ALTER TABLE contas ADD COLUMN motivo_revisao TEXT;
+CREATE INDEX mov_desc ON movimentacoes (descricao_norm);
+`,
+  },
 ];
 
 export const VERSAO_ESQUEMA = MIGRACOES[MIGRACOES.length - 1].versao;
