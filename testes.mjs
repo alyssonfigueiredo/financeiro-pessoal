@@ -228,7 +228,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.29' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.30' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -646,7 +646,9 @@ const extratoItau = [
   { desc: 'ESTORNO COMPRA', amount: 250, account: 'cartao_1234', date: '2026-12-11' },
   { desc: 'SUPERMERCADO', amount: -800, account: 'cartao_1234', date: '2026-12-11' },
   { desc: 'PIX RECEBIDO DE CLIENTE', amount: 6000, account: 'conta_1', date: '2026-12-05' } ];
-const classExtrato = extratoItau.map(m => ({ ...m, ...classificar(m) }));
+const movsAntesExtrato = dados.movimentacoes; dados.movimentacoes = extratoItau.map((m, i) => ({ id: 'ex' + i, ...m }));
+const classExtrato = dados.movimentacoes.map(m => ({ ...m, ...classificar(m) }));
+dados.movimentacoes = movsAntesExtrato;
 confere('extrato Itaú: nem tudo vira gasto, neutros separados',
   classExtrato.filter(m => m.kind === 'expense').length === 1 &&
   classExtrato.filter(m => m.kind === 'neutral').length === 7 &&
@@ -887,9 +889,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.29 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.29'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.29'"));
+confere('versão 2.0.30 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.30'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.30'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
@@ -1285,6 +1287,48 @@ confere('giro entre contas não vira receita nem despesa gigante no reparo',
 confere('reparo não toca correção manual nem histórico importado',
   globalThis.dadosReparoTeste.movimentacoes.find(m => m.id === 'manual-1').category === 'lazer' &&
   globalThis.dadosReparoTeste.movimentacoes.find(m => m.id === 'imp-1').kind === 'income');
+{
+  // v2.0.30: salário por portabilidade chega do banco como "Same person transfer". Sem o débito
+  // correspondente em outra conta da pessoa, é receita; com o par, continua giro neutro.
+  const m = (id, date, desc, amount, account, cat, extra) => ({ id, date, desc, amount, account, category: 'outros', kind: 'neutral', _autoKind: true, _pluggyCat: cat, ...extra });
+  globalThis.dadosPortTeste = {
+    config: { contas: [{ id: 'conta_1', name: 'Conta', type: 'Conta corrente' }, { id: 'conta_2', name: 'Outra', type: 'Conta corrente' },
+        { id: 'cartao_9', name: 'Cartão', type: 'Cartão de crédito' }], categorias_e_orcamentos: [], catRules: {}, meuNome: 'Ana Exemplo' },
+    movimentacoes: [
+      m('s1', '2026-12-04', 'PORTABILIDADE DE SALARIO', 5000, 'conta_1', 'Same person transfer'),
+      m('s2', '2026-12-18', 'TED RECEBIDA 13 SALARIO', 2500, 'conta_1', 'Same person transfer'),
+      m('s3', '2026-11-28', 'TRANSFERENCIA RECEBIDA MESMA TITULARIDADE', 1800.55, 'conta_1', null),
+      m('g1', '2026-12-10', 'TRANSFERENCIA ENVIADA', -700, 'conta_1', 'Same person transfer'),
+      m('g2', '2026-12-11', 'TRANSFERENCIA RECEBIDA', 700, 'conta_2', 'Same person transfer'),
+      m('g3', '2026-12-12', 'PIX ENVIADO', -320, 'conta_2', null),
+      m('g4', '2026-12-12', 'PIX RECEBIDO MESMA TITULARIDADE', 320, 'conta_1', null),
+      m('d1', '2026-12-15', 'TRANSFERENCIA ENVIADA', -900, 'conta_1', 'Same person transfer'),
+      m('f1', '2026-12-10', 'PAGAMENTO FATURA CARTAO', -1500, 'conta_1', 'Credit card payment'),
+      m('f2', '2026-12-10', 'PAGAMENTO RECEBIDO', 1500, 'cartao_9', 'Credit card payment'),
+      m('i1', '2026-12-08', 'APLICACAO CDB', -1000, 'conta_1', 'Investments'),
+      m('i2', '2026-12-20', 'RESGATE CDB', 1010, 'conta_1', 'Same person transfer'),
+      m('p1', '2026-12-21', 'PIX RECEBIDO DE ANA EXEMPLO', 400, 'conta_1', null),
+      m('c1', '2026-12-22', 'CREDITO MESMA TITULARIDADE', 50, 'cartao_9', 'Same person transfer'),
+      m('k1', '2026-12-05', 'PORTABILIDADE DE SALARIO', 5000, 'conta_1', 'Same person transfer', { _manual: true, _autoKind: false, kind: 'neutral', category: 'outros' }),
+      // sem a marca do banco, o par é achado pela descrição de transferência (regra que já existia)
+      m('h1', '2026-12-13', 'TED ENVIADA', -610, 'conta_1', null), m('h2', '2026-12-14', 'TED RECEBIDA', 610, 'conta_2', null)
+    ] };
+  // Contexto próprio, com o código de classificação inteiro lendo estes mesmos dados.
+  const reclass = eval('(() => { var dados = globalThis.dadosPortTeste; const movs = () => dados.movimentacoes; const categorias = () => dados.config.categorias_e_orcamentos;' +
+    'const salvar = async () => {}; const mostrarToast = () => {}; const esconderToast = () => {};' + trechoReparo +
+    script.slice(script.indexOf('function classificar(m)'), script.indexOf('function dadosPadrao')) + '; return reclassificarAutomaticas; })()');
+  await reclass();
+  const v = Object.fromEntries(globalThis.dadosPortTeste.movimentacoes.map(x => [x.id, x.kind + '/' + x.category]));
+  confere('portabilidade de salário e 13º marcados pelo banco como mesma titularidade, sem débito correspondente, entram como receita',
+    v.s1 === 'income/receita' && v.s2 === 'income/receita' && v.s3 === 'income/receita', v);
+  confere('transferência entre contas próprias com par (débito em outra conta, mesmo valor, até 2 dias) continua neutra dos dois lados',
+    v.g1 === 'neutral/outros' && v.g2 === 'neutral/outros' && v.g3 === 'neutral/outros' && v.g4 === 'neutral/outros' && v.h1 === 'neutral/outros' && v.h2 === 'neutral/outros', v);
+  confere('saída de mesma titularidade sem par não vira despesa; pagamento de fatura, aplicação, resgate, Pix do próprio nome e crédito no cartão seguem neutros; correção manual não é tocada',
+    v.d1 === 'neutral/outros' && v.f1 === 'neutral/cartao' && v.f2 === 'neutral/cartao' && v.i1 === 'neutral/investimentos' && v.i2 === 'neutral/investimentos' &&
+    v.p1 === 'neutral/outros' && v.c1 === 'neutral/outros' && v.k1 === 'neutral/outros', v);
+  const dez = totaisTeste(globalThis.dadosPortTeste.movimentacoes.filter(x => x.date.startsWith('2026-12')));
+  confere('o salário e o 13º aparecem no total de receitas de dezembro (7.500) e nada vira despesa', dez.receitas === 7500 && dez.despesas === 0, dez);
+}
 confere('composição simplificada: 4 linhas e detalhes fechados por padrão',
   html.includes("linha('Receitas', c.receitas") &&
   html.includes("linha('Despesas', c.despesas") &&

@@ -103,6 +103,13 @@ function motivoNeutro(m) {
   if (/fatura|credit card payment|pgto fat/.test(d)) return 'fatura';
   return 'transferencia';
 }
+// Débito e crédito do mesmo valor, em até 2 dias, em contas diferentes: os dois lados de um giro entre contas próprias.
+function ehParDebitoCredito(debito, credito) {
+  return (+debito.amount || 0) < 0 && (+credito.amount || 0) > 0
+    && credito.account !== debito.account
+    && Math.abs((+credito.amount || 0) + (+debito.amount || 0)) < 0.01
+    && Math.abs(new Date(credito.date) - new Date(debito.date)) <= 2 * 86400000;
+}
 async function reclassificarAutomaticas() {
   if (!dados || !movs().length) return 0;
   // Transferência entre contas próprias sem categoria do banco: débito e
@@ -111,10 +118,7 @@ async function reclassificarAutomaticas() {
   const parTransferenciaPropria = new Set();
   const automaticas = movs().filter(ehAutomaticaPluggy);
   for (const debito of automaticas.filter(m => (+m.amount || 0) < 0)) {
-    const credito = automaticas.find(m => (+m.amount || 0) > 0
-      && m.account !== debito.account
-      && Math.abs((+m.amount || 0) + (+debito.amount || 0)) < 0.01
-      && Math.abs(new Date(m.date) - new Date(debito.date)) <= 2 * 86400000
+    const credito = automaticas.find(m => ehParDebitoCredito(debito, m)
       && /transfer|\bpix|\bted\b|\bdoc\b/.test(normDesc(debito.desc || '') + ' ' + normDesc(m.desc || '')));
     if (credito) { parTransferenciaPropria.add(String(debito.id)); parTransferenciaPropria.add(String(credito.id)); }
   }
@@ -137,7 +141,7 @@ async function reclassificarAutomaticas() {
       'saíram das despesas e créditos em conta entraram como receita.');
     setTimeout(esconderToast, 9000);
   }
-  dados.versaoClassificacao = 4;
+  dados.versaoClassificacao = 5;
   return mudaram;
 }
 function composicaoMesDados(ym) {
@@ -280,6 +284,13 @@ function classificarAuto(m) {
     return { category: 'investimentos', kind: 'neutral' };
   }
   if (/same person transfer|transferencia entre contas|mesma titularidade|conta corrente.*poupanca|poupanca.*conta corrente|transf.*conta propria|pix.*mesma titularidade/.test(pluggyCat + ' ' + d)) {
+    // Crédito marcado pelo banco como "mesma titularidade" só é giro quando o débito correspondente
+    // existe em outra conta da pessoa. Sem esse par (portabilidade de salário, 13º), é receita.
+    if ((+m.amount || 0) > 0 && !ehContaCartao(m) && /same person transfer|mesma titularidade/.test(pluggyCat + ' ' + d)
+        && !movs().some(x => x !== m && String(x.id) !== String(m.id) && ehParDebitoCredito(x, m))) {
+      const cat = autocat(desc);
+      return { category: cat === 'outros' ? 'receita' : cat, kind: 'income' };
+    }
     return { category: 'outros', kind: 'neutral' };
   }
   // Pix/TED para a própria pessoa, pelo nome cadastrado, é giro entre
@@ -347,7 +358,7 @@ function dadosPadrao() {
     },
     movimentacoes: [],
     terceiros: {},
-    versaoClassificacao: 4
+    versaoClassificacao: 5
   };
 }
 // Três falhas que antes chegavam como "Load failed" ou "HTTP 0": sessão do
@@ -631,7 +642,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.29';
+const VERSAO_APP = '2.0.30';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');

@@ -429,6 +429,9 @@ sozinha, e tocar duas vezes em Dividir não lança o gasto em dobro.
 - **Parcelas do cartão**: em Você, Automações e alertas, a opção "Contar
   cada parcela do cartão no mês da fatura" faz toda parcela entrar como
   despesa do mês em que aparece. Vem desligada, como era antes.
+- **Salário por portabilidade** (v2.0.30): crédito que o banco marca como "mesma
+  titularidade" só é neutro quando existe o débito correspondente em outra conta
+  conectada; sem esse par (portabilidade de salário, 13º), entra como receita.
 - **Investimentos** (v2.0.29): o painel de saldos ganha um cartão com o total
   investido que o banco conectado informa (saldo líquido, somado por instituição),
   separado do total em contas. Mexe no servidor: atualize o servidor uma vez.
