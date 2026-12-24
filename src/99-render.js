@@ -96,7 +96,7 @@ function render() {
     $('#card-invest')?.addEventListener('click', () => avisar('Investimentos por instituição: ' +
       (dados.investimentos || []).map(i => i.nome + ' ' + fmt(i.saldo)).join('; ') +
       '. É o saldo líquido que o banco informou na última sincronização; não entra em receita nem despesa.'));
-    document.querySelectorAll('.conta-card.clicavel[data-conta]').forEach(el =>
+    document.querySelectorAll('.conta-card.clicavel[data-conta], .cc[data-conta]').forEach(el =>
       el.addEventListener('click', () => {
         filtros = { busca:'', kind:'', category:'', account: el.dataset.conta };
         irPara('movs');
@@ -160,7 +160,7 @@ function render() {
   if (view === 'ajustes') {
     ligarImportacao();
     $('#foto-perfil')?.addEventListener('change', ev => { const f = ev.target.files[0]; if (f) escolherFoto(f); });
-    $('#foto-remover')?.addEventListener('click', async () => { delete dados.fotoPerfil; await salvar(); render(); });
+    $('#foto-remover')?.addEventListener('click', async () => { delete dados.fotoPerfil; await salvar(); render(); sincronizarFotoPerfil(); });
     $('#backup')?.addEventListener('click', exportarBackup);
     mostrarStatusSync();
     verificarAtualizacao();
@@ -370,6 +370,8 @@ $('#app')?.addEventListener('keydown', ev => {
   baixarRegrasMuse().then(mudou => { if (mudou) render(); enviarEstado(); });
   atualizacaoAutomaticaAoAbrir();
   atualizarCompartilhado(true);
+  // Saldos não dependem de a busca nos bancos dar certo agora: lê o que o servidor já tem.
+  if (navigator.onLine && dados?.config) baixarSaldos().then(async n => { if (n || (dados.investimentos || []).length) { await salvar(); render(); } });
   reclassificarAutomaticas().then(n => { if (n) render(); });
   document.addEventListener?.('visibilitychange', () => { if (!document.hidden) nuvemERedesenhar(); });
   window.addEventListener?.('online', nuvemERedesenhar);

@@ -242,7 +242,7 @@ async function sincronizar(env, dias, origem = 'app') {
    pela atualização automática, atrás do Access e do e-mail permitido.
    Desde a v2.0.23 isto só é preciso quando a versão nova mexe no servidor
    (servidor_minimo no versao.json): a tela vem sozinha da release. */
-const VERSAO_ATUAL = '2.0.31';
+const VERSAO_ATUAL = '2.0.32';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],
@@ -945,6 +945,27 @@ function compGrupoRecebido(e, parceiro, corpo) {
   }
   return g;
 }
+// Foto do perfil: miniatura pequena (cabe num aviso) que vai sozinha para cada pessoa pareada,
+// no pareamento e a cada troca. Vazia quer dizer que a foto foi removida.
+const COMP_FOTO = /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/;
+const COMP_FOTO_MAX = 11000;
+function compFotoMarca(foto) {
+  let h = 5381;
+  for (let i = 0; i < foto.length; i++) h = ((h * 33) ^ foto.charCodeAt(i)) >>> 0;
+  return foto ? foto.length + '-' + h.toString(36) : 'sem';
+}
+function compAvisarFoto(e) {
+  if (typeof e.minhaFoto !== 'string') return;
+  const marca = compFotoMarca(e.minhaFoto), agora = new Date().toISOString();
+  for (const p of e.parceiros) {
+    if (!p.ativo || !p.segredo || p.fotoEnviada === marca || p.fotoTentarDe > agora) continue;
+    // Quem nunca recebeu foto não precisa saber que não há foto.
+    if (!e.minhaFoto && !p.fotoEnviada) { p.fotoEnviada = marca; continue; }
+    e.fila = e.fila.filter(f => !(f.parceiroId === p.id && f.payload?.tipo === 'foto-perfil' && f.status !== 'enviado'));
+    compEnfileirar(e, p.id, { tipo: 'foto-perfil', parId: p.id, eventoId: 'foto:' + marca, foto: e.minhaFoto }, agora);
+    p.fotoEnviada = marca; p.fotoTentarDe = null;
+  }
+}
 // Avisa cada pessoa do grupo de que ele existe (na criação e quando entra alguém).
 function compAvisarGrupo(e, g) {
   const membros = g.parceiroIds.map(id => e.parceiros.find(p => p.id === id && p.ativo && p.segredo)).filter(Boolean);
@@ -967,6 +988,7 @@ function compMembrosGrupo(e, g) {
 }
 function compResumo(e) {
   const parceiros = e.parceiros.map(p => ({ id: p.id, nome: p.nome, ativo: p.ativo,
+    ...(p.ativo && COMP_FOTO.test(p.foto || '') ? { foto: p.foto } : {}),
     saldo: compSaldoParceiro(e, p.id),
     pendentes: e.eventos.filter(ev => ev.parceiroId === p.id && ev.tipo === 'gasto' && ev.status === 'pendente').length }));
   const grupos = e.grupos.map(g => {
@@ -980,6 +1002,7 @@ function compResumo(e) {
       porDia, dias: Object.keys(porDia).length,
       mediaDia: Object.keys(porDia).length ? soma / Object.keys(porDia).length : 0,
       saldo: mg.ids.reduce((s, id) => s + compSaldoParceiro(e, id, g.id), 0),
+      saldos: mg.ids.map(id => ({ parceiroId: id, saldo: compSaldoParceiro(e, id, g.id) })).filter(x => x.saldo !== 0),
       eventos: unicos.length };
   });
   // Todo gasto em aberto vai para a tela, para a lista fechar com o saldo; do
@@ -988,7 +1011,7 @@ function compResumo(e) {
   const emAberto = recentes.filter(ev => ev.tipo === 'gasto' && ev.status === 'pendente');
   const fechados = recentes.filter(ev => !(ev.tipo === 'gasto' && ev.status === 'pendente'));
   const naTela = new Set([...emAberto, ...fechados.slice(0, Math.max(20, 80 - emAberto.length))]);
-  return { ok: true, parceiros, grupos,
+  return { ok: true, parceiros, grupos, fotoMinha: typeof e.minhaFoto === 'string' ? (e.minhaFotoOrigem || compFotoMarca(e.minhaFoto)) : null,
     eventos: recentes.filter(ev => naTela.has(ev))
       .map(ev => ({ id: ev.id, parceiroId: ev.parceiroId, grupoId: ev.grupoId || null,
         grupoNome: ev.grupoNome || null, tipo: ev.tipo, descricao: ev.descricao, data: ev.data,
@@ -999,7 +1022,8 @@ function compResumo(e) {
         restante: ev.pagador === 'eu' ? (ev.restanteOutro ?? ev.parteOutro) : (ev.restanteMinha ?? ev.parteMinha),
         intacto: compIntacto(ev), pedido: ev.pedido || null, fim: ev.fim || null, log: ev.log || [],
         itens: ev.status === 'pendente' && ev.itens ? ev.itens : null })),
-    fila: e.fila.filter(f => f.status !== 'enviado').map(f =>
+    // Aviso de grupo e de foto anda sozinho por trás: não conta como aviso de gasto esperando envio.
+    fila: e.fila.filter(f => f.status !== 'enviado' && !['grupo-criado', 'foto-perfil'].includes(f.payload?.tipo)).map(f =>
       ({ id: f.id, parceiroId: f.parceiroId, status: f.status, tentativas: f.tentativas, erro: f.erro || null })),
     pendencias: parceiros.filter(p => p.saldo !== 0),
     accessAuto: e.accessAuto || null };
@@ -1011,6 +1035,7 @@ async function compEnviar(env, e, item) {
     const r = await compPostar(parceiro.url, parceiro.segredo, item.payload);
     if (!r.ok) throw new Error(r.erro);
     item.status = 'enviado'; item.erro = null; item.enviadoEm = new Date().toISOString();
+    if (item.payload.tipo === 'foto-perfil') delete item.payload.foto;
     const ev = compEventoDoAviso(e, item);
     if (ev) ev.envio = 'enviado';
     return true;
@@ -1018,8 +1043,16 @@ async function compEnviar(env, e, item) {
     item.status = 'pendente'; item.tentativas = (item.tentativas || 0) + 1;
     item.erro = String(err.message || err).slice(0, 160);
     // Versão antiga do outro lado não conhece o aviso de grupo: ela fica sabendo no primeiro gasto, como antes.
-    if (item.payload.tipo === 'grupo-criado' && (/não reconhecido/.test(item.erro) || item.tentativas >= 5)) {
-      item.status = 'enviado'; item.enviadoEm = new Date().toISOString(); return true;
+    // O mesmo vale para a foto do perfil. Nada fica preso na fila; tenta de novo depois de 6 horas, para quando o outro lado atualizar.
+    if (['grupo-criado', 'foto-perfil'].includes(item.payload.tipo) && (/não reconhecido/.test(item.erro) || item.tentativas >= 5)) {
+      item.status = 'enviado'; item.enviadoEm = new Date().toISOString();
+      const depois = new Date(Date.now() + 6 * 3600000).toISOString();
+      if (item.payload.tipo === 'grupo-criado') {
+        const g = e.grupos.find(x => 'grupo:' + x.id === item.payload.eventoId);
+        if (g) { g.avisadoEm = null; g.tentarDe = depois; }
+      } else { parceiro.fotoEnviada = null; parceiro.fotoTentarDe = depois; }
+      delete item.payload.foto;
+      return true;
     }
     item.proximaTentativa = new Date(Date.now() + Math.min(3600000, 60000 * item.tentativas)).toISOString();
     const ev = compEventoDoAviso(e, item);
@@ -1230,19 +1263,38 @@ function compReceberAjuste(est, parceiroId, corpo) {
   compAnotar(ev, 'outro', recusa ? 'recusou' : 'cancelou', motivo);
   return { corpo: { ok: true, registrado: true } };
 }
-function compAlocarAcerto(e, parceiroId, valor, pagadorAcerto) {
+// Acerto só de um grupo (a viagem, por exemplo): fecha tudo o que está em aberto entre os dois
+// dentro dele, nos dois sentidos, e não mexe nos outros gastos nem no crédito.
+function compQuitarGrupo(e, parceiroId, grupoId) {
+  for (const ev of e.eventos) {
+    if (ev.parceiroId !== parceiroId || ev.tipo !== 'gasto' || ev.status !== 'pendente' || ev.grupoId !== grupoId) continue;
+    ev.restanteOutro = 0; ev.restanteMinha = 0; ev.status = 'pago';
+  }
+}
+// Acerto de grupo que chegou do outro lado: se o valor bate com o que este lado tem em aberto no grupo, fecha o grupo;
+// se não bate (os dois lados divergiram), baixa o valor nos gastos do grupo, do mais antigo para o mais novo.
+function compReceberAcertoGrupo(e, parceiro, corpo, valor, pagadorAcerto) {
+  const g = corpo.grupoNome ? e.grupos.find(x => x.nome === String(corpo.grupoNome).trim().slice(0, 60)) : null;
+  if (!g) { compAlocarAcerto(e, parceiro.id, valor, pagadorAcerto); return null; }
+  const saldo = compSaldoParceiro(e, parceiro.id, g.id);
+  const esperado = pagadorAcerto === 'outro' ? saldo : -saldo;
+  if (Math.abs(esperado - valor) <= 0.05) compQuitarGrupo(e, parceiro.id, g.id);
+  else compAlocarAcerto(e, parceiro.id, valor, pagadorAcerto, g.id);
+  return g;
+}
+function compAlocarAcerto(e, parceiroId, valor, pagadorAcerto, grupoId) {
   // pagadorAcerto 'outro': ele me pagou, baixa o que ele me devia.
   // 'eu': eu paguei, baixa o que eu devia.
   let restante = Math.round(valor * 100) / 100;
   const par = e.parceiros.find(p => p.id === parceiroId);
   const r2 = v => Math.round(v * 100) / 100;
   // Primeiro abate o crédito que já existia no sentido deste pagamento.
-  if (par) {
+  if (par && !grupoId) {
     const c = +par.credito || 0;
     const usa = pagadorAcerto === 'eu' ? Math.min(Math.max(-c, 0), restante) : Math.min(Math.max(c, 0), restante);
     if (usa > 0) { par.credito = r2(c + (pagadorAcerto === 'eu' ? usa : -usa)); restante = r2(restante - usa); }
   }
-  const alvos = e.eventos.filter(ev => ev.parceiroId === parceiroId && ev.tipo === 'gasto'
+  const alvos = e.eventos.filter(ev => ev.parceiroId === parceiroId && ev.tipo === 'gasto' && (!grupoId || ev.grupoId === grupoId)
     && ev.status === 'pendente' && ev.pagador === (pagadorAcerto === 'outro' ? 'eu' : 'outro'))
     .sort((a, b) => String(a.data).localeCompare(String(b.data)));
   for (const ev of alvos) {
@@ -1321,10 +1373,18 @@ async function rotaCompartilhadoPeer(request, env, url) {
   if (assinatura !== await compAssinar(parceiro.segredo, texto))
     return json({ ok: false, erro: 'assinatura inválida' }, 401);
   // Pergunta do outro app: o que esta versão sabe receber.
-  if (corpo.tipo === 'recursos') return json({ ok: true, recursos: ['pagou-outro', 'ajuste', 'acerto-pago', 'grupo'] });
+  if (corpo.tipo === 'recursos') return json({ ok: true, recursos: ['pagou-outro', 'ajuste', 'acerto-pago', 'grupo', 'foto', 'acerto-grupo'] });
   if (['gasto-ajuste-pedido', 'gasto-ajuste-resposta', 'gasto-recusado', 'gasto-cancelado'].includes(corpo.tipo)) {
     const { r } = await compMudar(env.DB, est => compReceberAjuste(est, parceiro.id, corpo));
     return json(r.corpo, r.status || 200);
+  }
+  // Foto do perfil da outra pessoa (ou a retirada dela).
+  if (corpo.tipo === 'foto-perfil') {
+    const foto = String(corpo.foto || '');
+    if (foto && (foto.length > COMP_FOTO_MAX || !COMP_FOTO.test(foto))) return json({ ok: false, erro: 'foto inválida' }, 400);
+    if (foto) parceiro.foto = foto; else delete parceiro.foto;
+    await compSalvar(env.DB, e);
+    return json({ ok: true, registrado: true });
   }
   // Grupo criado do outro lado: aparece aqui antes do primeiro gasto.
   if (corpo.tipo === 'grupo-criado') {
@@ -1366,9 +1426,9 @@ async function rotaCompartilhadoPeer(request, env, url) {
     const valor = +corpo.valor;
     if (!Number.isFinite(valor) || !(valor > 0))
       return json({ ok: false, erro: 'valor do acerto inválido' }, 400);
-    compAlocarAcerto(e, parceiro.id, valor, 'eu');
-    e.eventos.push({ id: String(corpo.eventoId), parceiroId: parceiro.id, tipo: 'acerto',
-      descricao: 'Acerto pago para ' + parceiro.nome, data: String(corpo.data || '').slice(0, 10),
+    const gA = compReceberAcertoGrupo(e, parceiro, corpo, valor, 'eu');
+    e.eventos.push({ id: String(corpo.eventoId), parceiroId: parceiro.id, tipo: 'acerto', ...(gA ? { grupoId: gA.id, grupoNome: gA.nome } : {}),
+      descricao: 'Acerto pago para ' + parceiro.nome + (gA ? ' (só ' + gA.nome + ')' : ''), data: String(corpo.data || '').slice(0, 10),
       total: valor, parteMinha: valor, parteOutro: 0, pagador: 'eu',
       status: 'pago', envio: 'recebido', criadoEm: new Date().toISOString() });
     await compSalvar(env.DB, e);
@@ -1381,9 +1441,9 @@ async function rotaCompartilhadoPeer(request, env, url) {
     const valor = +corpo.valor;
     if (!Number.isFinite(valor) || !(valor > 0))
       return json({ ok: false, erro: 'valor do acerto inválido' }, 400);
-    compAlocarAcerto(e, parceiro.id, valor, 'outro');
-    e.eventos.push({ id: String(corpo.eventoId), parceiroId: parceiro.id, tipo: 'acerto',
-      descricao: parceiro.nome + ' avisou que pagou', data: String(corpo.data || '').slice(0, 10),
+    const gP = compReceberAcertoGrupo(e, parceiro, corpo, valor, 'outro');
+    e.eventos.push({ id: String(corpo.eventoId), parceiroId: parceiro.id, tipo: 'acerto', ...(gP ? { grupoId: gP.id, grupoNome: gP.nome } : {}),
+      descricao: parceiro.nome + ' avisou que pagou' + (gP ? ' (só ' + gP.nome + ')' : ''), data: String(corpo.data || '').slice(0, 10),
       total: valor, parteMinha: 0, parteOutro: valor, pagador: 'outro',
       status: 'pago', envio: 'recebido', criadoEm: new Date().toISOString() });
     await compSalvar(env.DB, e);
@@ -1397,7 +1457,8 @@ async function rotaCompartilhadoDono(request, env, url) {
   if (url.pathname === '/api/compartilhado/estado' && request.method === 'GET') {
     // Grupo criado aqui antes de existir o aviso de criação, e ainda sem gasto: avisa agora, uma vez.
     for (const g of e.grupos)
-      if (g.criadoEm && !g.avisadoEm && !e.eventos.some(ev => ev.grupoId === g.id)) compAvisarGrupo(e, g);
+      if (g.criadoEm && !g.avisadoEm && !(g.tentarDe > new Date().toISOString()) && !e.eventos.some(ev => ev.grupoId === g.id)) compAvisarGrupo(e, g);
+    compAvisarFoto(e);
     await compProcessarFila(env, e, false);
     await compSalvar(env.DB, e);
     return json(compResumo(e));
@@ -1467,6 +1528,17 @@ async function rotaCompartilhadoDono(request, env, url) {
             bloqueadoAccess: Boolean(r.bloqueadoAccess) });
     }
     return json({ ok: true, resultados, resumo: compResumo(e) });
+  }
+  if (url.pathname === '/api/compartilhado/foto' && request.method === 'POST') {
+    const foto = String(corpo.foto || '');
+    if (foto && (foto.length > COMP_FOTO_MAX || !COMP_FOTO.test(foto))) return json({ ok: false, erro: 'foto inválida ou grande demais' }, 400);
+    // 'origem' identifica a foto inteira que está no app; a miniatura pode sair diferente em cada aparelho.
+    const origem = String(corpo.origem || compFotoMarca(foto)).slice(0, 40);
+    if (e.minhaFotoOrigem !== origem || typeof e.minhaFoto !== 'string') { e.minhaFoto = foto; e.minhaFotoOrigem = origem; }
+    compAvisarFoto(e);
+    await compProcessarFila(env, e, true);
+    await compSalvar(env.DB, e);
+    return json({ ok: true, fotoMinha: e.minhaFotoOrigem });
   }
   if (url.pathname === '/api/compartilhado/grupo' && request.method === 'POST' && corpo.grupoId) {
     // Incluir no grupo alguém já pareado (o nome daqui pode ser diferente do que veio no aviso).
@@ -1600,14 +1672,35 @@ async function rotaCompartilhadoDono(request, env, url) {
   if ((url.pathname === '/api/compartilhado/acerto' || url.pathname === '/api/compartilhado/acerto-pix')
       && request.method === 'POST') {
     const parceiro = e.parceiros.find(p => p.id === corpo.parceiroId && p.ativo);
-    const valor = Math.round(Math.abs(+corpo.valor || 0) * 100) / 100;
-    if (!parceiro || !(valor > 0)) return json({ ok: false, erro: 'parceiro ou valor inválido' }, 400);
+    let valor = Math.round(Math.abs(+corpo.valor || 0) * 100) / 100;
     const pagadorAcerto = url.pathname.endsWith('acerto-pix') ? 'outro' : 'eu';
+    // Acerto só de um grupo: o valor é o que está em aberto entre os dois dentro dele.
+    const grupoAcerto = corpo.grupoId ? e.grupos.find(g => g.id === corpo.grupoId) : null;
+    if (corpo.grupoId && (!grupoAcerto || !parceiro)) return json({ ok: false, erro: 'grupo ou pessoa não encontrada' }, 404);
+    if (grupoAcerto) {
+      const sg = compSaldoParceiro(e, parceiro.id, grupoAcerto.id);
+      if (!(pagadorAcerto === 'outro' ? sg > 0 : sg < 0))
+        return json({ ok: false, erro: sg === 0 ? 'não há nada em aberto com ' + parceiro.nome + ' no grupo ' + grupoAcerto.nome
+          : pagadorAcerto === 'eu' ? 'no grupo ' + grupoAcerto.nome + ' é ' + parceiro.nome + ' quem deve a você' : 'no grupo ' + grupoAcerto.nome + ' é você quem deve a ' + parceiro.nome }, 400);
+      // Os dois lados precisam fechar o mesmo grupo: app antigo do outro lado baixaria os gastos mais antigos, de fora do grupo.
+      let rec = parceiro.recursos || [];
+      if (!rec.includes('acerto-grupo')) {
+        const rr = await compPostar(parceiro.url, parceiro.segredo, { tipo: 'recursos', parId: parceiro.id }).catch(() => ({ ok: false }));
+        if (rr.ok) { rec = (rr.data.recursos || []).filter(x => typeof x === 'string').slice(0, 20); parceiro.recursos = rec; }
+      }
+      if (!rec.includes('acerto-grupo')) {
+        await compSalvar(env.DB, e);
+        return json({ ok: false, erro: 'Para acertar só o grupo, o app de ' + parceiro.nome + ' precisa estar atualizado (e no ar). Nada foi registrado.' }, 409);
+      }
+      valor = Math.abs(sg);
+    }
+    if (!parceiro || !(valor > 0)) return json({ ok: false, erro: 'parceiro ou valor inválido' }, 400);
     if (corpo.origemMovId && e.eventos.some(ev => ev.origemMovId === corpo.origemMovId))
       return json({ ok: true, repetido: true, resumo: compResumo(e) });
-    compAlocarAcerto(e, parceiro.id, valor, pagadorAcerto);
-    const ev = { id: compId('acerto'), parceiroId: parceiro.id, tipo: 'acerto',
-      descricao: pagadorAcerto === 'outro' ? 'Acerto recebido de ' + parceiro.nome : 'Acerto pago para ' + parceiro.nome,
+    if (grupoAcerto) compQuitarGrupo(e, parceiro.id, grupoAcerto.id); else compAlocarAcerto(e, parceiro.id, valor, pagadorAcerto);
+    const gExtra = grupoAcerto ? { grupoNome: grupoAcerto.nome } : {};
+    const ev = { id: compId('acerto'), parceiroId: parceiro.id, tipo: 'acerto', ...(grupoAcerto ? { grupoId: grupoAcerto.id, grupoNome: grupoAcerto.nome } : {}),
+      descricao: (pagadorAcerto === 'outro' ? 'Acerto recebido de ' + parceiro.nome : 'Acerto pago para ' + parceiro.nome) + (grupoAcerto ? ' (só ' + grupoAcerto.nome + ')' : ''),
       data: String(corpo.data || new Date().toISOString().slice(0, 10)).slice(0, 10),
       total: valor, parteMinha: pagadorAcerto === 'eu' ? valor : 0,
       parteOutro: pagadorAcerto === 'outro' ? valor : 0, pagador: pagadorAcerto,
@@ -1616,7 +1709,7 @@ async function rotaCompartilhadoDono(request, env, url) {
     e.eventos.push(ev);
     if (pagadorAcerto === 'outro') {
       compEnfileirar(e, parceiro.id, { tipo: 'acerto', parId: parceiro.id,
-        eventoId: ev.id, valor, data: ev.data });
+        eventoId: ev.id, valor, data: ev.data, ...gExtra });
       await compProcessarFila(env, e, true);
     } else {
       // "Já paguei" também avisa o outro lado, se o app de lá entende o aviso;
@@ -1629,7 +1722,7 @@ async function rotaCompartilhadoDono(request, env, url) {
       if (recursos.includes('acerto-pago')) {
         ev.envio = 'pendente';
         compEnfileirar(e, parceiro.id, { tipo: 'acerto-pago', parId: parceiro.id,
-          eventoId: ev.id, valor, data: ev.data });
+          eventoId: ev.id, valor, data: ev.data, ...gExtra });
         await compProcessarFila(env, e, true);
       }
     }

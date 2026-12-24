@@ -491,8 +491,13 @@ async function baixarSaldos() {
   dados.investimentos = ((r && r.saldos) || []).filter(s => s.tipo === 'INVEST' && !velho(s) && Number.isFinite(+s.saldo))
     .map(s => ({ id: String(s.conta), nome: String(s.nome || 'Investimentos'), saldo: +s.saldo, em: s.at || null }));
   for (const s of (r && r.saldos) || []) {
-    const c = contas().find(x => x.id === s.conta);
-    if (!c || !Number.isFinite(+s.saldo) || velho(s)) continue;
+    if (s.tipo === 'INVEST' || !Number.isFinite(+s.saldo) || velho(s)) continue;
+    let c = contas().find(x => x.id === s.conta);
+    // Conta que o banco informa mas ainda não tem movimentação no app (parada há meses, por exemplo) entra mesmo assim.
+    if (!c) {
+      c = { id: String(s.conta), name: String(s.nome || s.conta), type: s.tipo === 'CREDIT' ? 'Cartão de crédito' : 'Conta corrente', color: '#5ecfb0' };
+      dados.config.contas.push(c);
+    }
     c.saldoBanco = +s.saldo; c.saldoTipo = s.tipo === 'CREDIT' ? 'CREDIT' : 'BANK'; c.saldoEm = s.at || null;
     if (c.saldoTipo === 'CREDIT') {
       c.limiteLivre = Number.isFinite(+s.limite) && s.limite !== null ? +s.limite : undefined;
@@ -503,6 +508,7 @@ async function baixarSaldos() {
     }
     n++;
   }
+  dados.saldosInfo = { contas: n, investimentos: dados.investimentos.length, recebidos: ((r && r.saldos) || []).length, em: new Date().toISOString() };
   return n;
 }
 let sincronizando = false;
@@ -602,7 +608,12 @@ async function mostrarStatusSync() {
     } else {
       el.textContent = s.conexoes + ' conexão(ões) vinculada(s), ' + s.movimentacoesSincronizadas +
         ' movimentações no servidor' + (s.ultimaSync ? ', última sincronização em ' +
-        new Date(s.ultimaSync.at).toLocaleString('pt-BR') + '.' : '.');
+        new Date(s.ultimaSync.at).toLocaleString('pt-BR') + '.' : '.') +
+        // Diz por que o painel de saldos aparece ou não.
+        (!dados.saldosInfo ? '' : dados.saldosInfo.contas || dados.saldosInfo.investimentos
+          ? ' Saldos: ' + dados.saldosInfo.contas + ' conta(s)' + (dados.saldosInfo.investimentos ? ' e investimentos em ' + dados.saldosInfo.investimentos + ' instituição(ões)' : '') + ', no Início.'
+          : dados.saldosInfo.recebidos ? ' Saldos: o banco mandou saldo, mas com mais de 10 dias; toque em Sincronizar agora.'
+          : ' Saldos: o servidor ainda não tem saldo do banco; toque em Sincronizar agora. Se continuar assim, o servidor precisa ser atualizado.');
     }
   } catch (e) {
     el.textContent = 'Não consegui falar com o servidor de sincronização: ' + e.message;
@@ -642,7 +653,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.31';
+const VERSAO_APP = '2.0.32';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');

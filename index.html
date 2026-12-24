@@ -252,6 +252,7 @@ dialog details.bloco{margin:10px 0}
 .hero-sub{font-size:14px;color:var(--ink2)}
 .hero-cx{padding:8px}
 .hero-cx .hero{margin:0}
+.grupo-acerto{border-bottom:0;padding:12px 0 0;margin-top:10px;border-top:1px solid var(--line)}.grupo-acerto .chip{flex:none;white-space:nowrap}
 .acoes3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:9px}
 .acoes3 button{position:relative;min-height:76px;padding:8px 2px 4px;background:none;border:0;color:var(--ink);font-weight:600;font-size:14px;
   font-family:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;cursor:pointer}
@@ -884,8 +885,17 @@ function corPessoa(nome) {
   for (const ch of String(nome || '')) h = (h * 31 + ch.codePointAt(0)) % 9973;
   return CORES_PESSOA[h % CORES_PESSOA.length];
 }
-const avatar = (nome, classe) => '<span class="av' + (classe ? ' ' + classe : '') + '" style="--c:' + corPessoa(nome) +
-  '" aria-hidden="true">' + esc(iniciais(nome)) + '</span>';
+// Foto que a pessoa pareada mandou (pelo nome dela aqui); sem foto, a inicial.
+const FOTO_VALIDA = /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/;
+function fotoDaPessoa(nome) {
+  const p = (dados?.compartilhadoResumo?.parceiros || []).find(x => x.ativo && x.foto && x.nome === nome);
+  return p && FOTO_VALIDA.test(p.foto) ? p.foto : '';
+}
+const avatar = (nome, classe) => {
+  const foto = fotoDaPessoa(nome);
+  return '<span class="av' + (classe ? ' ' + classe : '') + '" style="--c:' + corPessoa(nome) +
+    '" aria-hidden="true">' + (foto ? '<img class="foto" src="' + foto + '" alt="">' : esc(iniciais(nome))) + '</span>';
+};
 const primeiroNome = nome => String(nome || '').trim().split(/\s+/)[0] || '';
 
 // Valor grande com os centavos menores: R$ 5.875 e ,52 ao lado.
@@ -1203,6 +1213,38 @@ const fotoPerfil = () => /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(
 function miolPerfil(nome) {
   return fotoPerfil() ? `<img class="foto" src="${fotoPerfil()}" alt="">` : nome ? esc(iniciais(nome)) : ic('pessoa');
 }
+// A foto do perfil vai sozinha para quem está pareado: uma miniatura pequena, que cabe num aviso.
+function marcaFoto(foto) {
+  let h = 5381;
+  for (let i = 0; i < foto.length; i++) h = ((h * 33) ^ foto.charCodeAt(i)) >>> 0;
+  return foto ? foto.length + '-' + h.toString(36) : 'sem';
+}
+async function miniaturaPerfil() {
+  if (!fotoPerfil()) return '';
+  const img = new Image();
+  img.src = fotoPerfil();
+  await img.decode();
+  const tela = document.createElement('canvas');
+  tela.width = tela.height = 96;
+  tela.getContext('2d').drawImage(img, 0, 0, 96, 96);
+  for (const q of [.78, .6, .4]) { const u = tela.toDataURL('image/jpeg', q); if (u.length <= 11000) return u; }
+  return '';
+}
+let enviandoFoto = false;
+async function sincronizarFotoPerfil(resumo) {
+  const r = resumo || dados?.compartilhadoResumo;
+  if (enviandoFoto || !r || !(r.parceiros || []).some(p => p.ativo)) return;
+  const origem = marcaFoto(fotoPerfil());
+  // Quem nunca teve foto não manda nada; quem já mandou esta, também não.
+  if (r.fotoMinha === origem || (!fotoPerfil() && !r.fotoMinha)) return;
+  enviandoFoto = true;
+  try {
+    const foto = await miniaturaPerfil();
+    if (fotoPerfil() && !foto) return;
+    const rr = await apiSync('/api/compartilhado/foto', { method: 'POST', body: JSON.stringify({ foto, origem }) });
+    if (rr?.fotoMinha && dados.compartilhadoResumo) dados.compartilhadoResumo.fotoMinha = rr.fotoMinha;
+  } catch {} finally { enviandoFoto = false; }
+}
 async function escolherFoto(arquivo) {
   const url = URL.createObjectURL(arquivo);
   try {
@@ -1215,6 +1257,7 @@ async function escolherFoto(arquivo) {
     dados.fotoPerfil = tela.toDataURL('image/jpeg', .82);
     await salvar();
     render();
+    sincronizarFotoPerfil();
   } catch { avisar('Não consegui abrir essa imagem. Tente outra foto.'); }
   finally { URL.revokeObjectURL(url); }
 }
@@ -1243,16 +1286,18 @@ function telaInicio() {
       <small>${esc(c.type || 'Conta')}</small><div class="nome-conta">${esc(c.name)}</div>
       <div class="valor-conta ${valor < 0 ? 'neg' : ''}">${fmt(valor)}</div><small>${rotulo}</small></div>`;
   }).join('');
-  // Painel de saldos: o total soma só as contas; fatura de cartão fica de fora.
+  // Painel de saldos: só conta com saldo do banco; fatura de cartão fica na tela Cartões.
   const comSaldo = contas().filter(c => Number.isFinite(c.saldoBanco) && c.saldoTipo !== 'CREDIT');
-  const totalSaldo = comSaldo.reduce((s, c) => s + c.saldoBanco, 0);
-  const saldoEm = comSaldo.map(c => c.saldoEm || '').sort().pop();
-  const totalSaldoHtml = comSaldo.length ? `<div class="conta-card total-saldo"><small>${comSaldo.length === 1 ? '1 conta' : comSaldo.length + ' contas'}</small><div class="nome-conta">Total em contas</div>
-      <div class="valor-conta ${totalSaldo < 0 ? 'neg' : ''}"><span class="dinheiro">${fmt(totalSaldo)}</span></div><small>${saldoEm ? 'atualizado em ' + dataBR(new Date(Date.parse(saldoEm) - 3 * 3600000).toISOString().slice(0, 10)).slice(0, 5) : 'saldo no banco'}</small></div>` : '';
+  // No visual dos cartões: um por conta com saldo do banco, e um com o total investido.
+  const dataCurta = iso => iso ? dataBR(new Date(Date.parse(iso) - 3 * 3600000).toISOString().slice(0, 10)).slice(0, 5) : '';
   const invest = (dados.investimentos || []).filter(i => Number.isFinite(i.saldo));
   const totalInvest = invest.reduce((s, i) => s + i.saldo, 0);
-  const investHtml = invest.length ? `<div class="conta-card total-saldo clicavel" id="card-invest" role="button" tabindex="0" aria-label="Ver investimentos por instituição"><small>${invest.length === 1 ? esc(invest[0].nome) : invest.length + ' instituições'}</small><div class="nome-conta">Investimentos</div>
-      <div class="valor-conta"><span class="dinheiro">${fmt(totalInvest)}</span></div><small>${comSaldo.length ? 'com as contas: <span class="dinheiro">' + fmt(totalSaldo + totalInvest) + '</span>' : 'saldo líquido no banco'}</small></div>` : '';
+  const saldosHtml = comSaldo.map(c => `<button type="button" class="cc" data-conta="${esc(c.id)}" aria-label="Ver movimentações de ${esc(c.name)}">
+      <span class="cc-nome">${esc(c.name)}</span><span class="cc-tipo">${esc(c.type || 'Conta')}</span>
+      <span class="cc-rot">Saldo em conta${c.saldoEm ? ' · ' + dataCurta(c.saldoEm) : ''}</span><span class="cc-val"><span class="dinheiro">${fmt(c.saldoBanco)}</span></span></button>`).join('') +
+    (invest.length ? `<button type="button" class="cc" id="card-invest" aria-label="Ver investimentos por instituição">
+      <span class="cc-nome">Investimentos</span><span class="cc-tipo">${invest.length === 1 ? esc(invest[0].nome) : invest.length + ' instituições'}</span>
+      <span class="cc-rot">Total investido</span><span class="cc-val"><span class="dinheiro">${fmt(totalInvest)}</span></span></button>` : '');
   const recentes = [...r.doMes]
     .sort((a,b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)))
     .slice(0, 4);
@@ -1281,14 +1326,14 @@ function telaInicio() {
     <div class="kpi hero-kpi clicavel" data-kind="expense" role="button" tabindex="0" aria-label="Ver gastos por categoria"><div class="rot">Saiu${ic('pizza')}</div>
       <div class="val"><span class="dinheiro">${dinheiro(r.despesas)}</span></div><div class="leg">${ic('sai', 'neg')}por categoria</div></div>
   </div>`}
-  ${comSaldo.length || invest.length ? `<div class="secao-titulo">Saldos</div><div class="contas-carrossel">${totalSaldoHtml}${investHtml}${contasHtml}</div>` : ''}
+  ${saldosHtml ? `<div class="secao-titulo">Saldos</div><div class="cc-trilho">${saldosHtml}</div>` : ''}
   ${htmlAvisosInicio()}${htmlCompartilhadoInicio()}
   <div class="topo"><h2>Últimos lançamentos</h2><button type="button" class="lk" data-ir="movs">Ver extrato</button></div>
   <section class="folha">${recentesHtml}</section>
   <details class="mais" id="mais-inicio" ${maisAberto ? 'open' : ''}>
     <summary class="card faixa">${ladrilho('grafico', '', 'acc')}<span class="item-meio"><strong>Mais do mês</strong>
       <span class="small">Contas, previsão, metas e como o mês é composto</span></span>${ic('seta-b')}</summary>
-    ${contasHtml && !comSaldo.length && !invest.length ? `<div class="secao-titulo">Contas</div><div class="contas-carrossel">${contasHtml}</div>` : ''}
+    ${contasHtml && !saldosHtml ? `<div class="secao-titulo">Contas</div><div class="contas-carrossel">${contasHtml}</div>` : ''}
     <div class="card"><h2>Saldo dia a dia</h2>${graficoCurvaMes(mesAtual)}
     <p class="small">${r.qtd} movimentações no mês. Pagamento de fatura e transferência entre suas contas não entram como despesa.</p></div>
     ${htmlAutomacoesInicio()}${htmlPlanejamentoInicio()}${htmlComposicaoMes()}
@@ -1703,7 +1748,15 @@ function htmlSaldoPessoa(p) {
     '<div class="hero-sub">' + (p.pendentes ? plural(p.pendentes, 'gasto em aberto', 'gastos em aberto') : 'Nenhum gasto em aberto') + '</div></div>' +
     '<div class="acoes3"><button type="button" id="div-novo"' + par + (p.ativo ? '' : ' disabled') + '>' + ic('dividir') + 'Dividir</button>' +
     '<button type="button" class="saldo-texto"' + par + parado + '>' + ic(p.saldo < 0 ? 'copiar' : 'enviar') + (p.saldo < 0 ? 'Copiar resumo' : 'Cobrar') + '</button>' +
-    '<button type="button" class="saldo-quitar"' + par + parado + '>' + ic('check') + (p.saldo < 0 ? 'Já paguei' : 'Recebi') + '</button></div>';
+    '<button type="button" class="saldo-quitar"' + par + parado + '>' + ic('check') + (p.saldo < 0 ? 'Já paguei' : 'Recebi') + '</button></div>' +
+    // Acertar só um grupo (a viagem), deixando as outras contas com a pessoa como estão.
+    (p.ativo ? compGrupos().map(g => {
+      const sg = (g.saldos || []).find(x => x.parceiroId === p.id)?.saldo || 0;
+      if (!sg || sg === p.saldo) return '';
+      return '<div class="linha grupo-acerto"><span class="rot">Só ' + esc(g.nome) + ': ' + (sg > 0 ? esc(curto) + ' te deve ' : 'você deve ') +
+        '<span class="dinheiro">' + fmt(Math.abs(sg)) + '</span></span><button type="button" class="chip saldo-quitar-grupo"' + par +
+        ' data-grupo-acerto="' + esc(g.id) + '">' + (sg < 0 ? 'Paguei só isso' : 'Recebi só isso') + '</button></div>';
+    }).join('') : '');
 }
 function htmlPessoas() {
   return compAtivos().map(p => '<button type="button" class="pessoa" data-perfil="' + esc(p.id) + '">' + avatar(p.nome, 'm') +
@@ -1778,6 +1831,20 @@ async function acertarPessoa(p, botao) {
     const r = await apiSync(recebi ? '/api/compartilhado/acerto-pix' : '/api/compartilhado/acerto',
       { method: 'POST', body: JSON.stringify({ parceiroId: p.id, valor: Math.abs(p.saldo), data: hojeISO() }) });
     dados.compartilhadoResumo = r.resumo; await salvar(); fecharDlg(); render();
+  } catch (e) { if (botao) botao.disabled = false; avisar('Não consegui registrar: ' + e.message); }
+}
+async function acertarGrupo(p, grupoId, botao) {
+  const g = compGrupos().find(x => x.id === grupoId);
+  const sg = (g?.saldos || []).find(x => x.parceiroId === p?.id)?.saldo || 0;
+  if (!p || !g || !sg) return;
+  const recebi = sg > 0;
+  if (!await confirmar((recebi ? 'Registrar que ' + p.nome + ' te pagou ' : 'Registrar que você pagou ') + fmt(Math.abs(sg)) +
+      (recebi ? '' : ' para ' + p.nome) + ', só do grupo ' + g.nome + '? As outras contas entre vocês continuam em aberto.')) return;
+  if (botao) botao.disabled = true;
+  try {
+    const r = await apiSync(recebi ? '/api/compartilhado/acerto-pix' : '/api/compartilhado/acerto',
+      { method: 'POST', body: JSON.stringify({ parceiroId: p.id, grupoId: g.id, data: hojeISO() }) });
+    dados.compartilhadoResumo = r.resumo; await salvar(); render();
   } catch (e) { if (botao) botao.disabled = false; avisar('Não consegui registrar: ' + e.message); }
 }
 // Com mais de uma pessoa na conta, pergunta de quem se trata.
@@ -1870,6 +1937,7 @@ function ligarTelaDividir() {
     if (b.id === 'div-novo') return abrirDividirNovo(daPagina ? { pessoa: daPagina.id } : null);
     if (b.classList.contains('saldo-texto')) return cobrarPessoa(daPagina);
     if (b.classList.contains('saldo-quitar')) return acertarPessoa(daPagina, b);
+    if (b.classList.contains('saldo-quitar-grupo')) return acertarGrupo(daPagina, b.dataset.grupoAcerto, b);
     if (b.id === 'div-cobrar') return escolherPessoa('Cobrar quem?', compAtivos().filter(p => p.saldo > 0),
       p => { fecharDlg(); cobrarPessoa(p); });
     if (b.id === 'div-acertar') return escolherPessoa('Acertar com quem?', compAtivos().filter(p => p.saldo !== 0),
@@ -3453,8 +3521,13 @@ async function baixarSaldos() {
   dados.investimentos = ((r && r.saldos) || []).filter(s => s.tipo === 'INVEST' && !velho(s) && Number.isFinite(+s.saldo))
     .map(s => ({ id: String(s.conta), nome: String(s.nome || 'Investimentos'), saldo: +s.saldo, em: s.at || null }));
   for (const s of (r && r.saldos) || []) {
-    const c = contas().find(x => x.id === s.conta);
-    if (!c || !Number.isFinite(+s.saldo) || velho(s)) continue;
+    if (s.tipo === 'INVEST' || !Number.isFinite(+s.saldo) || velho(s)) continue;
+    let c = contas().find(x => x.id === s.conta);
+    // Conta que o banco informa mas ainda não tem movimentação no app (parada há meses, por exemplo) entra mesmo assim.
+    if (!c) {
+      c = { id: String(s.conta), name: String(s.nome || s.conta), type: s.tipo === 'CREDIT' ? 'Cartão de crédito' : 'Conta corrente', color: '#5ecfb0' };
+      dados.config.contas.push(c);
+    }
     c.saldoBanco = +s.saldo; c.saldoTipo = s.tipo === 'CREDIT' ? 'CREDIT' : 'BANK'; c.saldoEm = s.at || null;
     if (c.saldoTipo === 'CREDIT') {
       c.limiteLivre = Number.isFinite(+s.limite) && s.limite !== null ? +s.limite : undefined;
@@ -3465,6 +3538,7 @@ async function baixarSaldos() {
     }
     n++;
   }
+  dados.saldosInfo = { contas: n, investimentos: dados.investimentos.length, recebidos: ((r && r.saldos) || []).length, em: new Date().toISOString() };
   return n;
 }
 let sincronizando = false;
@@ -3564,7 +3638,12 @@ async function mostrarStatusSync() {
     } else {
       el.textContent = s.conexoes + ' conexão(ões) vinculada(s), ' + s.movimentacoesSincronizadas +
         ' movimentações no servidor' + (s.ultimaSync ? ', última sincronização em ' +
-        new Date(s.ultimaSync.at).toLocaleString('pt-BR') + '.' : '.');
+        new Date(s.ultimaSync.at).toLocaleString('pt-BR') + '.' : '.') +
+        // Diz por que o painel de saldos aparece ou não.
+        (!dados.saldosInfo ? '' : dados.saldosInfo.contas || dados.saldosInfo.investimentos
+          ? ' Saldos: ' + dados.saldosInfo.contas + ' conta(s)' + (dados.saldosInfo.investimentos ? ' e investimentos em ' + dados.saldosInfo.investimentos + ' instituição(ões)' : '') + ', no Início.'
+          : dados.saldosInfo.recebidos ? ' Saldos: o banco mandou saldo, mas com mais de 10 dias; toque em Sincronizar agora.'
+          : ' Saldos: o servidor ainda não tem saldo do banco; toque em Sincronizar agora. Se continuar assim, o servidor precisa ser atualizado.');
     }
   } catch (e) {
     el.textContent = 'Não consegui falar com o servidor de sincronização: ' + e.message;
@@ -3604,7 +3683,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.31';
+const VERSAO_APP = '2.0.32';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
@@ -5406,6 +5485,7 @@ async function atualizarCompartilhado(reRender) {
     sincronizarPartesDivididas(r);
     await salvar();
     await conferirPixCompartilhado(r);
+    sincronizarFotoPerfil(r);
     if (reRender) render();
     return r;
   } catch (e) { return null; }
@@ -6250,7 +6330,7 @@ function render() {
     $('#card-invest')?.addEventListener('click', () => avisar('Investimentos por instituição: ' +
       (dados.investimentos || []).map(i => i.nome + ' ' + fmt(i.saldo)).join('; ') +
       '. É o saldo líquido que o banco informou na última sincronização; não entra em receita nem despesa.'));
-    document.querySelectorAll('.conta-card.clicavel[data-conta]').forEach(el =>
+    document.querySelectorAll('.conta-card.clicavel[data-conta], .cc[data-conta]').forEach(el =>
       el.addEventListener('click', () => {
         filtros = { busca:'', kind:'', category:'', account: el.dataset.conta };
         irPara('movs');
@@ -6314,7 +6394,7 @@ function render() {
   if (view === 'ajustes') {
     ligarImportacao();
     $('#foto-perfil')?.addEventListener('change', ev => { const f = ev.target.files[0]; if (f) escolherFoto(f); });
-    $('#foto-remover')?.addEventListener('click', async () => { delete dados.fotoPerfil; await salvar(); render(); });
+    $('#foto-remover')?.addEventListener('click', async () => { delete dados.fotoPerfil; await salvar(); render(); sincronizarFotoPerfil(); });
     $('#backup')?.addEventListener('click', exportarBackup);
     mostrarStatusSync();
     verificarAtualizacao();
@@ -6524,6 +6604,8 @@ $('#app')?.addEventListener('keydown', ev => {
   baixarRegrasMuse().then(mudou => { if (mudou) render(); enviarEstado(); });
   atualizacaoAutomaticaAoAbrir();
   atualizarCompartilhado(true);
+  // Saldos não dependem de a busca nos bancos dar certo agora: lê o que o servidor já tem.
+  if (navigator.onLine && dados?.config) baixarSaldos().then(async n => { if (n || (dados.investimentos || []).length) { await salvar(); render(); } });
   reclassificarAutomaticas().then(n => { if (n) render(); });
   document.addEventListener?.('visibilitychange', () => { if (!document.hidden) nuvemERedesenhar(); });
   window.addEventListener?.('online', nuvemERedesenhar);

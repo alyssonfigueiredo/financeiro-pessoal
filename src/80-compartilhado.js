@@ -29,6 +29,7 @@ async function atualizarCompartilhado(reRender) {
     sincronizarPartesDivididas(r);
     await salvar();
     await conferirPixCompartilhado(r);
+    sincronizarFotoPerfil(r);
     if (reRender) render();
     return r;
   } catch (e) { return null; }

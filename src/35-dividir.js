@@ -245,7 +245,15 @@ function htmlSaldoPessoa(p) {
     '<div class="hero-sub">' + (p.pendentes ? plural(p.pendentes, 'gasto em aberto', 'gastos em aberto') : 'Nenhum gasto em aberto') + '</div></div>' +
     '<div class="acoes3"><button type="button" id="div-novo"' + par + (p.ativo ? '' : ' disabled') + '>' + ic('dividir') + 'Dividir</button>' +
     '<button type="button" class="saldo-texto"' + par + parado + '>' + ic(p.saldo < 0 ? 'copiar' : 'enviar') + (p.saldo < 0 ? 'Copiar resumo' : 'Cobrar') + '</button>' +
-    '<button type="button" class="saldo-quitar"' + par + parado + '>' + ic('check') + (p.saldo < 0 ? 'Já paguei' : 'Recebi') + '</button></div>';
+    '<button type="button" class="saldo-quitar"' + par + parado + '>' + ic('check') + (p.saldo < 0 ? 'Já paguei' : 'Recebi') + '</button></div>' +
+    // Acertar só um grupo (a viagem), deixando as outras contas com a pessoa como estão.
+    (p.ativo ? compGrupos().map(g => {
+      const sg = (g.saldos || []).find(x => x.parceiroId === p.id)?.saldo || 0;
+      if (!sg || sg === p.saldo) return '';
+      return '<div class="linha grupo-acerto"><span class="rot">Só ' + esc(g.nome) + ': ' + (sg > 0 ? esc(curto) + ' te deve ' : 'você deve ') +
+        '<span class="dinheiro">' + fmt(Math.abs(sg)) + '</span></span><button type="button" class="chip saldo-quitar-grupo"' + par +
+        ' data-grupo-acerto="' + esc(g.id) + '">' + (sg < 0 ? 'Paguei só isso' : 'Recebi só isso') + '</button></div>';
+    }).join('') : '');
 }
 function htmlPessoas() {
   return compAtivos().map(p => '<button type="button" class="pessoa" data-perfil="' + esc(p.id) + '">' + avatar(p.nome, 'm') +
@@ -320,6 +328,20 @@ async function acertarPessoa(p, botao) {
     const r = await apiSync(recebi ? '/api/compartilhado/acerto-pix' : '/api/compartilhado/acerto',
       { method: 'POST', body: JSON.stringify({ parceiroId: p.id, valor: Math.abs(p.saldo), data: hojeISO() }) });
     dados.compartilhadoResumo = r.resumo; await salvar(); fecharDlg(); render();
+  } catch (e) { if (botao) botao.disabled = false; avisar('Não consegui registrar: ' + e.message); }
+}
+async function acertarGrupo(p, grupoId, botao) {
+  const g = compGrupos().find(x => x.id === grupoId);
+  const sg = (g?.saldos || []).find(x => x.parceiroId === p?.id)?.saldo || 0;
+  if (!p || !g || !sg) return;
+  const recebi = sg > 0;
+  if (!await confirmar((recebi ? 'Registrar que ' + p.nome + ' te pagou ' : 'Registrar que você pagou ') + fmt(Math.abs(sg)) +
+      (recebi ? '' : ' para ' + p.nome) + ', só do grupo ' + g.nome + '? As outras contas entre vocês continuam em aberto.')) return;
+  if (botao) botao.disabled = true;
+  try {
+    const r = await apiSync(recebi ? '/api/compartilhado/acerto-pix' : '/api/compartilhado/acerto',
+      { method: 'POST', body: JSON.stringify({ parceiroId: p.id, grupoId: g.id, data: hojeISO() }) });
+    dados.compartilhadoResumo = r.resumo; await salvar(); render();
   } catch (e) { if (botao) botao.disabled = false; avisar('Não consegui registrar: ' + e.message); }
 }
 // Com mais de uma pessoa na conta, pergunta de quem se trata.
@@ -412,6 +434,7 @@ function ligarTelaDividir() {
     if (b.id === 'div-novo') return abrirDividirNovo(daPagina ? { pessoa: daPagina.id } : null);
     if (b.classList.contains('saldo-texto')) return cobrarPessoa(daPagina);
     if (b.classList.contains('saldo-quitar')) return acertarPessoa(daPagina, b);
+    if (b.classList.contains('saldo-quitar-grupo')) return acertarGrupo(daPagina, b.dataset.grupoAcerto, b);
     if (b.id === 'div-cobrar') return escolherPessoa('Cobrar quem?', compAtivos().filter(p => p.saldo > 0),
       p => { fecharDlg(); cobrarPessoa(p); });
     if (b.id === 'div-acertar') return escolherPessoa('Acertar com quem?', compAtivos().filter(p => p.saldo !== 0),

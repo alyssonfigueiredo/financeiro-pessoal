@@ -34,7 +34,7 @@ globalThis.fetch = async (url, o = {}) => {
   const corpo = JSON.parse(o.body || '{}');
   if (rede.fora.has(n)) throw new Error('rede fora');
   if (rede.falharTipo && corpo.tipo === rede.falharTipo.tipo && rede.falharTipo.vezes-- > 0) throw new Error('rede fora');
-  if (rede.antigo.has(n) && corpo.tipo === 'grupo-criado') return new Response(JSON.stringify({ ok: false, erro: 'tipo de aviso não reconhecido' }), { status: 400, headers: { 'content-type': 'application/json' } });
+  if (rede.antigo.has(n) && ['grupo-criado', 'foto-perfil'].includes(corpo.tipo)) return new Response(JSON.stringify({ ok: false, erro: 'tipo de aviso não reconhecido' }), { status: 400, headers: { 'content-type': 'application/json' } });
   if (rede.antigo.has(n) && corpo.tipo === 'acerto-pago') return new Response(JSON.stringify({ ok: false, erro: 'tipo de aviso não reconhecido' }), { status: 400, headers: { 'content-type': 'application/json' } });
   if (rede.antigo.has(n) && corpo.tipo === 'recursos')
     return new Response(JSON.stringify({ ok: true, recursos: ['pagou-outro'] }), { headers: { 'content-type': 'application/json' } });
@@ -147,12 +147,13 @@ confere('grupo criado por mim não tem bloqueio', (await estado(carla)).grupos.f
   // Outro lado fora do ar: o aviso espera na fila e chega depois.
   rede.fora.add('eva');
   await davi('/api/compartilhado/grupo', { nome: 'Churrasco', parceiroIds: [dEva], teto: 0 });
-  const naFila = (await estado(davi)).fila.some(f => /grupo/.test(JSON.stringify(f)));
-  rede.fora.delete('eva');
   const dbd = envs.davi.DB.sqlite; const linha = dbd.prepare('SELECT * FROM comp_estado').get();
   const col = Object.keys(linha).find(k => { try { return JSON.parse(linha[k]).fila; } catch { return false; } });
-  const est = JSON.parse(linha[col]); est.fila.forEach(f => delete f.proximaTentativa);
-  dbd.prepare('UPDATE comp_estado SET ' + col + ' = ?').run(JSON.stringify(est));
+  const ler = () => JSON.parse(dbd.prepare('SELECT * FROM comp_estado').get()[col]);
+  const gravar = est => dbd.prepare('UPDATE comp_estado SET ' + col + ' = ?').run(JSON.stringify(est));
+  const naFila = ler().fila.some(f => f.payload.tipo === 'grupo-criado' && f.status === 'pendente') && (await estado(davi)).fila.length === 0;
+  rede.fora.delete('eva');
+  const est = ler(); est.fila.forEach(f => delete f.proximaTentativa); gravar(est);
   await estado(davi);
   confere('com o outro lado fora do ar o aviso espera na fila e o grupo chega quando a rede volta',
     naFila && (await estado(eva)).grupos.some(x => x.nome === 'Churrasco'));
@@ -161,18 +162,91 @@ confere('grupo criado por mim não tem bloqueio', (await estado(carla)).grupos.f
   rr = await davi('/api/compartilhado/grupo', { nome: 'Sítio', parceiroIds: [dEva], teto: 0 });
   const ed = await estado(davi);
   confere('app antigo do outro lado: criar o grupo funciona e nenhum aviso fica preso na fila',
-    rr.ok && !ed.fila.some(f => f.status !== 'enviado' && /grupo/.test(JSON.stringify(f))) && !(await estado(eva)).grupos.some(x => x.nome === 'Sítio'));
+    rr.ok && !ler().fila.some(f => f.status !== 'enviado' && f.payload.tipo === 'grupo-criado') && !(await estado(eva)).grupos.some(x => x.nome === 'Sítio'));
   await davi('/api/compartilhado/dividir', { grupoId: ed.grupos.find(x => x.nome === 'Sítio').id, descricao: 'Carvão', data: '2026-12-23', total: 40 });
   confere('e o grupo chega ao app antigo com o primeiro gasto, como antes', (await estado(eva)).grupos.some(x => x.nome === 'Sítio'));
   rede.antigo.delete('eva');
   // Grupo criado numa versão anterior (sem aviso) e ainda sem gasto: é avisado na próxima abertura.
-  const l2 = dbd.prepare('SELECT * FROM comp_estado').get(); const e2 = JSON.parse(l2[col]);
+  const e2 = ler();
   e2.grupos.push({ id: 'grupo_antigo', nome: 'Viagem antiga', teto: 0, parceiroIds: [dEva], criadoEm: '2026-12-01T00:00:00.000Z' });
-  dbd.prepare('UPDATE comp_estado SET ' + col + ' = ?').run(JSON.stringify(e2));
+  gravar(e2);
   await estado(davi);
   confere('grupo criado antes desta versão, ainda sem gasto, passa a aparecer para a outra pessoa', (await estado(eva)).grupos.some(x => x.nome === 'Viagem antiga'));
   const antes = (await estado(eva)).grupos.length; await estado(davi); await estado(davi);
   confere('abrir o app de novo não reenvia nem duplica grupo', (await estado(eva)).grupos.length === antes &&
-    (await estado(davi)).fila.filter(f => f.status !== 'enviado').length === 0);
+    ler().fila.filter(f => f.status !== 'enviado').length === 0);
+  // v2.0.32: grupo criado com o outro lado antigo é avisado de novo depois que o outro lado atualiza.
+  rede.antigo.add('eva');
+  await davi('/api/compartilhado/grupo', { nome: 'Feriado', parceiroIds: [dEva], teto: 0 });
+  await estado(davi);
+  rede.antigo.delete('eva');
+  await estado(davi);
+  const cedo = (await estado(eva)).grupos.some(x => x.nome === 'Feriado');
+  let e3 = ler(); e3.grupos.forEach(g => { if (g.tentarDe) g.tentarDe = '2020-01-01T00:00:00.000Z'; }); gravar(e3);
+  await estado(davi);
+  confere('grupo criado quando o outro lado era antigo: espera (não insiste a cada abertura) e chega sozinho depois que o outro lado atualiza',
+    !cedo && (await estado(eva)).grupos.filter(x => x.nome === 'Feriado').length === 1);
+  // Foto do perfil entre pareados.
+  const F1 = 'data:image/jpeg;base64,' + 'A'.repeat(4000), F2 = 'data:image/jpeg;base64,' + 'B'.repeat(4000);
+  const fotoDe = async (quem, nome) => (await estado(quem)).parceiros.find(p => p.nome === nome && p.ativo)?.foto || null;
+  rr = await davi('/api/compartilhado/foto', { foto: F1 });
+  confere('foto do perfil chega sozinha para a pessoa pareada, e só para quem está pareado', rr.ok && await fotoDe(eva, 'Davi') === F1 &&
+    await fotoDe(carla, 'Davi') === F1 && !(await estado(ana)).parceiros.some(p => p.foto === F1));
+  await davi('/api/compartilhado/foto', { foto: F2 });
+  confere('trocar a foto atualiza do outro lado', await fotoDe(eva, 'Davi') === F2);
+  const passouAntes = rede.passou.filter(x => x.tipo === 'foto-perfil').length;
+  await estado(davi); await estado(davi); await davi('/api/compartilhado/foto', { foto: F2 });
+  confere('abrir o app ou mandar a mesma foto não reenvia nada', rede.passou.filter(x => x.tipo === 'foto-perfil').length === passouAntes);
+  rr = await davi('/api/compartilhado/foto', { foto: 'data:text/html;base64,PHNjcmlwdD4=' });
+  const rr2 = await davi('/api/compartilhado/foto', { foto: 'data:image/jpeg;base64,' + 'A'.repeat(20000) });
+  confere('o que não é foto, ou é grande demais, é recusado e a foto anterior continua', rr.status === 400 && rr2.status === 400 && await fotoDe(eva, 'Davi') === F2);
+  // Quem pareia depois recebe a foto na primeira abertura.
+  const [aDavi] = await parear(ana, davi, 'Ana', 'Davi');
+  await estado(davi);
+  confere('quem pareia depois recebe a foto sem ninguém fazer nada', await fotoDe(ana, 'Davi') === F2);
+  // Outro lado antigo: nada preso, e chega depois que ele atualiza.
+  rede.antigo.add('eva');
+  await davi('/api/compartilhado/foto', { foto: F1 });
+  const presa = ler().fila.some(f => f.status !== 'enviado' && f.payload.tipo === 'foto-perfil' && f.parceiroId === dEva);
+  rede.antigo.delete('eva');
+  e3 = ler(); e3.parceiros.forEach(p => { if (p.fotoTentarDe) p.fotoTentarDe = '2020-01-01T00:00:00.000Z'; }); gravar(e3);
+  await estado(davi);
+  confere('outro lado antigo: nenhum aviso de foto fica preso, e a foto chega depois que ele atualiza', !presa && await fotoDe(eva, 'Davi') === F1);
+  await davi('/api/compartilhado/foto', { foto: '' });
+  confere('remover a foto tira do outro lado', await fotoDe(eva, 'Davi') === null && await fotoDe(ana, 'Davi') === null);
+  confere('fotos guardadas no aviso são apagadas depois do envio', !ler().fila.some(f => f.payload.foto));
+}
+// v2.0.32: acertar só o grupo (a viagem), sem mexer nas outras contas entre os dois.
+{
+  const [bF, fB] = await parear(bruno, ana, 'Bruno F', 'Ana F');   // par novo, sem histórico
+  const sB = async () => await saldo(bruno, bF), sA = async () => await saldo(ana, fB);
+  await dividir(bruno, bF, 'Mercado da casa', 200, 100);            // Ana deve 100 a Bruno, fora do grupo
+  await bruno('/api/compartilhado/grupo', { nome: 'Viagem Serra', parceiroIds: [bF], teto: 0 });
+  const gB = (await estado(bruno)).grupos.find(x => x.nome === 'Viagem Serra'), gA = (await estado(ana)).grupos.find(x => x.nome === 'Viagem Serra');
+  await bruno('/api/compartilhado/dividir', { grupoId: gB.id, descricao: 'Pousada', data: '2026-12-20', total: 600 });   // Ana deve 300
+  await ana('/api/compartilhado/dividir', { grupoId: gA.id, descricao: 'Gasolina', data: '2026-12-21', total: 200 });     // Bruno deve 100
+  const gs = async (quem, pid) => (await estado(quem)).grupos.find(x => x.nome === 'Viagem Serra').saldos.find(x => x.parceiroId === pid)?.saldo ?? 0;
+  confere('antes: 300 no total (100 da casa + 200 líquidos da viagem) e o grupo mostra 200 com a pessoa, dos dois lados',
+    await sB() === 300 && await sA() === -300 && await gs(bruno, bF) === 200 && await gs(ana, fB) === -200);
+  let rr = await bruno('/api/compartilhado/acerto', { parceiroId: bF, grupoId: gB.id });
+  confere('quem tem a receber não consegue "já paguei" no grupo: recusado e nada muda', rr.status === 400 && await sB() === 300);
+  rede.antigo.add('ana'); const guard = (await estado(bruno)).parceiros.length;
+  { const d = envs.bruno.DB.sqlite, l = d.prepare('SELECT * FROM comp_estado').get(); const col = Object.keys(l).find(k => { try { return JSON.parse(l[k]).fila; } catch { return false; } });
+    const e9 = JSON.parse(l[col]); e9.parceiros.forEach(p => delete p.recursos); d.prepare('UPDATE comp_estado SET ' + col + ' = ?').run(JSON.stringify(e9)); }
+  rr = await bruno('/api/compartilhado/acerto-pix', { parceiroId: bF, grupoId: gB.id });
+  confere('app antigo do outro lado: acerto só do grupo é recusado com explicação e nada é registrado', rr.status === 409 && /atualizado/.test(rr.erro) && await sB() === 300 && await gs(bruno, bF) === 200);
+  rede.antigo.delete('ana');
+  rr = await ana('/api/compartilhado/acerto', { parceiroId: fB, grupoId: gA.id });   // Ana: já paguei a viagem
+  confere('acertar só a viagem: o grupo zera dos dois lados e as outras contas continuam (100 da casa)',
+    rr.ok && await gs(ana, fB) === 0 && await gs(bruno, bF) === 0 && await sA() === -100 && await sB() === 100);
+  const evA = (await estado(ana)).eventos, evB = (await estado(bruno)).eventos;
+  confere('os gastos da viagem ficam pagos nos dois lados, o da casa segue em aberto, e o acerto de 200 aparece com o nome do grupo',
+    ['Pousada', 'Gasolina'].every(d => evA.find(x => x.descricao === d).status === 'pago' && evB.find(x => x.descricao === d).status === 'pago') &&
+    evA.find(x => x.descricao === 'Mercado da casa').status === 'pendente' && evB.find(x => x.descricao === 'Mercado da casa').status === 'pendente' &&
+    evA.some(x => x.tipo === 'acerto' && x.total === 200 && /Viagem Serra/.test(x.descricao)) && evB.some(x => x.tipo === 'acerto' && x.total === 200 && /Viagem Serra/.test(x.descricao)));
+  rr = await ana('/api/compartilhado/acerto', { parceiroId: fB, grupoId: gA.id });
+  confere('acertar de novo o grupo já zerado é recusado', rr.status === 400 && await sA() === -100);
+  rr = await bruno('/api/compartilhado/acerto-pix', { parceiroId: bF, valor: 100, data: '2026-12-23' });
+  confere('o acerto geral continua funcionando depois: tudo zerado', rr.ok && await sB() === 0 && await sA() === 0);
 }
 console.log(falhas ? falhas + ' falha(s)' : 'Tudo passou'); process.exit(falhas ? 1 : 0);

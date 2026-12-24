@@ -429,6 +429,15 @@ sozinha, e tocar duas vezes em Dividir não lança o gasto em dobro.
 - **Parcelas do cartão**: em Você, Automações e alertas, a opção "Contar
   cada parcela do cartão no mês da fatura" faz toda parcela entrar como
   despesa do mês em que aparece. Vem desligada, como era antes.
+- **Acertar só o grupo** (v2.0.32): na tela da pessoa, dá para registrar o
+  pagamento só de um grupo (a viagem), sem mexer nas outras contas entre os dois.
+  Precisa do app atualizado dos dois lados; senão é recusado e nada é registrado.
+- **Painel de saldos** (v2.0.32): no visual dos cartões, com o saldo de cada conta
+  e o total investido; é lido ao abrir o app.
+- **Foto de quem divide com você** (v2.0.32): a foto do perfil vai sozinha, em
+  miniatura, para as pessoas pareadas, e aparece no lugar da inicial; trocar ou
+  remover a foto atualiza do outro lado. O aviso de grupo criado passa a tentar de
+  novo quando o outro lado ainda está numa versão antiga. Mexe no servidor.
 - **Grupo aparece para todos** (v2.0.31): criar um grupo em Dividir já avisa as
   pessoas dele; antes o grupo só aparecia do outro lado depois do primeiro gasto.
   Mexe no servidor: os dois lados precisam estar com o servidor atualizado.

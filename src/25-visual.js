@@ -119,8 +119,17 @@ function corPessoa(nome) {
   for (const ch of String(nome || '')) h = (h * 31 + ch.codePointAt(0)) % 9973;
   return CORES_PESSOA[h % CORES_PESSOA.length];
 }
-const avatar = (nome, classe) => '<span class="av' + (classe ? ' ' + classe : '') + '" style="--c:' + corPessoa(nome) +
-  '" aria-hidden="true">' + esc(iniciais(nome)) + '</span>';
+// Foto que a pessoa pareada mandou (pelo nome dela aqui); sem foto, a inicial.
+const FOTO_VALIDA = /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/;
+function fotoDaPessoa(nome) {
+  const p = (dados?.compartilhadoResumo?.parceiros || []).find(x => x.ativo && x.foto && x.nome === nome);
+  return p && FOTO_VALIDA.test(p.foto) ? p.foto : '';
+}
+const avatar = (nome, classe) => {
+  const foto = fotoDaPessoa(nome);
+  return '<span class="av' + (classe ? ' ' + classe : '') + '" style="--c:' + corPessoa(nome) +
+    '" aria-hidden="true">' + (foto ? '<img class="foto" src="' + foto + '" alt="">' : esc(iniciais(nome))) + '</span>';
+};
 const primeiroNome = nome => String(nome || '').trim().split(/\s+/)[0] || '';
 
 // Valor grande com os centavos menores: R$ 5.875 e ,52 ao lado.
