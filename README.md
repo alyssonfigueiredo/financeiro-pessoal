@@ -429,6 +429,9 @@ sozinha, e tocar duas vezes em Dividir não lança o gasto em dobro.
 - **Parcelas do cartão**: em Você, Automações e alertas, a opção "Contar
   cada parcela do cartão no mês da fatura" faz toda parcela entrar como
   despesa do mês em que aparece. Vem desligada, como era antes.
+- **Saldos sem depender de toque** (v2.0.33): se o servidor ainda não tem saldo do
+  banco ao abrir, o app sincroniza sozinho; se mesmo assim não vier, aparece um
+  cartão "Saldo das contas" para buscar na hora e ver o motivo.
 - **Foto e grupo sem espera** (v2.0.33): quando o outro lado atualiza, a foto e o
   grupo que estavam esperando chegam na abertura seguinte do app. O recado de
   falha antiga de atualização some quando o servidor já está em dia.

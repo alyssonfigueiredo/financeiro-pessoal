@@ -1326,14 +1326,17 @@ function telaInicio() {
     <div class="kpi hero-kpi clicavel" data-kind="expense" role="button" tabindex="0" aria-label="Ver gastos por categoria"><div class="rot">Saiu${ic('pizza')}</div>
       <div class="val"><span class="dinheiro">${dinheiro(r.despesas)}</span></div><div class="leg">${ic('sai', 'neg')}por categoria</div></div>
   </div>`}
-  ${saldosHtml ? `<div class="secao-titulo">Saldos</div><div class="cc-trilho">${saldosHtml}</div>` : ''}
+  ${saldosHtml ? `<div class="secao-titulo">Saldos</div><div class="cc-trilho">${saldosHtml}</div>`
+    : dados.ultimaSync && dados.saldosInfo ? `<div class="secao-titulo">Saldos</div><div class="cc-trilho"><button type="button" class="cc" id="card-sem-saldo">
+      <span class="cc-nome">Saldo das contas</span><span class="cc-tipo">O banco ainda não informou</span>
+      <span class="cc-rot">Toque para buscar agora</span><span class="cc-val">${ic('atualizar')}</span></button></div>` : ''}
   ${htmlAvisosInicio()}${htmlCompartilhadoInicio()}
   <div class="topo"><h2>Últimos lançamentos</h2><button type="button" class="lk" data-ir="movs">Ver extrato</button></div>
   <section class="folha">${recentesHtml}</section>
   <details class="mais" id="mais-inicio" ${maisAberto ? 'open' : ''}>
     <summary class="card faixa">${ladrilho('grafico', '', 'acc')}<span class="item-meio"><strong>Mais do mês</strong>
       <span class="small">Contas, previsão, metas e como o mês é composto</span></span>${ic('seta-b')}</summary>
-    ${contasHtml && !saldosHtml ? `<div class="secao-titulo">Contas</div><div class="contas-carrossel">${contasHtml}</div>` : ''}
+    ${contasHtml && !saldosHtml && !(dados.ultimaSync && dados.saldosInfo) ? `<div class="secao-titulo">Contas</div><div class="contas-carrossel">${contasHtml}</div>` : ''}
     <div class="card"><h2>Saldo dia a dia</h2>${graficoCurvaMes(mesAtual)}
     <p class="small">${r.qtd} movimentações no mês. Pagamento de fatura e transferência entre suas contas não entram como despesa.</p></div>
     ${htmlAutomacoesInicio()}${htmlPlanejamentoInicio()}${htmlComposicaoMes()}
@@ -6329,6 +6332,12 @@ function render() {
   if (view === 'inicio') {
     document.querySelectorAll('.kpi.clicavel').forEach(el =>
       el.addEventListener('click', () => el.dataset.kind === 'expense' ? abrirPagina('gastos') : abrirDetalhe(el.dataset.kind, '')));
+    $('#card-sem-saldo')?.addEventListener('click', async () => {
+      await sincronizarAgora();
+      if (!contas().some(c => Number.isFinite(c.saldoBanco)) && !(dados.investimentos || []).length)
+        avisar('A sincronização terminou, mas o banco não informou saldo de nenhuma conta. Veja o detalhe em Você, Bancos e sincronização.');
+      render();
+    });
     $('#card-invest')?.addEventListener('click', () => avisar('Investimentos por instituição: ' +
       (dados.investimentos || []).map(i => i.nome + ' ' + fmt(i.saldo)).join('; ') +
       '. É o saldo líquido que o banco informou na última sincronização; não entra em receita nem despesa.'));
@@ -6607,7 +6616,15 @@ $('#app')?.addEventListener('keydown', ev => {
   atualizacaoAutomaticaAoAbrir();
   atualizarCompartilhado(true);
   // Saldos não dependem de a busca nos bancos dar certo agora: lê o que o servidor já tem.
-  if (navigator.onLine && dados?.config) baixarSaldos().then(async n => { if (n || (dados.investimentos || []).length) { await salvar(); render(); } });
+  if (navigator.onLine && dados?.config) baixarSaldos().then(async n => {
+    if (n || (dados.investimentos || []).length) { await salvar(); render(); return; }
+    // Servidor ainda sem saldo do banco (acabou de ser atualizado, por exemplo): sincroniza sozinho, no máximo a cada 6 horas.
+    let ultima = 0; try { ultima = +localStorage.getItem('fp:saldo-sinc') || 0; } catch {}
+    if (dados.saldosInfo && Date.now() - ultima > 6 * 3600000) {
+      try { localStorage.setItem('fp:saldo-sinc', String(Date.now())); } catch {}
+      await sincronizarAgora(true); render();
+    }
+  });
   reclassificarAutomaticas().then(n => { if (n) render(); });
   document.addEventListener?.('visibilitychange', () => { if (!document.hidden) nuvemERedesenhar(); });
   window.addEventListener?.('online', nuvemERedesenhar);

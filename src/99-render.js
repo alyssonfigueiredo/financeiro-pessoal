@@ -93,6 +93,12 @@ function render() {
   if (view === 'inicio') {
     document.querySelectorAll('.kpi.clicavel').forEach(el =>
       el.addEventListener('click', () => el.dataset.kind === 'expense' ? abrirPagina('gastos') : abrirDetalhe(el.dataset.kind, '')));
+    $('#card-sem-saldo')?.addEventListener('click', async () => {
+      await sincronizarAgora();
+      if (!contas().some(c => Number.isFinite(c.saldoBanco)) && !(dados.investimentos || []).length)
+        avisar('A sincronização terminou, mas o banco não informou saldo de nenhuma conta. Veja o detalhe em Você, Bancos e sincronização.');
+      render();
+    });
     $('#card-invest')?.addEventListener('click', () => avisar('Investimentos por instituição: ' +
       (dados.investimentos || []).map(i => i.nome + ' ' + fmt(i.saldo)).join('; ') +
       '. É o saldo líquido que o banco informou na última sincronização; não entra em receita nem despesa.'));
@@ -371,7 +377,15 @@ $('#app')?.addEventListener('keydown', ev => {
   atualizacaoAutomaticaAoAbrir();
   atualizarCompartilhado(true);
   // Saldos não dependem de a busca nos bancos dar certo agora: lê o que o servidor já tem.
-  if (navigator.onLine && dados?.config) baixarSaldos().then(async n => { if (n || (dados.investimentos || []).length) { await salvar(); render(); } });
+  if (navigator.onLine && dados?.config) baixarSaldos().then(async n => {
+    if (n || (dados.investimentos || []).length) { await salvar(); render(); return; }
+    // Servidor ainda sem saldo do banco (acabou de ser atualizado, por exemplo): sincroniza sozinho, no máximo a cada 6 horas.
+    let ultima = 0; try { ultima = +localStorage.getItem('fp:saldo-sinc') || 0; } catch {}
+    if (dados.saldosInfo && Date.now() - ultima > 6 * 3600000) {
+      try { localStorage.setItem('fp:saldo-sinc', String(Date.now())); } catch {}
+      await sincronizarAgora(true); render();
+    }
+  });
   reclassificarAutomaticas().then(n => { if (n) render(); });
   document.addEventListener?.('visibilitychange', () => { if (!document.hidden) nuvemERedesenhar(); });
   window.addEventListener?.('online', nuvemERedesenhar);

@@ -2069,6 +2069,10 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
   confere('acerto só do grupo: botão na tela da pessoa e rota que fecha só o grupo',
     /saldo-quitar-grupo/.test(fs.readFileSync('src/35-dividir.js', 'utf8')) && /async function acertarGrupo/.test(fs.readFileSync('src/35-dividir.js', 'utf8')) &&
     /function compQuitarGrupo/.test(fs.readFileSync('./_worker.js', 'utf8')));
+  confere('sem saldo do banco ao abrir: o app sincroniza sozinho, com intervalo de 6 horas',
+    /fp:saldo-sinc/.test(fs.readFileSync('src/99-render.js', 'utf8')) && /await sincronizarAgora\(true\); render\(\);/.test(fs.readFileSync('src/99-render.js', 'utf8')));
+  confere('banco conectado e sem saldo: cartão no visual novo com toque para buscar, em vez dos cartões antigos',
+    /id="card-sem-saldo"/.test(fs.readFileSync('src/30-telas.js', 'utf8')) && /#card-sem-saldo/.test(fs.readFileSync('src/99-render.js', 'utf8')));
   const fontes = fs.readdirSync('src').filter(f => f.endsWith('.js')).map(f => fs.readFileSync('src/' + f, 'utf8')).join('\n');
   confere('nenhuma caixa do sistema: aviso, confirmação e pergunta usam a janela do app',
     !/(^|[^\w.])(alert|confirm|prompt)\(/m.test(fontes) && /<dialog id="dlg2"/.test(html) && /const confirmar = /.test(fontes));
