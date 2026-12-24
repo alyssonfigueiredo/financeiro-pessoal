@@ -292,6 +292,21 @@ await confere('contas-do-meu-jeito', async () => {
   await tocar('Fechar');
   await sumir(pagina.getByText('Fora dos totais'));
 });
+await confere('perfil-importar', async () => {
+  await aba('Ajustes');
+  await tocar('Importar perfil');
+  await campo('Ou cole o conteúdo aqui').fill('isto não é um perfil');
+  await tocar('Ler o perfil');
+  await ver('Não deu para importar');
+  await campo('Ou cole o conteúdo aqui').fill(JSON.stringify({ formato: 'financeiro-pessoal-perfil', versao: 1, nome: 'Teste', categorias: [{ nome: 'Viagens', tipo: 'despesa' }], orcamentos: [{ categoria: 'Viagens', valor: 500 }] }));
+  await tocar('Ler o perfil');
+  await ver('Perfil “Teste”');
+  await ver('1 categoria: Viagens');
+  await tocar('Aplicar perfil');
+  await ver('Perfil aplicado');
+  await ver('1 categoria criada');
+  await tocar('Fechar');
+});
 await confere('categoria-nova', async () => {
   await aba('Ajustes');
   await tocar('Minhas categorias');

@@ -25,7 +25,7 @@ function Pilula({ texto, marcada, aoTocar }: { texto: string; marcada: boolean; 
 function Formulario({ inicial, aoTerminar }: { inicial: LinhaCategoria | null; aoTerminar: (recado: string | null) => void }) {
   const { db, avisar } = useDados();
   const [nome, setNome] = useState(inicial?.nome ?? '');
-  const [natureza, setNatureza] = useState<'despesa' | 'receita'>(inicial?.natureza === 'receita' ? 'receita' : 'despesa');
+  const [natureza, setNatureza] = useState<'despesa' | 'receita' | 'neutro'>(inicial?.natureza ?? 'despesa');
   const [tinta, setTinta] = useState(inicial && CORES_CATEGORIA.includes(inicial.cor) ? inicial.cor : CORES_CATEGORIA[0]);
   const [icone, setIcone] = useState(inicial && ICONES_CATEGORIA.includes(inicial.icone) ? inicial.icone : ICONES_CATEGORIA[0]);
   const [apagando, setApagando] = useState(false);
@@ -62,7 +62,9 @@ function Formulario({ inicial, aoTerminar }: { inicial: LinhaCategoria | null; a
           <View style={{ flexDirection: 'row', gap: 8 }} accessibilityRole="radiogroup">
             <Pilula texto="Despesa" marcada={natureza === 'despesa'} aoTocar={() => setNatureza('despesa')} />
             <Pilula texto="Receita" marcada={natureza === 'receita'} aoTocar={() => setNatureza('receita')} />
+            <Pilula texto="Não conta" marcada={natureza === 'neutro'} aoTocar={() => setNatureza('neutro')} />
           </View>
+          {natureza === 'neutro' ? <T v="pequeno">Para o que passa pela sua conta mas não é seu: gasto de outra pessoa, dinheiro que vai e volta. Fica fora de receita e de despesa.</T> : null}
         </View>
       )}
       <View style={{ gap: 6 }}>

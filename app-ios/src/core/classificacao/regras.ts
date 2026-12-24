@@ -37,10 +37,24 @@ export interface Anterior extends Classificado {
   manual: boolean;
 }
 
+export type Sentido = '' | 'entrada' | 'saida';
+export interface RegraDaPessoa {
+  /** Descrição normalizada inteira, ou o trecho quando `contem`. */
+  padrao: string;
+  contem?: boolean;
+  /** Vazio vale para os dois sentidos. */
+  sentido?: Sentido;
+  categoria: string;
+  /** Nulo: o sinal decide. 'despesa' numa entrada abate a despesa (reembolso). */
+  natureza: Natureza | null;
+  /** Negativo é regra de reserva: só vale quando nenhuma outra bate. */
+  peso?: number;
+}
+
 export interface Contexto {
   categorias: { id: string; palavras: string[] }[];
-  /** Regras que a pessoa ensinou corrigindo uma movimentação. Chave: descrição normalizada. */
-  regras: Map<string, { categoria: string; natureza: Natureza | null; contem?: boolean }>;
+  /** Regras da pessoa: descrição igual ou que contém um trecho, opcionalmente só para entradas ou só para saídas. */
+  regras: RegraDaPessoa[];
   /** Nome do titular, para reconhecer Pix/TED para si mesmo. */
   nomeTitular?: string | null;
   /** Cada parcela conta como despesa no mês da fatura em que aparece. */
@@ -63,10 +77,12 @@ export function casaPalavra(d: string, k: string): boolean {
 /** Categoria pela descrição: regra ensinada vence; depois a palavra-chave mais longa. */
 export function autocat(descricao: string, ctx: Pick<Contexto, 'categorias' | 'regras'>): string {
   const d = normalizar(descricao);
-  const exata = ctx.regras.get(d);
+  // Só regras sem sentido: aqui não se sabe se é entrada ou saída.
+  const livres = ctx.regras.filter((r) => !r.sentido && (r.peso ?? 0) >= 0);
+  const exata = livres.find((r) => r.padrao === d);
   if (exata) return exata.categoria;
-  const chaves = [...ctx.regras.keys()].sort((a, b) => b.length - a.length);
-  for (const k of chaves) if (k.length >= 4 && d.includes(k)) return ctx.regras.get(k)!.categoria;
+  const contida = livres.filter((r) => r.padrao.length >= 4 && d.includes(r.padrao)).sort((x, y) => y.padrao.length - x.padrao.length)[0];
+  if (contida) return contida.categoria;
   let melhor: { id: string; n: string } | null = null;
   for (const c of ctx.categorias) {
     for (const k of c.palavras) {
@@ -198,12 +214,18 @@ export function classificarAuto(m: MovClassificavel, ctx: Contexto): Classificad
 export function classificar(m: MovClassificavel, ctx: Contexto): Classificado & { porRegra: boolean } {
   const auto = classificarAuto(m, ctx);
   const d = normalizar(m.descricao);
-  let regra = ctx.regras.get(d);
-  if (!regra) {
-    // Regra por trecho: vale a mais específica (o trecho mais longo que aparece na descrição).
-    let melhor = '';
-    for (const [k, r] of ctx.regras) if (r.contem && k.length > melhor.length && d.includes(k)) melhor = k;
-    if (melhor) regra = ctx.regras.get(melhor);
+  // Vence: peso maior; depois descrição igual; depois a regra com sentido; depois o trecho mais longo.
+  const lado: Sentido = m.valor < 0 ? 'saida' : 'entrada';
+  let regra: RegraDaPessoa | undefined;
+  let nota = '';
+  for (const r of ctx.regras) {
+    if (r.sentido && r.sentido !== lado) continue;
+    if (r.contem ? !d.includes(r.padrao) : r.padrao !== d) continue;
+    const n = [String((r.peso ?? 0) + 500).padStart(4, '0'), r.contem ? 0 : 1, r.sentido ? 1 : 0, String(r.padrao.length).padStart(4, '0')].join('|');
+    if (n > nota) {
+      nota = n;
+      regra = r;
+    }
   }
   if (!regra) return { ...auto, porRegra: false };
   const natureza: Natureza = regra.natureza ?? (regra.categoria in NEUTRAS ? 'neutro' : m.valor < 0 ? 'despesa' : auto.natureza === 'neutro' ? 'neutro' : 'receita');

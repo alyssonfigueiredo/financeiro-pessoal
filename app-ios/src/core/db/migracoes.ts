@@ -207,6 +207,15 @@ ALTER TABLE contas ADD COLUMN nome_fixo INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE contas ADD COLUMN nome_banco TEXT;
 `,
   },
+  {
+    versao: 5,
+    nome: 'regra de reserva',
+    sql: `
+-- peso < 0: regra de reserva, só vale quando nenhuma outra regra bate.
+-- A coluna contraparte passa a guardar o sentido: '' (qualquer), 'entrada' ou 'saida'.
+ALTER TABLE regras ADD COLUMN peso INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];
 
 export const VERSAO_ESQUEMA = MIGRACOES[MIGRACOES.length - 1].versao;

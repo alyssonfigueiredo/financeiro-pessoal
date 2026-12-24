@@ -5,7 +5,7 @@ import { CATEGORIAS_PADRAO } from '../src/core/db/categorias-padrao';
 
 const ctx = (extra: Partial<Contexto> = {}): Contexto => ({
   categorias: CATEGORIAS_PADRAO.map((c) => ({ id: c.id, palavras: c.palavras })),
-  regras: new Map(),
+  regras: [],
   nomeTitular: null,
   parcelasNoMes: false,
   temDebitoCorrespondente: () => false,
@@ -33,7 +33,7 @@ describe('categoria pela descrição', () => {
     expect(autocat('XPTO 123', ctx())).toBe('outros');
   });
   test('regra ensinada vence a palavra-chave, exata ou contida', () => {
-    const regras = new Map([['padaria do bairro', { categoria: 'mercado', natureza: null }]]);
+    const regras = [{ padrao: 'padaria do bairro', categoria: 'mercado', natureza: null }];
     expect(autocat('Padaria do Bairro', ctx({ regras }))).toBe('mercado');
     expect(autocat('PADARIA DO BAIRRO FILIAL 2', ctx({ regras }))).toBe('mercado');
   });
@@ -168,16 +168,16 @@ describe('portabilidade de salário (defeito corrigido na versão genérica)', (
 });
 
 describe('regra ensinada pela pessoa', () => {
-  const regras = new Map([['mercadinho da esquina', { categoria: 'mercado', natureza: null }]]);
+  const regras = [{ padrao: 'mercadinho da esquina', categoria: 'mercado', natureza: null }];
   test('mesma descrição: a regra vence a classificação automática', () => {
     expect(classificar(mov('Mercadinho da Esquina', -4000), ctx({ regras }))).toEqual({ categoria: 'mercado', natureza: 'despesa', motivo: null, porRegra: true });
   });
   test('regra para categoria neutra deixa a movimentação neutra', () => {
-    const r = new Map([['pix joao', { categoria: 'a-receber', natureza: null }]]);
+    const r = [{ padrao: 'pix joao', categoria: 'a-receber', natureza: null }];
     expect(classificar(mov('PIX JOAO', -4000), ctx({ regras: r }))).toMatchObject({ categoria: 'a-receber', natureza: 'neutro', motivo: 'terceiro' });
   });
   test('regra com natureza explícita é respeitada', () => {
-    const r = new Map([['pix recebido aluguel', { categoria: 'receita', natureza: 'receita' as const }]]);
+    const r = [{ padrao: 'pix recebido aluguel', categoria: 'receita', natureza: 'receita' as const }];
     expect(classificar(mov('PIX RECEBIDO ALUGUEL', 120000), ctx({ regras: r })).natureza).toBe('receita');
   });
   test('sem regra, vale a automática', () => {

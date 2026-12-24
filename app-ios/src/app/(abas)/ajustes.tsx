@@ -209,7 +209,8 @@ export default function Ajustes() {
           <Botao texto="Contas e cartões" tipo="secundario" icone="banco" aoTocar={() => router.push('/contas')} />
           <Botao texto="Minhas regras" tipo="secundario" icone="filtro" aoTocar={() => router.push('/regras')} desativado={demo} />
           <Botao texto="Minhas categorias" tipo="secundario" icone="etiqueta" aoTocar={() => router.push('/categorias')} desativado={demo} />
-          {demo ? <T v="pequeno">Regras e categorias ficam disponíveis com os seus dados, fora da demonstração.</T> : null}
+          <Botao texto="Importar perfil" tipo="secundario" icone="nuvem" aoTocar={() => router.push('/perfil')} desativado={demo} />
+          {demo ? <T v="pequeno">Regras, categorias e perfil ficam disponíveis com os seus dados, fora da demonstração.</T> : null}
         </Cartao>
       </Secao>
 

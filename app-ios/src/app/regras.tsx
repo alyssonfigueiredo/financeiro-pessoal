@@ -81,7 +81,11 @@ export default function Regras() {
                       <View style={{ flex: 1, gap: 2 }}>
                         <T v="forte">{r.padrao_norm}</T>
                         <T v="pequeno">
-                          {r.modo === 'contem' ? 'Descrição contém' : 'Descrição igual'} · vai para {r.categoria_nome}
+                          {r.modo === 'contem' ? 'Descrição contém' : 'Descrição igual'}
+                          {r.sentido === 'entrada' ? ' · só entradas' : r.sentido === 'saida' ? ' · só saídas' : ''} · {r.sentido === 'entrada' && r.natureza === 'despesa' ? 'abate a despesa de ' : 'vai para '}
+                          {r.categoria_nome}
+                          {r.natureza === 'neutro' ? ' · não conta no mês' : ''}
+                          {r.peso < 0 ? ' · regra de reserva' : ''}
                         </T>
                       </View>
                       <Etiqueta texto={String(r.qtd)} tom="neutro" />

@@ -1,7 +1,7 @@
 import type { Db, MotivoNeutro, Natureza } from '../db/tipos';
 import { diasEntre } from '../datas';
 import { normalizar } from '../texto';
-import { classificar, ehDevolucao, ehParDebitoCredito, extrairParcela, pareceTransferencia, raizDescricao, type Anterior, type Contexto, type MovClassificavel } from './regras';
+import { type Sentido, classificar, ehDevolucao, ehParDebitoCredito, extrairParcela, pareceTransferencia, raizDescricao, type Anterior, type Contexto, type MovClassificavel } from './regras';
 
 interface Linha {
   id: string;
@@ -58,7 +58,7 @@ export async function reclassificar(db: Db): Promise<ResultadoReclassificacao> {
       ORDER BY m.data, m.id`,
   );
   const cats = await db.all<{ id: string; palavras: string }>('SELECT id, palavras FROM categorias ORDER BY ordem');
-  const regrasBd = await db.all<{ padrao_norm: string; categoria_id: string; natureza: Natureza | null; modo: string }>('SELECT padrao_norm, categoria_id, natureza, modo FROM regras');
+  const regrasBd = await db.all<{ padrao_norm: string; contraparte: string; categoria_id: string; natureza: Natureza | null; modo: string; peso: number }>('SELECT padrao_norm, contraparte, categoria_id, natureza, modo, peso FROM regras');
   const parcelasNoMes = (await db.first<{ valor: string }>("SELECT valor FROM config WHERE chave = 'parcelas_no_mes'"))?.valor === '1';
 
   // Índice por valor absoluto: achar o outro lado de um giro sem comparar tudo com tudo.
@@ -74,7 +74,7 @@ export async function reclassificar(db: Db): Promise<ResultadoReclassificacao> {
 
   const ctx: Contexto = {
     categorias: cats.map((c) => ({ id: c.id, palavras: JSON.parse(c.palavras) as string[] })),
-    regras: new Map(regrasBd.map((r) => [r.padrao_norm, { categoria: r.categoria_id, natureza: r.natureza, contem: r.modo === 'contem' }])),
+    regras: regrasBd.map((r) => ({ padrao: r.padrao_norm, contem: r.modo === 'contem', sentido: r.contraparte as Sentido, categoria: r.categoria_id, natureza: r.natureza, peso: r.peso })),
     nomeTitular: await nomeDoTitular(db),
     parcelasNoMes,
     temDebitoCorrespondente: (m) => (porValor.get(Math.abs(m.valor)) ?? []).some((x) => x.id !== m.id && ehParDebitoCredito({ valor: x.valor_centavos, contaId: x.conta_id, data: x.data }, m)),
@@ -196,23 +196,46 @@ export async function corrigir(db: Db, movId: string, categoriaId: string, natur
   return { outras };
 }
 
-async function gravarRegra(db: Db, padrao: string, modo: 'igual' | 'contem', categoriaId: string, movId: string | null): Promise<ResultadoReclassificacao> {
+export interface OpcoesRegra {
+  /** Só entradas ou só saídas. */
+  sentido?: Sentido;
+  /** 'abate': entrada que diminui a despesa da categoria (reembolso de um gasto seu). */
+  trata?: 'abate' | 'receita' | 'neutro';
+  /** Regra de reserva: só vale quando nenhuma outra bate. */
+  reserva?: boolean;
+}
+
+async function inserirRegra(db: Db, padrao: string, modo: 'igual' | 'contem', categoriaId: string, movId: string | null, o: OpcoesRegra = {}): Promise<void> {
   const cat = await db.first<{ natureza: Natureza }>('SELECT natureza FROM categorias WHERE id = ?', [categoriaId]);
   if (!cat) throw new Error('Categoria não encontrada');
+  if (o.trata === 'abate' && cat.natureza !== 'despesa') throw new Error('Só uma categoria de despesa pode ser abatida');
   // Categoria de despesa ou receita: o sinal de cada movimentação decide (um estorno não vira despesa).
+  const natureza: Natureza | null = o.trata === 'abate' ? 'despesa' : o.trata === 'receita' ? 'receita' : o.trata === 'neutro' || cat.natureza === 'neutro' ? 'neutro' : null;
+  const sentido: Sentido = o.trata === 'abate' || o.trata === 'receita' ? 'entrada' : (o.sentido ?? '');
   await db.run(
-    `INSERT INTO regras (padrao_norm, contraparte, categoria_id, natureza, mov_origem_id, criada_em, modo) VALUES (?, '', ?, ?, ?, ?, ?)
-     ON CONFLICT(padrao_norm, contraparte) DO UPDATE SET categoria_id = excluded.categoria_id, natureza = excluded.natureza, mov_origem_id = excluded.mov_origem_id, modo = excluded.modo`,
-    [padrao, categoriaId, cat.natureza === 'neutro' ? 'neutro' : null, movId, new Date().toISOString(), modo],
+    `INSERT INTO regras (padrao_norm, contraparte, categoria_id, natureza, mov_origem_id, criada_em, modo, peso) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(padrao_norm, contraparte) DO UPDATE SET categoria_id = excluded.categoria_id, natureza = excluded.natureza, mov_origem_id = excluded.mov_origem_id, modo = excluded.modo, peso = excluded.peso`,
+    [padrao, sentido, categoriaId, natureza, movId, new Date().toISOString(), modo, o.reserva ? -1 : 0],
   );
+}
+
+async function gravarRegra(db: Db, padrao: string, modo: 'igual' | 'contem', categoriaId: string, movId: string | null, o: OpcoesRegra = {}): Promise<ResultadoReclassificacao> {
+  await inserirRegra(db, padrao, modo, categoriaId, movId, o);
   return reclassificar(db);
 }
 
+/** Várias regras de uma vez (perfil importado): reclassifica uma vez só, no fim, por quem chama. */
+export async function inserirRegraPorTrecho(db: Db, trechoBruto: string, categoriaId: string, o: OpcoesRegra = {}): Promise<void> {
+  const trecho = normalizar(trechoBruto);
+  if (trecho.length < TRECHO_MINIMO) throw new Error('O trecho "' + trechoBruto + '" precisa ter pelo menos ' + TRECHO_MINIMO + ' letras');
+  await inserirRegra(db, trecho, 'contem', categoriaId, null, o);
+}
+
 /** Regra criada direto na tela de regras: "toda descrição que contém X vai para a categoria Y". */
-export async function criarRegra(db: Db, trechoBruto: string, categoriaId: string): Promise<{ mudaram: number }> {
+export async function criarRegra(db: Db, trechoBruto: string, categoriaId: string, o: OpcoesRegra = {}): Promise<{ mudaram: number }> {
   const trecho = normalizar(trechoBruto);
   if (trecho.length < TRECHO_MINIMO) throw new Error('O trecho precisa ter pelo menos ' + TRECHO_MINIMO + ' letras');
-  return db.transacao(async () => ({ mudaram: (await gravarRegra(db, trecho, 'contem', categoriaId, null)).mudaram }));
+  return db.transacao(async () => ({ mudaram: (await gravarRegra(db, trecho, 'contem', categoriaId, null, o)).mudaram }));
 }
 
 export interface LinhaRegra {
@@ -223,6 +246,10 @@ export interface LinhaRegra {
   categoria_nome: string;
   categoria_cor: string;
   categoria_icone: string;
+  /** '' (qualquer), 'entrada' ou 'saida'. */
+  sentido: Sentido;
+  natureza: Natureza | null;
+  peso: number;
   /** Movimentações que hoje estão classificadas por esta regra ou batem com ela. */
   qtd: number;
 }
@@ -230,9 +257,10 @@ export interface LinhaRegra {
 export async function listarRegras(db: Db): Promise<LinhaRegra[]> {
   return db.all<LinhaRegra>(
     `SELECT r.id, r.padrao_norm, r.modo, r.categoria_id, k.nome AS categoria_nome, k.cor AS categoria_cor, k.icone AS categoria_icone,
-            (SELECT COUNT(*) FROM movimentacoes m WHERE m.origem <> 'demo' AND CASE WHEN r.modo = 'contem' THEN instr(m.descricao_norm, r.padrao_norm) > 0 ELSE m.descricao_norm = r.padrao_norm END) AS qtd
+            r.contraparte AS sentido, r.natureza, r.peso,
+            (SELECT COUNT(*) FROM movimentacoes m WHERE m.origem <> 'demo' AND (r.contraparte = '' OR (r.contraparte = 'saida') = (m.valor_centavos < 0)) AND CASE WHEN r.modo = 'contem' THEN instr(m.descricao_norm, r.padrao_norm) > 0 ELSE m.descricao_norm = r.padrao_norm END) AS qtd
        FROM regras r JOIN categorias k ON k.id = r.categoria_id
-      ORDER BY r.criada_em DESC, r.id DESC`,
+      ORDER BY r.peso DESC, r.criada_em DESC, r.id DESC`,
   );
 }
 
@@ -252,7 +280,7 @@ export const ICONES_CATEGORIA = ['etiqueta', 'carrinho', 'talher', 'home', 'carr
 /** Categoria criada pela pessoa tem id começando com "u_"; as de partida não podem ser apagadas. */
 export const ehCategoriaDaPessoa = (id: string) => id.startsWith('u_');
 
-export async function gravarCategoria(db: Db, c: { id?: string; nome: string; natureza: 'despesa' | 'receita'; cor: string; icone: string }): Promise<string> {
+export async function gravarCategoria(db: Db, c: { id?: string; nome: string; natureza: Natureza; cor: string; icone: string }): Promise<string> {
   const nome = c.nome.trim().replace(/\s+/g, ' ');
   if (nome.length < 2) throw new Error('Dê um nome para a categoria');
   if (nome.length > 30) throw new Error('O nome pode ter até 30 letras');
