@@ -203,3 +203,21 @@ describe('validação das conexões e passos do assistente', () => {
     expect(avancar(conferir, { tipo: 'trocar-id-e-segredo' })).toMatchObject({ clientId: SEGREDO, clientSecret: ID });
   });
 });
+
+describe('colagem com o secret no formato real do Passport (pluggy_sk_...)', () => {
+  const ID = '4c08c76d-b1e0-49a3-8824-bd882af35be1';
+  const SEGREDO = 'pluggy_sk_' + 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd';
+  const ITEM = '7d9a1c2e-0f3b-4a5c-8d6e-1f2a3b4c5d6e';
+  test('ID e secret soltos, sem rótulo, em linhas separadas', () => {
+    expect(lerColagem(ID + '\n\n' + SEGREDO)).toEqual({ clientId: ID, clientSecret: SEGREDO, itemIds: [], ordemPresumida: false });
+  });
+  test('secret antes do ID, com itemId junto', () => {
+    expect(lerColagem(SEGREDO + ' ' + ID + '\n' + ITEM)).toEqual({ clientId: ID, clientSecret: SEGREDO, itemIds: [ITEM], ordemPresumida: false });
+  });
+  test('com rótulos continua valendo o rótulo', () => {
+    expect(lerColagem('Client Secret: ' + SEGREDO + '\nitemId: ' + ITEM + '\nClient ID: ' + ID)).toEqual({ clientId: ID, clientSecret: SEGREDO, itemIds: [ITEM], ordemPresumida: false });
+  });
+  test('texto comum comprido não vira secret', () => {
+    expect(lerColagem('Acesso via API\nConexões disponíveis').clientSecret).toBeNull();
+  });
+});

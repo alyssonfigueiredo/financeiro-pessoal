@@ -18,6 +18,16 @@ const R_ID = /client[\s_-]*id/i;
 const R_SEGREDO = /client[\s_-]*secret|\bsecret\b|segredo/i;
 const R_ITEM = /item[\s_-]*ids?|conex[aã]o|conex[oõ]es|connection/i;
 
+/**
+ * Segredo que não é UUID e veio sem rótulo. O Passport entrega o Client Secret
+ * como "pluggy_sk_..." (visto em uso real); qualquer sequência longa de letras,
+ * números, "_" e "-" que não seja UUID é tratada do mesmo jeito.
+ */
+function segredoSolto(texto: string): string | null {
+  const pedacos = texto.split(/[\s"'`,;:={}()[\]]+/).filter((p) => /^[A-Za-z0-9_-]{24,}$/.test(p) && !SO_UUID.test(p) && /[A-Za-z]/.test(p));
+  return pedacos.find((p) => /_sk_/i.test(p)) ?? pedacos[0] ?? null;
+}
+
 /** Primeiro valor depois do rótulo, na mesma linha ou na seguinte. */
 function valorDepois(linhas: string[], i: number, rotulo: RegExp): string | null {
   const resto = linhas[i].replace(rotulo, ' ');
@@ -48,6 +58,12 @@ export function lerColagem(texto: string): Colagem {
   }
   const todos = [...new Set((texto.match(UUID) ?? []).map((u) => u.toLowerCase()))];
   const rotulado = Boolean(clientId || clientSecret);
+  const solto = clientSecret ? null : segredoSolto(texto);
+  if (solto) {
+    // O segredo se reconhece pelo formato; o Client ID é o UUID rotulado ou o primeiro.
+    const id = clientId?.toLowerCase() ?? todos[0] ?? null;
+    return { clientId: id, clientSecret: solto, itemIds: todos.filter((u) => u !== id), ordemPresumida: false };
+  }
   if (!rotulado) {
     return { clientId: todos[0] ?? null, clientSecret: todos[1] ?? null, itemIds: todos.slice(2), ordemPresumida: todos.length > 0 };
   }

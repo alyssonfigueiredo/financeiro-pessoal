@@ -6,7 +6,7 @@ import { View } from 'react-native';
 
 import { garantirCategorias } from '@/core/db/categorias-padrao';
 import { apagarTudo, gravarConfig, lerConfig } from '@/core/db/config';
-import { lerColagem, mascarar } from '@/core/pluggy/colagem';
+import { ehUuid, lerColagem, mascarar } from '@/core/pluggy/colagem';
 import type { ApiPluggy } from '@/core/pluggy/tipos';
 import { avancar, validarConexoes, type Evento, type Passo } from '@/core/pluggy/validacao';
 import { useDados } from '@/dados/Provedor';
@@ -45,6 +45,7 @@ export default function Conectar() {
   const [limpou, setLimpou] = useState(false);
   // As credenciais em conferência vivem só aqui, na memória da tela, até serem guardadas no Keychain.
   const conferido = useRef<Conferir | null>(null);
+  const lidas = useRef<{ clientId: string; clientSecret: string } | null>(null);
   const despachar = (e: Evento) => setPasso((p) => avancar(p, e, conferido.current ?? undefined));
   const semBiometria = !cofre.podeGuardar();
 
@@ -59,7 +60,22 @@ export default function Conectar() {
       conferido.current = p;
       return setPasso(p);
     }
+    // Credenciais já lidas e só faltava o itemId: a pessoa não precisa colar o segredo de novo
+    // (o Passport só mostra o secret uma vez).
+    const antes = lidas.current;
+    if (antes && !(c.clientId && c.clientSecret)) {
+      const itemIds = [...new Set([c.clientId, c.clientSecret, ...c.itemIds].filter((x): x is string => Boolean(x && ehUuid(x))).map((x) => x.toLowerCase()))].filter((x) => x !== antes.clientId);
+      c.clientId = antes.clientId;
+      c.clientSecret = antes.clientSecret;
+      c.itemIds = itemIds;
+      c.ordemPresumida = false;
+    }
+    if (c.clientId && c.clientSecret && !c.itemIds.length) {
+      lidas.current = { clientId: c.clientId, clientSecret: c.clientSecret };
+      return setPasso({ passo: 'colar', aviso: 'Credenciais lidas (Client ID ' + mascarar(c.clientId) + '). Falta o itemId: no Passport, em Conexões na API, copie o itemId que aparece embaixo de cada banco e cole só ele aqui. Não precisa colar o secret de novo.' });
+    }
     const proximo = avancar({ passo: 'colar' }, { tipo: 'colou', ...c });
+    if (proximo.passo === 'conferir') lidas.current = null;
     conferido.current = proximo.passo === 'conferir' ? proximo : null;
     setPasso(proximo);
   };
@@ -172,7 +188,7 @@ export default function Conectar() {
           </Cartao>
           {passo.aviso ? (
             <Cartao style={{ borderColor: cor.aviso }}>
-              <T v="forte">Faltou alguma coisa</T>
+              <T v="forte">{passo.aviso.startsWith('Credenciais lidas') ? 'Falta só o itemId' : 'Faltou alguma coisa'}</T>
               <T v="pequeno" style={{ lineHeight: 19 }}>
                 {passo.aviso}
               </T>
