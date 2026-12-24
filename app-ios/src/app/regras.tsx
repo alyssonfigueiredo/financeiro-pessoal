@@ -1,13 +1,37 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, Switch, View } from 'react-native';
 
+import { dinheiro } from '@/core/dinheiro';
+import { lerValores } from '@/core/valores';
 import { TRECHO_MINIMO, criarRegra, esquecerRegra, listarRegras } from '@/core/classificacao/aplicar';
 import { listarCategorias, type LinhaCategoria } from '@/core/consultas';
 import { useConsulta, useDados } from '@/dados/Provedor';
 import { cor } from '@/tema/cores';
 import { EscolhaCategoria } from '@/ui/EscolhaCategoria';
 import { Botao, Campo, Cartao, Etiqueta, Ladrilho, Leitura, Secao, T, Tela, Vazio } from '@/ui/base';
+
+function Opcao({ texto, marcada, aoTocar }: { texto: string; marcada: boolean; aoTocar: () => void }) {
+  return (
+    <Pressable onPress={aoTocar} accessibilityRole="radio" accessibilityState={{ selected: marcada }} accessibilityLabel={texto} style={{ minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', borderRadius: 22, borderWidth: 1, borderColor: marcada ? cor.destaque : cor.linha, backgroundColor: marcada ? cor.destaqueSuave : cor.s2 }}>
+      <T v="pequeno" style={{ color: marcada ? cor.destaque : cor.tinta }}>
+        {texto}
+      </T>
+    </Pressable>
+  );
+}
+
+function Liga({ titulo, texto, valor, aoMudar }: { titulo: string; texto: string; valor: boolean; aoMudar: (v: boolean) => void }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <T v="forte">{titulo}</T>
+        <T v="pequeno">{texto}</T>
+      </View>
+      <Switch value={valor} onValueChange={aoMudar} accessibilityLabel={titulo} trackColor={{ true: cor.destaque, false: cor.s3 }} thumbColor="#fff" />
+    </View>
+  );
+}
 
 const plural = (n: number) => n + (n === 1 ? ' movimentação' : ' movimentações');
 
@@ -17,6 +41,13 @@ export default function Regras() {
   const q = useConsulta(async (d) => ({ regras: await listarRegras(d), categorias: await listarCategorias(d) }), []);
   const [trecho, setTrecho] = useState('');
   const [escolha, setEscolha] = useState<LinhaCategoria | null>(null);
+  const [mais, setMais] = useState(false);
+  const [sentido, setSentido] = useState<'' | 'entrada' | 'saida'>('');
+  const [valoresTxt, setValoresTxt] = useState('');
+  const [abate, setAbate] = useState(false);
+  const [reserva, setReserva] = useState(false);
+  const valores = lerValores(valoresTxt);
+  const podeAbater = sentido === 'entrada' && escolha?.natureza === 'despesa';
   const [apagando, setApagando] = useState<number | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [recado, setRecado] = useState<{ texto: string; erro: boolean } | null>(null);
@@ -48,15 +79,35 @@ export default function Regras() {
                 <Campo rotulo="Quando a descrição contém" value={trecho} onChangeText={setTrecho} autoCapitalize="none" placeholder="ex.: uber" ajuda={'Sem diferença entre maiúsculas, minúsculas e acentos. Mínimo de ' + TRECHO_MINIMO + ' letras.'} />
                 <T v="pequeno">Vai para a categoria</T>
                 <EscolhaCategoria categorias={categorias} marcada={escolha?.id ?? null} aoEscolher={setEscolha} />
+                {mais ? (
+                  <>
+                    <T v="pequeno">Vale para</T>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }} accessibilityRole="radiogroup">
+                      <Opcao texto="Entradas e saídas" marcada={sentido === ''} aoTocar={() => setSentido('')} />
+                      <Opcao texto="Só entradas" marcada={sentido === 'entrada'} aoTocar={() => setSentido('entrada')} />
+                      <Opcao texto="Só saídas" marcada={sentido === 'saida'} aoTocar={() => setSentido('saida')} />
+                    </View>
+                    <Campo rotulo="Só nestes valores (opcional)" value={valoresTxt} onChangeText={setValoresTxt} placeholder="ex.: 60, 120" keyboardType="numbers-and-punctuation" ajuda={valores === null ? 'Não entendi os valores. Escreva como 60, 120 ou 1.200,50.' : 'Deixe vazio para qualquer valor. Separe com vírgula e espaço.'} />
+                    {podeAbater ? <Liga titulo="É reembolso" texto="A entrada diminui a despesa desta categoria, em vez de contar como receita." valor={abate} aoMudar={setAbate} /> : null}
+                    <Liga titulo="Regra de reserva" texto="Só vale quando nenhuma outra regra sua bate. Boa para um padrão geral, como “pix recebido”." valor={reserva} aoMudar={setReserva} />
+                    <T v="pequeno">Para o que não é seu (gasto de outra pessoa, dinheiro que vai e volta), escolha uma categoria do tipo “Não conta”. Dá para criar uma em Minhas categorias.</T>
+                  </>
+                ) : (
+                  <Botao texto="Mais opções" tipo="secundario" aoTocar={() => setMais(true)} />
+                )}
                 <Botao
                   texto="Criar regra"
-                  desativado={!escolha || trecho.trim().length < TRECHO_MINIMO}
+                  desativado={!escolha || trecho.trim().length < TRECHO_MINIMO || valores === null}
                   ocupado={ocupado}
                   aoTocar={() =>
                     void fazer(async () => {
-                      const r = await criarRegra(db, trecho, escolha!.id);
+                      const r = await criarRegra(db, trecho, escolha!.id, { sentido, valores: valores ?? [], reserva, trata: podeAbater && abate ? 'abate' : undefined });
                       setTrecho('');
                       setEscolha(null);
+                      setSentido('');
+                      setValoresTxt('');
+                      setAbate(false);
+                      setReserva(false);
                       return 'Regra criada. ' + (r.mudaram ? plural(r.mudaram) + (r.mudaram === 1 ? ' mudou' : ' mudaram') + ' agora.' : 'Nenhuma movimentação atual mudou; vale para as próximas.');
                     })
                   }
@@ -85,6 +136,7 @@ export default function Regras() {
                           {r.sentido === 'entrada' ? ' · só entradas' : r.sentido === 'saida' ? ' · só saídas' : ''} · {r.sentido === 'entrada' && r.natureza === 'despesa' ? 'abate a despesa de ' : 'vai para '}
                           {r.categoria_nome}
                           {r.natureza === 'neutro' ? ' · não conta no mês' : ''}
+                          {r.valores ? ' · só de ' + (JSON.parse(r.valores) as number[]).map((v) => dinheiro(v)).join(' ou ') : ''}
                           {r.peso < 0 ? ' · regra de reserva' : ''}
                         </T>
                       </View>

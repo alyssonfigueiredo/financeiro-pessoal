@@ -216,6 +216,14 @@ ALTER TABLE contas ADD COLUMN nome_banco TEXT;
 ALTER TABLE regras ADD COLUMN peso INTEGER NOT NULL DEFAULT 0;
 `,
   },
+  {
+    versao: 6,
+    nome: 'regra por valor',
+    sql: `
+-- Lista JSON de valores em centavos, sem sinal. Nulo: qualquer valor.
+ALTER TABLE regras ADD COLUMN valores TEXT;
+`,
+  },
 ];
 
 export const VERSAO_ESQUEMA = MIGRACOES[MIGRACOES.length - 1].versao;

@@ -327,6 +327,22 @@ await confere('regra-por-trecho', async () => {
   await ver('Regra criada. 1 movimentação mudou agora.');
   await ver('Descrição contém · vai para Pets');
 });
+await confere('regra-com-opcoes', async () => {
+  await campo('Quando a descrição contém').fill('pix');
+  await visivel(pagina.getByRole('radio', { name: 'Lazer' })).click({ timeout: 8000 });
+  await tocar('Mais opções');
+  await visivel(pagina.getByRole('radio', { name: 'Só saídas' })).click({ timeout: 8000 });
+  await campo('Só nestes valores (opcional)').fill('abc');
+  await ver('Não entendi os valores');
+  await campo('Só nestes valores (opcional)').fill('60, 120');
+  await tocar('Criar regra');
+  await ver('Regra criada.');
+  await ver('só saídas');
+  await ver('só de R$ 60,00 ou R$ 120,00');
+  await tocar('Apagar regra');
+  await tocar('Sim, apagar regra');
+  await ver('Regra apagada.');
+});
 await confere('regra-apagar', async () => {
   await tocar('Apagar regra');
   await tocar('Sim, apagar regra');

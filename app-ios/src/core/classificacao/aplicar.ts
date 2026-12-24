@@ -58,7 +58,7 @@ export async function reclassificar(db: Db): Promise<ResultadoReclassificacao> {
       ORDER BY m.data, m.id`,
   );
   const cats = await db.all<{ id: string; palavras: string }>('SELECT id, palavras FROM categorias ORDER BY ordem');
-  const regrasBd = await db.all<{ padrao_norm: string; contraparte: string; categoria_id: string; natureza: Natureza | null; modo: string; peso: number }>('SELECT padrao_norm, contraparte, categoria_id, natureza, modo, peso FROM regras');
+  const regrasBd = await db.all<{ padrao_norm: string; contraparte: string; categoria_id: string; natureza: Natureza | null; modo: string; peso: number; valores: string | null }>('SELECT padrao_norm, contraparte, categoria_id, natureza, modo, peso, valores FROM regras');
   const parcelasNoMes = (await db.first<{ valor: string }>("SELECT valor FROM config WHERE chave = 'parcelas_no_mes'"))?.valor === '1';
 
   // Índice por valor absoluto: achar o outro lado de um giro sem comparar tudo com tudo.
@@ -74,7 +74,7 @@ export async function reclassificar(db: Db): Promise<ResultadoReclassificacao> {
 
   const ctx: Contexto = {
     categorias: cats.map((c) => ({ id: c.id, palavras: JSON.parse(c.palavras) as string[] })),
-    regras: regrasBd.map((r) => ({ padrao: r.padrao_norm, contem: r.modo === 'contem', sentido: r.contraparte as Sentido, categoria: r.categoria_id, natureza: r.natureza, peso: r.peso })),
+    regras: regrasBd.map((r) => ({ padrao: r.padrao_norm, contem: r.modo === 'contem', sentido: r.contraparte as Sentido, categoria: r.categoria_id, natureza: r.natureza, peso: r.peso, valores: r.valores ? (JSON.parse(r.valores) as number[]) : null })),
     nomeTitular: await nomeDoTitular(db),
     parcelasNoMes,
     temDebitoCorrespondente: (m) => (porValor.get(Math.abs(m.valor)) ?? []).some((x) => x.id !== m.id && ehParDebitoCredito({ valor: x.valor_centavos, contaId: x.conta_id, data: x.data }, m)),
@@ -203,6 +203,8 @@ export interface OpcoesRegra {
   trata?: 'abate' | 'receita' | 'neutro';
   /** Regra de reserva: só vale quando nenhuma outra bate. */
   reserva?: boolean;
+  /** Só para estes valores, em centavos e sem sinal. */
+  valores?: number[];
 }
 
 async function inserirRegra(db: Db, padrao: string, modo: 'igual' | 'contem', categoriaId: string, movId: string | null, o: OpcoesRegra = {}): Promise<void> {
@@ -213,9 +215,9 @@ async function inserirRegra(db: Db, padrao: string, modo: 'igual' | 'contem', ca
   const natureza: Natureza | null = o.trata === 'abate' ? 'despesa' : o.trata === 'receita' ? 'receita' : o.trata === 'neutro' || cat.natureza === 'neutro' ? 'neutro' : null;
   const sentido: Sentido = o.trata === 'abate' || o.trata === 'receita' ? 'entrada' : (o.sentido ?? '');
   await db.run(
-    `INSERT INTO regras (padrao_norm, contraparte, categoria_id, natureza, mov_origem_id, criada_em, modo, peso) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(padrao_norm, contraparte) DO UPDATE SET categoria_id = excluded.categoria_id, natureza = excluded.natureza, mov_origem_id = excluded.mov_origem_id, modo = excluded.modo, peso = excluded.peso`,
-    [padrao, sentido, categoriaId, natureza, movId, new Date().toISOString(), modo, o.reserva ? -1 : 0],
+    `INSERT INTO regras (padrao_norm, contraparte, categoria_id, natureza, mov_origem_id, criada_em, modo, peso, valores) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(padrao_norm, contraparte) DO UPDATE SET categoria_id = excluded.categoria_id, natureza = excluded.natureza, mov_origem_id = excluded.mov_origem_id, modo = excluded.modo, peso = excluded.peso, valores = excluded.valores`,
+    [padrao, sentido, categoriaId, natureza, movId, new Date().toISOString(), modo, o.reserva ? -1 : 0, o.valores?.length ? JSON.stringify(o.valores) : null],
   );
 }
 
@@ -250,6 +252,8 @@ export interface LinhaRegra {
   sentido: Sentido;
   natureza: Natureza | null;
   peso: number;
+  /** Lista JSON de centavos, ou nulo. */
+  valores: string | null;
   /** Movimentações que hoje estão classificadas por esta regra ou batem com ela. */
   qtd: number;
 }
@@ -257,8 +261,8 @@ export interface LinhaRegra {
 export async function listarRegras(db: Db): Promise<LinhaRegra[]> {
   return db.all<LinhaRegra>(
     `SELECT r.id, r.padrao_norm, r.modo, r.categoria_id, k.nome AS categoria_nome, k.cor AS categoria_cor, k.icone AS categoria_icone,
-            r.contraparte AS sentido, r.natureza, r.peso,
-            (SELECT COUNT(*) FROM movimentacoes m WHERE m.origem <> 'demo' AND (r.contraparte = '' OR (r.contraparte = 'saida') = (m.valor_centavos < 0)) AND CASE WHEN r.modo = 'contem' THEN instr(m.descricao_norm, r.padrao_norm) > 0 ELSE m.descricao_norm = r.padrao_norm END) AS qtd
+            r.contraparte AS sentido, r.natureza, r.peso, r.valores,
+            (SELECT COUNT(*) FROM movimentacoes m WHERE m.origem <> 'demo' AND (r.contraparte = '' OR (r.contraparte = 'saida') = (m.valor_centavos < 0)) AND (r.valores IS NULL OR EXISTS (SELECT 1 FROM json_each(r.valores) j WHERE j.value = ABS(m.valor_centavos))) AND CASE WHEN r.modo = 'contem' THEN instr(m.descricao_norm, r.padrao_norm) > 0 ELSE m.descricao_norm = r.padrao_norm END) AS qtd
        FROM regras r JOIN categorias k ON k.id = r.categoria_id
       ORDER BY r.peso DESC, r.criada_em DESC, r.id DESC`,
   );

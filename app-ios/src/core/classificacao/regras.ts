@@ -47,6 +47,8 @@ export interface RegraDaPessoa {
   categoria: string;
   /** Nulo: o sinal decide. 'despesa' numa entrada abate a despesa (reembolso). */
   natureza: Natureza | null;
+  /** Só vale para estes valores, em centavos e sem sinal. */
+  valores?: number[] | null;
   /** Negativo é regra de reserva: só vale quando nenhuma outra bate. */
   peso?: number;
 }
@@ -78,7 +80,7 @@ export function casaPalavra(d: string, k: string): boolean {
 export function autocat(descricao: string, ctx: Pick<Contexto, 'categorias' | 'regras'>): string {
   const d = normalizar(descricao);
   // Só regras sem sentido: aqui não se sabe se é entrada ou saída.
-  const livres = ctx.regras.filter((r) => !r.sentido && (r.peso ?? 0) >= 0);
+  const livres = ctx.regras.filter((r) => !r.sentido && !r.valores?.length && (r.peso ?? 0) >= 0);
   const exata = livres.find((r) => r.padrao === d);
   if (exata) return exata.categoria;
   const contida = livres.filter((r) => r.padrao.length >= 4 && d.includes(r.padrao)).sort((x, y) => y.padrao.length - x.padrao.length)[0];
@@ -214,14 +216,15 @@ export function classificarAuto(m: MovClassificavel, ctx: Contexto): Classificad
 export function classificar(m: MovClassificavel, ctx: Contexto): Classificado & { porRegra: boolean } {
   const auto = classificarAuto(m, ctx);
   const d = normalizar(m.descricao);
-  // Vence: peso maior; depois descrição igual; depois a regra com sentido; depois o trecho mais longo.
+  // Vence: peso maior; depois descrição igual; depois o trecho mais longo; depois a regra com sentido; depois a com valor.
   const lado: Sentido = m.valor < 0 ? 'saida' : 'entrada';
   let regra: RegraDaPessoa | undefined;
   let nota = '';
   for (const r of ctx.regras) {
     if (r.sentido && r.sentido !== lado) continue;
     if (r.contem ? !d.includes(r.padrao) : r.padrao !== d) continue;
-    const n = [String((r.peso ?? 0) + 500).padStart(4, '0'), r.contem ? 0 : 1, r.sentido ? 1 : 0, String(r.padrao.length).padStart(4, '0')].join('|');
+    if (r.valores?.length && !r.valores.includes(Math.abs(m.valor))) continue;
+    const n = [String((r.peso ?? 0) + 500).padStart(4, '0'), r.contem ? 0 : 1, String(r.padrao.length).padStart(4, '0'), r.sentido ? 1 : 0, r.valores?.length ? 1 : 0].join('|');
     if (n > nota) {
       nota = n;
       regra = r;

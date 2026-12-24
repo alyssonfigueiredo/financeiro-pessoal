@@ -3,6 +3,7 @@ import { listarContas, resumoMes } from '../src/core/consultas';
 import { garantirCategorias } from '../src/core/db/categorias-padrao';
 import { migrar } from '../src/core/db/migracoes';
 import { aplicarPerfil, lerPerfil } from '../src/core/perfil';
+import { lerValores } from '../src/core/valores';
 import { sincronizar } from '../src/core/sync/sincronizar';
 import { bancoDeTeste } from './banco-de-teste';
 import { PluggyDeTeste, tx } from './pluggy-de-teste';
@@ -27,6 +28,7 @@ const PERFIL = {
     { contem: 'ciclano', categoria: 'Compras', trata: 'abate' },
     { contem: 'fulana', categoria: 'Receita', trata: 'receita' },
     { contem: 'doutora exemplo', categoria: 'Terapia' },
+    { contem: 'pix', categoria: 'Lazer', sentido: 'saida', valores: [60, 120] },
   ],
   orcamentos: [{ categoria: 'Terapia', valor: 1000 }],
   excecoes: [
@@ -55,6 +57,9 @@ async function cenario() {
     tx({ id: 's1', description: 'PIX Enviado Doutora Exemplo', amount: -250, date: dia(6) }),
     tx({ id: 's2', description: 'LOJA QUALQUER', amount: -400, date: dia(7) }),
     tx({ id: 's3', description: 'PIX Enviado para Beltrano Souza', amount: -80, date: dia(8) }),
+    tx({ id: 's4', description: 'PIX Enviado para Grupo', amount: -60, date: dia(10) }),
+    tx({ id: 's5', description: 'PIX Enviado para Grupo', amount: -61, date: dia(10) }),
+    tx({ id: 's6', description: 'PIX Enviado para Beltrano Souza', amount: -120, date: dia(11) }),
   ]);
   p.txs.set('k', [tx({ id: 'k1', description: 'RESTAURANTE', amount: 90, type: 'DEBIT', date: dia(9) })]);
   await sincronizar(db, p, ['i'], { agora: () => new Date('2026-12-24T15:00:00.000Z'), esperar: async () => {} });
@@ -68,7 +73,7 @@ describe('perfil importado', () => {
     const antes = await resumoMes(db, '2026-12');
     expect(antes.receitas).toBe(105000);
     const r = await aplicarPerfil(db, lerPerfil(JSON.stringify(PERFIL)));
-    expect(r).toMatchObject({ categoriasCriadas: 3, regras: 5, orcamentos: 1, contas: 1, excecoes: 1 });
+    expect(r).toMatchObject({ categoriasCriadas: 3, regras: 6, orcamentos: 1, contas: 1, excecoes: 1 });
     expect(r.pendencias).toHaveLength(2); // cartão final 0000 e a exceção de novembro não existem ainda
 
     expect(await de('e1')).toMatchObject({ categoria: 'Do Beltrano', natureza: 'neutro' }); // regra normal vence a de reserva, mesmo mais curta
@@ -78,10 +83,13 @@ describe('perfil importado', () => {
     expect(await de('e5')).toMatchObject({ categoria: 'Receita', natureza: 'receita', classificacao: 'manual' }); // exceção pontual
     expect(await de('s1')).toMatchObject({ categoria: 'Terapia', natureza: 'despesa' });
     expect(await de('s3')).toMatchObject({ categoria: 'Do Beltrano', natureza: 'neutro' });
+    expect(await de('s4')).toMatchObject({ categoria: 'Lazer', natureza: 'despesa' }); // regra por valor
+    expect((await de('s5')).categoria).not.toBe('Lazer'); // outro valor não entra
+    expect(await de('s6')).toMatchObject({ categoria: 'Do Beltrano' }); // o nome (trecho mais longo) vence o valor
 
     const m = await resumoMes(db, '2026-12');
     expect(m.receitas).toBe(6000 + 50000);
-    expect(m.despesas).toBe(25000 + 40000 - 15000); // terapia + loja - reembolso; o cartão do Beltrano ficou fora
+    expect(m.despesas).toBe(25000 + 40000 - 15000 + 6000 + 6100); // terapia + loja - reembolso; o cartão do Beltrano ficou fora
     const cartao = (await listarContas(db)).find((c) => c.numero_mascarado === '9999')!;
     expect(cartao).toMatchObject({ nome: 'Cartão do Beltrano', no_total: 0, confirmada: 1 });
     expect((await db.first<{ v: number }>("SELECT o.valor_centavos AS v FROM orcamentos o JOIN categorias k ON k.id = o.categoria_id WHERE k.nome = 'Terapia'"))!.v).toBe(100000);
@@ -92,7 +100,7 @@ describe('perfil importado', () => {
     await aplicarPerfil(db, lerPerfil(JSON.stringify(PERFIL)));
     const r = await aplicarPerfil(db, lerPerfil(JSON.stringify(PERFIL)));
     expect(r.categoriasCriadas).toBe(0);
-    expect(await listarRegras(db)).toHaveLength(5);
+    expect(await listarRegras(db)).toHaveLength(6);
   });
 
   test('erro no meio não deixa nada pela metade', async () => {
@@ -110,5 +118,16 @@ describe('perfil importado', () => {
     expect(() => lerPerfil(JSON.stringify({ ...PERFIL, regras: [{ contem: 'ab', categoria: 'Compras' }] }))).toThrow(/pelo menos 3/);
     expect(() => lerPerfil(JSON.stringify({ ...PERFIL, orcamentos: [{ categoria: 'Compras', valor: '100' }] }))).toThrow(/número em reais/);
     expect(() => lerPerfil(JSON.stringify({ ...PERFIL, contas: [{ final: '12' }] }))).toThrow(/4 últimos/);
+  });
+});
+
+describe('valores digitados na tela de regras', () => {
+  test('aceita o jeito brasileiro de escrever e recusa o que não é valor', () => {
+    expect(lerValores('60, 120')).toEqual([6000, 12000]);
+    expect(lerValores('R$ 1.200,50; 30')).toEqual([120050, 3000]);
+    expect(lerValores('8,70')).toEqual([870]);
+    expect(lerValores('')).toEqual([]);
+    expect(lerValores('abc')).toBeNull();
+    expect(lerValores('0')).toBeNull();
   });
 });
