@@ -343,7 +343,7 @@ describe('titular: só é "outro" com evidência', () => {
     expect(ehOutroTitular(conta({}), p)).toBe(false);
     expect(ehOutroTitular(conta({ owner: 'Outra Pessoa' }), p)).toBe(true);
   });
-  test('conta com CPF e cartão só com nome: o cartão entra nos totais; quem já esperava decisão volta sozinho', async () => {
+  test('conta com CPF e cartão só com nome: o cartão entra nos totais; quem já esperava decisão continua esperando a pessoa', async () => {
     const db = bancoDeTeste();
     await migrar(db);
     await garantirCategorias(db);
@@ -356,14 +356,10 @@ describe('titular: só é "outro" com evidência', () => {
     const sync = () => sincronizar(db, pl, ['i'], { esperar: async () => {} });
     await sync();
     expect(await db.all('SELECT no_total, confirmada, motivo_revisao FROM contas ORDER BY id')).toEqual([{ no_total: 1, confirmada: 1, motivo_revisao: null }, { no_total: 1, confirmada: 1, motivo_revisao: null }]);
-    // Estado deixado pela versão anterior do app.
+    // Conta que já esperava decisão só muda quando a pessoa decide: pode ser, de fato, de outra pessoa.
     await db.run("UPDATE contas SET no_total = 0, confirmada = 0, motivo_revisao = 'Titular diferente das suas outras contas' WHERE id = 'c_cd'");
     await sync();
-    expect(await db.first("SELECT no_total, confirmada, motivo_revisao FROM contas WHERE id = 'c_cd'")).toEqual({ no_total: 1, confirmada: 1, motivo_revisao: null });
-    // Quem a pessoa decidiu manter fora continua fora.
-    await db.run("UPDATE contas SET no_total = 0, confirmada = 1 WHERE id = 'c_cd'");
-    await sync();
-    expect((await db.first<{ no_total: number }>("SELECT no_total FROM contas WHERE id = 'c_cd'"))!.no_total).toBe(0);
+    expect(await db.first("SELECT no_total, confirmada FROM contas WHERE id = 'c_cd'")).toEqual({ no_total: 0, confirmada: 0 });
   });
 });
 

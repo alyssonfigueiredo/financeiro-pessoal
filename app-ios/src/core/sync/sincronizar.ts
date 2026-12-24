@@ -163,8 +163,6 @@ async function gravarContas(db: Db, itemId: string, instituicao: string, contas:
       }
     }
     if (local) {
-      // Conta que ficou esperando decisão por "outro titular" sem evidência disso volta aos totais sozinha.
-      if (!ehOutroTitular(c, principal)) await db.run('UPDATE contas SET no_total = 1, confirmada = 1, motivo_revisao = NULL WHERE id = ? AND confirmada = 0 AND motivo_revisao = ?', [local.id, MOTIVO_OUTRO_TITULAR]);
       await db.run('UPDATE contas SET nome = ?, instituicao = ?, numero_mascarado = ?, titularidade = ?, saldo_centavos = ?, saldo_em = ? WHERE id = ?', [nome, instituicao, numero, c.owner ?? null, saldo, agora, local.id]);
     } else {
       const adicional = cartao && c.creditData?.holderType === 'ADDITIONAL';
