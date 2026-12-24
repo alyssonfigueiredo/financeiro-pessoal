@@ -242,7 +242,7 @@ async function sincronizar(env, dias, origem = 'app') {
    pela atualização automática, atrás do Access e do e-mail permitido.
    Desde a v2.0.23 isto só é preciso quando a versão nova mexe no servidor
    (servidor_minimo no versao.json): a tela vem sozinha da release. */
-const VERSAO_ATUAL = '2.0.30';
+const VERSAO_ATUAL = '2.0.31';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],
@@ -931,6 +931,29 @@ function compSaldoParceiro(e, parceiroId, grupoId) {
 // Grupo que chegou de outra pessoa diz quantas pessoas tem e o nome das outras.
 // Quem tem o mesmo nome entre os meus pareados entra sozinho; o resto falta parear.
 const compNomeChave = s => String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+// Grupo que chegou num aviso (gasto ou criação): cria deste lado, ou completa o que já existe com o mesmo nome.
+function compGrupoRecebido(e, parceiro, corpo) {
+  const nome = String(corpo.grupoNome).trim().slice(0, 60);
+  let g = e.grupos.find(x => x.nome === nome);
+  if (!g) { g = { id: compId('grupo'), nome, teto: Math.max(0, +corpo.grupoTeto || 0), parceiroIds: [parceiro.id] }; e.grupos.push(g); }
+  if (!g.parceiroIds.includes(parceiro.id)) g.parceiroIds.push(parceiro.id);
+  const n = Math.floor(+corpo.grupoPessoas);
+  if (n >= 2 && n <= 30) {
+    g.pessoas = Math.max(g.pessoas || 0, n);
+    g.outros = [...new Set([...(g.outros || []), ...(Array.isArray(corpo.grupoOutros) ? corpo.grupoOutros : [])
+      .filter(x => typeof x === 'string' && x.trim()).map(x => x.trim().slice(0, 40))])].slice(0, 29);
+  }
+  return g;
+}
+// Avisa cada pessoa do grupo de que ele existe (na criação e quando entra alguém).
+function compAvisarGrupo(e, g) {
+  const membros = g.parceiroIds.map(id => e.parceiros.find(p => p.id === id && p.ativo && p.segredo)).filter(Boolean);
+  const vez = Date.now().toString(36);
+  for (const p of membros)
+    compEnfileirar(e, p.id, { tipo: 'grupo-criado', parId: p.id, eventoId: 'grupo:' + g.id, grupoNome: g.nome, grupoTeto: g.teto || 0,
+      grupoPessoas: membros.length + 1, grupoOutros: membros.filter(a => a.id !== p.id).map(a => a.nome) }, vez);
+  g.avisadoEm = new Date().toISOString();
+}
 function compMembrosGrupo(e, g) {
   const ids = [...g.parceiroIds];
   const sobram = [];
@@ -994,6 +1017,10 @@ async function compEnviar(env, e, item) {
   } catch (err) {
     item.status = 'pendente'; item.tentativas = (item.tentativas || 0) + 1;
     item.erro = String(err.message || err).slice(0, 160);
+    // Versão antiga do outro lado não conhece o aviso de grupo: ela fica sabendo no primeiro gasto, como antes.
+    if (item.payload.tipo === 'grupo-criado' && (/não reconhecido/.test(item.erro) || item.tentativas >= 5)) {
+      item.status = 'enviado'; item.enviadoEm = new Date().toISOString(); return true;
+    }
     item.proximaTentativa = new Date(Date.now() + Math.min(3600000, 60000 * item.tentativas)).toISOString();
     const ev = compEventoDoAviso(e, item);
     if (ev) ev.envio = item.tentativas >= 5 ? 'falhou' : 'pendente';
@@ -1294,10 +1321,17 @@ async function rotaCompartilhadoPeer(request, env, url) {
   if (assinatura !== await compAssinar(parceiro.segredo, texto))
     return json({ ok: false, erro: 'assinatura inválida' }, 401);
   // Pergunta do outro app: o que esta versão sabe receber.
-  if (corpo.tipo === 'recursos') return json({ ok: true, recursos: ['pagou-outro', 'ajuste', 'acerto-pago'] });
+  if (corpo.tipo === 'recursos') return json({ ok: true, recursos: ['pagou-outro', 'ajuste', 'acerto-pago', 'grupo'] });
   if (['gasto-ajuste-pedido', 'gasto-ajuste-resposta', 'gasto-recusado', 'gasto-cancelado'].includes(corpo.tipo)) {
     const { r } = await compMudar(env.DB, est => compReceberAjuste(est, parceiro.id, corpo));
     return json(r.corpo, r.status || 200);
+  }
+  // Grupo criado do outro lado: aparece aqui antes do primeiro gasto.
+  if (corpo.tipo === 'grupo-criado') {
+    if (!String(corpo.grupoNome || '').trim()) return json({ ok: false, erro: 'grupo sem nome' }, 400);
+    compGrupoRecebido(e, parceiro, corpo);
+    await compSalvar(env.DB, e);
+    return json({ ok: true, registrado: true });
   }
   // v2 diz quem pagou. 'destinatario' = quem recebe o aviso pagou e o
   // remetente deve a parte dele. Versão antiga recusa o tipo e o aviso
@@ -1312,20 +1346,7 @@ async function rotaCompartilhadoPeer(request, env, url) {
     if (![vTotal, vMinha, vOutro].every(v => Number.isFinite(v) && v >= 0) || !(vTotal > 0) ||
         vMinha + vOutro > vTotal + 0.05)
       return json({ ok: false, erro: 'valores do gasto inválidos' }, 400);
-    let grupoId = null;
-    if (corpo.grupoNome) {
-      let g = e.grupos.find(x => x.nome === corpo.grupoNome);
-      if (!g) { g = { id: compId('grupo'), nome: String(corpo.grupoNome).slice(0, 60),
-        teto: +corpo.grupoTeto || 0, parceiroIds: [parceiro.id] }; e.grupos.push(g); }
-      if (!g.parceiroIds.includes(parceiro.id)) g.parceiroIds.push(parceiro.id);
-      const n = Math.floor(+corpo.grupoPessoas);
-      if (n >= 2 && n <= 30) {
-        g.pessoas = Math.max(g.pessoas || 0, n);
-        g.outros = [...new Set([...(g.outros || []), ...(Array.isArray(corpo.grupoOutros) ? corpo.grupoOutros : [])
-          .filter(x => typeof x === 'string' && x.trim()).map(x => x.trim().slice(0, 40))])].slice(0, 29);
-      }
-      grupoId = g.id;
-    }
+    const grupoId = corpo.grupoNome ? compGrupoRecebido(e, parceiro, corpo).id : null;
     // Itens do cupom, do ponto de vista de quem recebe: 'r' é de quem mandou.
     const itensRecebidos = grupoId ? null : compItens(corpo.itens, { r: 'outro', d: 'eu', m: 'meio' });
     e.eventos.push({ id: String(corpo.eventoId), parceiroId: parceiro.id, grupoId,
@@ -1374,6 +1395,9 @@ async function rotaCompartilhadoDono(request, env, url) {
   const e = await compEstado(env.DB);
   const corpo = request.method === 'POST' ? await request.json().catch(() => ({})) : {};
   if (url.pathname === '/api/compartilhado/estado' && request.method === 'GET') {
+    // Grupo criado aqui antes de existir o aviso de criação, e ainda sem gasto: avisa agora, uma vez.
+    for (const g of e.grupos)
+      if (g.criadoEm && !g.avisadoEm && !e.eventos.some(ev => ev.grupoId === g.id)) compAvisarGrupo(e, g);
     await compProcessarFila(env, e, false);
     await compSalvar(env.DB, e);
     return json(compResumo(e));
@@ -1451,6 +1475,8 @@ async function rotaCompartilhadoDono(request, env, url) {
     if (!grupo || !p) return json({ ok: false, erro: 'grupo ou pessoa não encontrada' }, 404);
     if (!grupo.parceiroIds.includes(p.id)) grupo.parceiroIds.push(p.id);
     if (corpo.noLugarDe) grupo.outros = (grupo.outros || []).filter(n => n !== corpo.noLugarDe);
+    compAvisarGrupo(e, grupo);
+    await compProcessarFila(env, e, true);
     await compSalvar(env.DB, e);
     return json({ ok: true, resumo: compResumo(e) });
   }
@@ -1462,6 +1488,8 @@ async function rotaCompartilhadoDono(request, env, url) {
     const grupo = { id: compId('grupo'), nome, teto: Math.max(0, +corpo.teto || 0),
       parceiroIds: ids, criadoEm: new Date().toISOString() };
     e.grupos.push(grupo);
+    compAvisarGrupo(e, grupo);
+    await compProcessarFila(env, e, true);
     await compSalvar(env.DB, e);
     return json({ ok: true, grupo: { id: grupo.id, nome, teto: grupo.teto, parceiroIds: ids } });
   }

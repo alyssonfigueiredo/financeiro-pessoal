@@ -34,6 +34,7 @@ globalThis.fetch = async (url, o = {}) => {
   const corpo = JSON.parse(o.body || '{}');
   if (rede.fora.has(n)) throw new Error('rede fora');
   if (rede.falharTipo && corpo.tipo === rede.falharTipo.tipo && rede.falharTipo.vezes-- > 0) throw new Error('rede fora');
+  if (rede.antigo.has(n) && corpo.tipo === 'grupo-criado') return new Response(JSON.stringify({ ok: false, erro: 'tipo de aviso não reconhecido' }), { status: 400, headers: { 'content-type': 'application/json' } });
   if (rede.antigo.has(n) && corpo.tipo === 'acerto-pago') return new Response(JSON.stringify({ ok: false, erro: 'tipo de aviso não reconhecido' }), { status: 400, headers: { 'content-type': 'application/json' } });
   if (rede.antigo.has(n) && corpo.tipo === 'recursos')
     return new Response(JSON.stringify({ ok: true, recursos: ['pagou-outro'] }), { headers: { 'content-type': 'application/json' } });
@@ -130,4 +131,48 @@ gb = (await estado(bruno)).grupos.find(x => x.nome === 'Casa');
 confere('incluir na mão completa o grupo', r.ok && gb.faltam === 0 && gb.parceiroIds.includes(idEvinha));
 // App antigo mandando gasto de grupo (sem os campos novos): nada bloqueia, como antes.
 confere('grupo criado por mim não tem bloqueio', (await estado(carla)).grupos.find(x => x.nome === 'Viagem').faltam === 0);
+// v2.0.31: o grupo aparece para a outra pessoa assim que é criado, antes de qualquer gasto.
+{
+  const dEva = (await estado(davi)).parceiros.find(p => p.nome === 'Eva' && p.ativo).id, eDavi = (await estado(eva)).parceiros.find(p => p.nome === 'Davi' && p.ativo).id;
+  const saldoAntes = await saldo(davi, dEva);
+  let rr = await davi('/api/compartilhado/grupo', { nome: 'Viagem Praia', parceiroIds: [dEva], teto: 500 });
+  let ge = (await estado(eva)).grupos.filter(x => x.nome === 'Viagem Praia');
+  confere('grupo recém-criado já aparece para a outra pessoa, sem nenhum gasto, com 2 pessoas e sem ninguém faltando',
+    rr.ok && ge.length === 1 && ge[0].pessoas === 2 && ge[0].faltam === 0 && ge[0].parceiroIds.includes(eDavi) && ge[0].teto === 500);
+  rr = await eva('/api/compartilhado/dividir', { grupoId: ge[0].id, descricao: 'Pedágio praia', data: '2026-12-22', total: 60 });
+  const gd = (await estado(davi)).grupos.filter(x => x.nome === 'Viagem Praia');
+  confere('quem recebeu o grupo divide nele e o gasto cai no mesmo grupo de quem criou, sem duplicar',
+    rr.ok && gd.length === 1 && (await estado(eva)).grupos.filter(x => x.nome === 'Viagem Praia').length === 1 &&
+    (await gasto(davi, 'Pedágio praia'))?.grupoId === gd[0].id && Math.abs(await saldo(davi, dEva) - (saldoAntes - 30)) < 0.005);
+  // Outro lado fora do ar: o aviso espera na fila e chega depois.
+  rede.fora.add('eva');
+  await davi('/api/compartilhado/grupo', { nome: 'Churrasco', parceiroIds: [dEva], teto: 0 });
+  const naFila = (await estado(davi)).fila.some(f => /grupo/.test(JSON.stringify(f)));
+  rede.fora.delete('eva');
+  const dbd = envs.davi.DB.sqlite; const linha = dbd.prepare('SELECT * FROM comp_estado').get();
+  const col = Object.keys(linha).find(k => { try { return JSON.parse(linha[k]).fila; } catch { return false; } });
+  const est = JSON.parse(linha[col]); est.fila.forEach(f => delete f.proximaTentativa);
+  dbd.prepare('UPDATE comp_estado SET ' + col + ' = ?').run(JSON.stringify(est));
+  await estado(davi);
+  confere('com o outro lado fora do ar o aviso espera na fila e o grupo chega quando a rede volta',
+    naFila && (await estado(eva)).grupos.some(x => x.nome === 'Churrasco'));
+  // App antigo do outro lado: não conhece o aviso; nada fica preso na fila e o grupo chega com o primeiro gasto, como antes.
+  rede.antigo.add('eva');
+  rr = await davi('/api/compartilhado/grupo', { nome: 'Sítio', parceiroIds: [dEva], teto: 0 });
+  const ed = await estado(davi);
+  confere('app antigo do outro lado: criar o grupo funciona e nenhum aviso fica preso na fila',
+    rr.ok && !ed.fila.some(f => f.status !== 'enviado' && /grupo/.test(JSON.stringify(f))) && !(await estado(eva)).grupos.some(x => x.nome === 'Sítio'));
+  await davi('/api/compartilhado/dividir', { grupoId: ed.grupos.find(x => x.nome === 'Sítio').id, descricao: 'Carvão', data: '2026-12-23', total: 40 });
+  confere('e o grupo chega ao app antigo com o primeiro gasto, como antes', (await estado(eva)).grupos.some(x => x.nome === 'Sítio'));
+  rede.antigo.delete('eva');
+  // Grupo criado numa versão anterior (sem aviso) e ainda sem gasto: é avisado na próxima abertura.
+  const l2 = dbd.prepare('SELECT * FROM comp_estado').get(); const e2 = JSON.parse(l2[col]);
+  e2.grupos.push({ id: 'grupo_antigo', nome: 'Viagem antiga', teto: 0, parceiroIds: [dEva], criadoEm: '2026-12-01T00:00:00.000Z' });
+  dbd.prepare('UPDATE comp_estado SET ' + col + ' = ?').run(JSON.stringify(e2));
+  await estado(davi);
+  confere('grupo criado antes desta versão, ainda sem gasto, passa a aparecer para a outra pessoa', (await estado(eva)).grupos.some(x => x.nome === 'Viagem antiga'));
+  const antes = (await estado(eva)).grupos.length; await estado(davi); await estado(davi);
+  confere('abrir o app de novo não reenvia nem duplica grupo', (await estado(eva)).grupos.length === antes &&
+    (await estado(davi)).fila.filter(f => f.status !== 'enviado').length === 0);
+}
 console.log(falhas ? falhas + ' falha(s)' : 'Tudo passou'); process.exit(falhas ? 1 : 0);

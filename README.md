@@ -429,6 +429,9 @@ sozinha, e tocar duas vezes em Dividir não lança o gasto em dobro.
 - **Parcelas do cartão**: em Você, Automações e alertas, a opção "Contar
   cada parcela do cartão no mês da fatura" faz toda parcela entrar como
   despesa do mês em que aparece. Vem desligada, como era antes.
+- **Grupo aparece para todos** (v2.0.31): criar um grupo em Dividir já avisa as
+  pessoas dele; antes o grupo só aparecia do outro lado depois do primeiro gasto.
+  Mexe no servidor: os dois lados precisam estar com o servidor atualizado.
 - **Salário por portabilidade** (v2.0.30): crédito que o banco marca como "mesma
   titularidade" só é neutro quando existe o débito correspondente em outra conta
   conectada; sem esse par (portabilidade de salário, 13º), entra como receita.
