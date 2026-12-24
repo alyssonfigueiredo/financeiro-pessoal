@@ -262,7 +262,7 @@ function compararVersoes(a, b) {
   return 0;
 }
 function atualizacaoConfigurada(env) {
-  return Boolean(env.CF_API_TOKEN && env.CF_ACCOUNT_ID && env.CF_PAGES_PROJECT);
+  return Boolean(tokenCf(env) && env.CF_ACCOUNT_ID && env.CF_PAGES_PROJECT);
 }
 let cacheUltimaRelease = null;
 async function buscarUltimaRelease() {
@@ -415,13 +415,15 @@ function hashAsset(bytes, caminho) {
 
 // O que conferir depende da etapa que falhou e do status que voltou; uma dica
 // só para tudo mandava a pessoa olhar três coisas quando o problema era uma.
+// Token colado com espaço ou quebra de linha nas pontas é recusado pelo Cloudflare (HTTP 401): vale o miolo.
+const tokenCf = env => String(env.CF_API_TOKEN || '').trim();
 function dicaCf(etapa, status, env) {
   const access = /Access|liberação/.test(etapa);
   const permissao = access ? 'Account, Access: Apps and Policies, Edit' : 'Account, Cloudflare Pages, Edit';
   if (status === 401 || status === 403)
     return 'O Cloudflare não aceitou o token nesta etapa. Confira, nesta ordem: o secret CF_API_TOKEN é o ' +
       'token que você criou; o token tem ' + permissao + '; e ele vale para a conta ' +
-      env.CF_ACCOUNT_ID + ' (CF_ACCOUNT_ID).';
+      env.CF_ACCOUNT_ID + ' (CF_ACCOUNT_ID). Secret trocado só passa a valer depois de publicar o projeto de novo.';
   if (status === 404)
     return access ? 'O Cloudflare não achou a conta ' + env.CF_ACCOUNT_ID + '. Confira a variável CF_ACCOUNT_ID.'
       : 'O Cloudflare não achou o projeto ' + env.CF_PAGES_PROJECT + ' na conta ' + env.CF_ACCOUNT_ID +
@@ -432,7 +434,7 @@ function dicaCf(etapa, status, env) {
 }
 function erroCf(etapa, status, dados, env) {
   let detalhe = (dados?.errors && dados.errors[0] && dados.errors[0].message) || '';
-  if (env.CF_API_TOKEN) detalhe = detalhe.split(env.CF_API_TOKEN).join('[token]');
+  if (tokenCf(env)) detalhe = detalhe.split(tokenCf(env)).join('[token]');
   const fato = 'Cloudflare recusou ' + etapa + ' (HTTP ' + status + ')' +
     (detalhe ? ': ' + String(detalhe).slice(0, 200) : '');
   const erro = new Error(fato + '. ' + dicaCf(etapa, status, env));
@@ -440,7 +442,7 @@ function erroCf(etapa, status, dados, env) {
   return erro;
 }
 async function cfJson(env, etapa, caminho, opcoes = {}, token) {
-  const cabecalhos = { 'Authorization': 'Bearer ' + (token || env.CF_API_TOKEN),
+  const cabecalhos = { 'Authorization': 'Bearer ' + (token || tokenCf(env)),
     ...(opcoes.headers || {}) };
   // FormData define o próprio Content-Type com a fronteira do multipart.
   if (!(opcoes.body instanceof FormData)) cabecalhos['Content-Type'] = 'application/json';
@@ -476,7 +478,7 @@ async function diagnosticoTokenAccess(env) {
   const verificar = async caminho => {
     try {
       const res = await fetch('https://api.cloudflare.com/client/v4' + caminho,
-        { headers: { 'Authorization': 'Bearer ' + env.CF_API_TOKEN } });
+        { headers: { 'Authorization': 'Bearer ' + tokenCf(env) } });
       const d = await res.json().catch(() => ({}));
       return res.ok && d.success !== false ? (d.result && d.result.status) || 'active' : null;
     } catch { return null; }

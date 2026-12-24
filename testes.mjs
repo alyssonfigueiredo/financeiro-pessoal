@@ -2074,6 +2074,11 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
     /fp:saldo-sinc/.test(fs.readFileSync('src/99-render.js', 'utf8')) && /await sincronizarAgora\(true\); render\(\);/.test(fs.readFileSync('src/99-render.js', 'utf8')));
   confere('banco conectado e sem saldo: cartão no visual novo com toque para buscar, em vez dos cartões antigos',
     /id="card-sem-saldo"/.test(fs.readFileSync('src/30-telas.js', 'utf8')) && /#card-sem-saldo/.test(fs.readFileSync('src/99-render.js', 'utf8')));
+  { const w = fs.readFileSync('./_worker.js', 'utf8');
+    const tk = new Function(w.match(/const tokenCf = [^\n]+/)[0] + '; return tokenCf;')();
+    confere('token do Cloudflare: espaço e quebra de linha nas pontas não contam, e nenhum uso lê o secret cru',
+      tk({ CF_API_TOKEN: '  abc123\n' }) === 'abc123' && tk({}) === '' && (w.match(/env\.CF_API_TOKEN/g) || []).length === 1 &&
+      /só passa a valer depois de publicar o projeto de novo/.test(w)); }
   const fontes = fs.readdirSync('src').filter(f => f.endsWith('.js')).map(f => fs.readFileSync('src/' + f, 'utf8')).join('\n');
   confere('nenhuma caixa do sistema: aviso, confirmação e pergunta usam a janela do app',
     !/(^|[^\w.])(alert|confirm|prompt)\(/m.test(fontes) && /<dialog id="dlg2"/.test(html) && /const confirmar = /.test(fontes));
