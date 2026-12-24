@@ -261,6 +261,14 @@ CREATE TABLE viagens (
 );
 `,
   },
+  {
+    versao: 9,
+    nome: 'conta a pagar marcada como paga à mão',
+    sql: `
+-- Mês (AAAA-MM) em que a pessoa marcou a conta como paga.
+ALTER TABLE recorrencias ADD COLUMN paga_mes TEXT;
+`,
+  },
 ];
 
 export const VERSAO_ESQUEMA = MIGRACOES[MIGRACOES.length - 1].versao;

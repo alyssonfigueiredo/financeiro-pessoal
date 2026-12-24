@@ -436,6 +436,52 @@ await confere('tela-gastos', async () => {
   await semErroDeLeitura();
   await tocar('Fechar');
 });
+await confere('contas-a-pagar', async () => {
+  await tocarSobABarra('Contas a pagar');
+  await tocar('Nova conta a pagar');
+  await campo('Nome').fill('Feira');
+  await campo('Valor por mês').fill('45,90');
+  await tocar('Salvar conta');
+  await ver('Informe o dia do vencimento');
+  await campo('Dia do vencimento').fill('5');
+  await tocar('Salvar conta');
+  await ver('Tudo pago este mês'); // o lançamento "Feira de sábado" tem o nome da conta
+  await ver('tem este nome no extrato');
+  await semErroDeLeitura();
+  await tocar('Fechar');
+});
+await confere('calendario', async () => {
+  await tocarSobABarra('Calendário do mês');
+  await ver('Toque num dia para ver');
+  await visivel(pagina.getByRole('button', { name: /^Dia 15/ })).click({ timeout: 8000 });
+  await ver('Loja Xpto 123');
+  await semErroDeLeitura();
+  await tocar('Fechar');
+});
+await confere('fechamento-do-mes', async () => {
+  await tocarSobABarra('Fechamento do mês');
+  await ver('Por categoria');
+  await ver('Maiores gastos');
+  await tocar('Compartilhar resumo em texto');
+  await ver('Resumo copiado.');
+  await semErroDeLeitura();
+  await tocar('Fechar');
+});
+await confere('simulador', async () => {
+  await tocarSobABarra('Simular compra parcelada');
+  await campo('Valor da compra').fill('1.000,00');
+  await campo('Número de parcelas').fill('12');
+  await campo('Juros ao mês, em % (opcional)').fill('2');
+  await ver('12 parcelas de');
+  await ver('R$ 134,72 de juros');
+  await tocar('Fechar');
+});
+await confere('como-usar', async () => {
+  await aba('Ajustes');
+  await tocarSobABarra('Como usar o app');
+  await ver('Seus dados ficam no aparelho');
+  await tocar('Fechar');
+});
 await confere('exportar-csv', async () => {
   await aba('Ajustes');
   await tocar('Exportar, cópia de segurança e restauração');

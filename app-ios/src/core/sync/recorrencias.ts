@@ -53,11 +53,12 @@ export async function detectarRecorrencias(db: Db, hoje: string): Promise<number
       if (!manter.has(antiga.id)) await db.run('DELETE FROM recorrencias WHERE id = ?', [antiga.id]);
     }
     for (const a of achadas) {
-      // Desligada pela pessoa (ativa = 0) continua desligada: o INSERT não toca nela.
+      // Editada ou pausada pela pessoa (detectada = 0) fica como ela deixou.
       await db.run(
         `INSERT INTO recorrencias (id, descricao, descricao_norm, categoria_id, conta_id, valor_centavos, dia, ativa, detectada, criada_em)
          VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?)
-         ON CONFLICT(id) DO UPDATE SET valor_centavos = excluded.valor_centavos, dia = excluded.dia, categoria_id = excluded.categoria_id, descricao = excluded.descricao`,
+         ON CONFLICT(id) DO UPDATE SET valor_centavos = excluded.valor_centavos, dia = excluded.dia, categoria_id = excluded.categoria_id, descricao = excluded.descricao
+          WHERE recorrencias.detectada = 1`,
         [a.id, a.l.descricao, a.l.descricao_norm, a.l.categoria_id, a.l.conta_id, a.valor, a.dia, agora],
       );
     }

@@ -3,6 +3,9 @@ import { dataCampo, lerData } from '../src/core/datas';
 import { garantirCategorias } from '../src/core/db/categorias-padrao';
 import { migrar } from '../src/core/db/migracoes';
 import { apagarDivisao, baixarPorPix, dividir, listarDivisoes, marcarParte, repartir, saldosPorPessoa, textoCobranca } from '../src/core/divisao';
+import { apagarContaAPagar, calendarioMes, gravarContaAPagar, listarContasAPagar, marcarContaPaga, orcamentoSugerido, pausarContaAPagar, possiveisDuplicatas, relatorioMes, simularParcelada, sobraMedia, textoRelatorio } from '../src/core/planejar';
+import { proximosVencimentos, gravarOrcamento } from '../src/core/consultas';
+import { detectarRecorrencias } from '../src/core/sync/recorrencias';
 import { apagarLancamento, contaManual, contasManuais, lancar } from '../src/core/manual';
 import { sincronizar } from '../src/core/sync/sincronizar';
 import { apagarViagem, ativarViagem, gravarViagem, listarViagens, resumoViagem, viagemAtiva } from '../src/core/viagem';
@@ -192,5 +195,123 @@ describe('tela Gastos', () => {
     expect((await gastosPorCategoria(db, MES)).reduce((s, k) => s + k.gasto, 0)).toBe(r.despesas);
     // O jantar dividido (parte de 100) fica atrás do passeio (200); o neutro não entra.
     expect((await maioresGastos(db, MES)).map((m) => m.descricao)).toEqual(['Passeio', 'Jantar']);
+  });
+});
+
+describe('contas a pagar', () => {
+  const HOJE = '2026-12-15';
+  test('paga pelo extrato, marcada à mão, atrasada e a vencer', async () => {
+    const db = await banco();
+    const aluguel = await gravarContaAPagar(db, { descricao: 'Aluguel', valor_centavos: 150000, dia: 5 });
+    const luz = await gravarContaAPagar(db, { descricao: 'Luz', valor_centavos: 20000, dia: 10 });
+    await gravarContaAPagar(db, { descricao: 'Internet', valor_centavos: 10000, dia: 20 });
+    await lancar(db, { valor_centavos: 150000, tipo: 'despesa', descricao: 'Pix aluguel dezembro', data: '2026-12-04', categoriaId: 'moradia' });
+    let cs = await listarContasAPagar(db, HOJE);
+    expect(cs.map((c) => [c.descricao, c.estado])).toEqual([['Aluguel', 'paga'], ['Luz', 'atrasada'], ['Internet', 'a-vencer']]);
+    expect(cs[0].pagamento).toMatchObject({ data: '2026-12-04', valor_centavos: 150000 });
+    await marcarContaPaga(db, luz, '2026-12');
+    cs = await listarContasAPagar(db, HOJE);
+    expect(cs[1]).toMatchObject({ estado: 'paga', marcada: true, pagamento: null });
+    // No mês seguinte a marcação não vale mais.
+    expect((await listarContasAPagar(db, '2027-01-15'))[1].estado).toBe('atrasada');
+    // Marcada como paga some dos próximos vencimentos deste mês.
+    await marcarContaPaga(db, luz, null);
+    expect((await proximosVencimentos(db, '2026-12-08', 5)).map((v) => v.descricao)).toEqual(['Luz']);
+    await marcarContaPaga(db, luz, '2026-12');
+    expect(await proximosVencimentos(db, '2026-12-08', 5)).toEqual([]);
+    await pausarContaAPagar(db, aluguel, false);
+    expect((await listarContasAPagar(db, HOJE))[0].estado).toBe('pausada');
+    await apagarContaAPagar(db, aluguel);
+    expect(await listarContasAPagar(db, HOJE)).toHaveLength(2);
+    await expect(gravarContaAPagar(db, { descricao: 'X', valor_centavos: 100, dia: 32 })).rejects.toThrow();
+  });
+  test('conta achada pelo app: editar ou apagar não é desfeito pela próxima detecção', async () => {
+    const db = await banco();
+    const p = new PluggyDeTeste();
+    p.itens.set('i', { id: 'i', status: 'UPDATED', connector: { name: 'Banco' } });
+    p.contasPorItem.set('i', [{ id: 'a', type: 'BANK', number: '1', name: 'Conta', balance: 0, itemId: 'i' }]);
+    p.txs.set('a', ['09', '10', '11'].map((m) => tx({ id: 'n' + m, description: 'ACADEMIA FORTE', amount: -90, date: '2026-' + m + '-05T15:00:00.000Z' })));
+    await sincronizar(db, p, ['i'], { agora: () => new Date('2026-12-15T15:00:00.000Z'), esperar: async () => {} });
+    await detectarRecorrencias(db, HOJE);
+    let [c] = await listarContasAPagar(db, HOJE);
+    expect(c).toMatchObject({ detectada: 1, valor_centavos: 9000, dia: 5, estado: 'atrasada' });
+    await gravarContaAPagar(db, { id: c.id, descricao: 'Academia', valor_centavos: 9500, dia: 6 });
+    await detectarRecorrencias(db, HOJE);
+    [c] = await listarContasAPagar(db, HOJE);
+    expect(c).toMatchObject({ descricao: 'Academia', valor_centavos: 9500, dia: 6, detectada: 0 });
+    await apagarContaAPagar(db, c.id);
+    await detectarRecorrencias(db, HOJE);
+    expect((await listarContasAPagar(db, HOJE)).map((x) => x.estado)).toEqual(['pausada']);
+  });
+});
+
+describe('calendário, fechamento, sugestão e simulador', () => {
+  async function comDados() {
+    const db = await banco();
+    await lancar(db, { valor_centavos: 500000, tipo: 'receita', descricao: 'Bico', data: '2026-12-01', categoriaId: 'receita' });
+    await lancar(db, { valor_centavos: 30000, tipo: 'despesa', descricao: 'Jantar', data: '2026-12-10', categoriaId: 'alimentacao' });
+    await lancar(db, { valor_centavos: 8000, tipo: 'despesa', descricao: 'Cinema', data: '2026-12-10', categoriaId: 'lazer' });
+    await lancar(db, { valor_centavos: 400000, tipo: 'receita', descricao: 'Bico', data: '2026-11-01', categoriaId: 'receita' });
+    await lancar(db, { valor_centavos: 10000, tipo: 'despesa', descricao: 'Jantar', data: '2026-11-10', categoriaId: 'alimentacao' });
+    await lancar(db, { valor_centavos: 20500, tipo: 'despesa', descricao: 'Jantar', data: '2026-10-10', categoriaId: 'alimentacao' });
+    return db;
+  }
+  test('calendário: cada dia soma o que o resumo soma, e mostra o que vence', async () => {
+    const db = await comDados();
+    await gravarContaAPagar(db, { descricao: 'Internet', valor_centavos: 10000, dia: 20 });
+    const c = await calendarioMes(db, MES, '2026-12-15');
+    expect(c.recuo).toBe(2); // 1/12/2026 é terça
+    expect(c.dias).toHaveLength(31);
+    expect(c.dias[9]).toMatchObject({ dia: 10, gasto: 38000, entrou: 0, qtd: 2 });
+    expect(c.dias[19].vencimentos.map((v) => v.descricao)).toEqual(['Internet']);
+    const r = await resumoMes(db, MES);
+    expect(c.dias.reduce((s, d) => s + d.gasto, 0)).toBe(r.despesas);
+    expect(c.dias.reduce((s, d) => s + d.entrou, 0)).toBe(r.receitas);
+    expect((await calendarioMes(db, '2027-01', '2026-12-15')).dias[19].vencimentos).toHaveLength(1);
+    expect((await calendarioMes(db, '2026-11', '2026-12-15')).dias[19].vencimentos).toHaveLength(0);
+  });
+  test('fechamento compara com o mês anterior e aponta o orçamento estourado', async () => {
+    const db = await comDados();
+    await gravarOrcamento(db, 'alimentacao', 20000);
+    const r = await relatorioMes(db, MES);
+    expect(r.resumo).toMatchObject({ receitas: 500000, despesas: 38000 });
+    expect(r.poupanca).toBe(92);
+    expect(r.categorias.find((k) => k.id === 'alimentacao')).toMatchObject({ gasto: 30000, anterior: 10000, variacao: 20000 });
+    expect(r.estouros.map((k) => k.id)).toEqual(['alimentacao']);
+    expect(r.maiores.map((m) => m.descricao)).toEqual(['Jantar', 'Cinema']);
+    const t = textoRelatorio(r);
+    expect(t).toContain('Fechamento de dezembro de 2026');
+    expect(t).toContain('Saiu: R$ 380,00 (+R$ 280,00 sobre o mês anterior)');
+    expect(t).toContain('- Alimentação: R$ 300,00 de R$ 200,00 (estourou)');
+  });
+  test('orçamento sugerido: média dos meses fechados com dados, para cima de 10 em 10', async () => {
+    const db = await comDados();
+    expect(await orcamentoSugerido(db, '2026-12-15')).toEqual([{ categoria_id: 'alimentacao', media: 15250, meses: 2, sugerido: 16000 }]);
+    expect(await orcamentoSugerido(await banco(), '2026-12-15')).toEqual([]);
+  });
+  test('sobra média e simulador', async () => {
+    const db = await comDados();
+    // novembro: 4000 - 100; outubro: -205; setembro sem nada fica fora
+    expect(await sobraMedia(db, '2026-12-15')).toEqual({ media: Math.round((390000 - 20500) / 2), meses: 2 });
+    expect(await sobraMedia(await banco(), '2026-12-15')).toBeNull();
+    expect(simularParcelada(100000, 3)).toEqual({ parcela: 33334, total: 100000, juros: 0 });
+    // Price: 1000 em 12x a 2% ao mês dá parcela de 94,56
+    expect(simularParcelada(100000, 12, 2)).toEqual({ parcela: 9456, total: 113472, juros: 13472 });
+    expect(() => simularParcelada(0, 3)).toThrow();
+  });
+  test('cobrança repetida: mesmo dia, conta, descrição e valor; lançamento à mão e parcela ficam fora', async () => {
+    const db = await banco();
+    const p = new PluggyDeTeste();
+    p.itens.set('i', { id: 'i', status: 'UPDATED', connector: { name: 'Banco' } });
+    p.contasPorItem.set('i', [{ id: 'a', type: 'BANK', number: '1', name: 'Conta', balance: 0, itemId: 'i' }]);
+    const d = '2026-12-07T15:00:00.000Z';
+    p.txs.set('a', [tx({ id: 'd1', description: 'LOJA AZUL', amount: -50, date: d }), tx({ id: 'd2', description: 'LOJA AZUL', amount: -50, date: d }), tx({ id: 'd3', description: 'LOJA AZUL', amount: -51, date: d }), tx({ id: 'd4', description: 'PADARIA', amount: -9, date: d })]);
+    await sincronizar(db, p, ['i'], { agora: () => new Date('2026-12-24T15:00:00.000Z'), esperar: async () => {} });
+    await lancar(db, { valor_centavos: 900, tipo: 'despesa', descricao: 'Café', data: '2026-12-07', categoriaId: 'alimentacao' });
+    await lancar(db, { valor_centavos: 900, tipo: 'despesa', descricao: 'Café', data: '2026-12-07', categoriaId: 'alimentacao' });
+    const dup = await possiveisDuplicatas(db, MES);
+    expect(dup).toHaveLength(1);
+    expect(dup[0]).toMatchObject({ descricao: 'Loja Azul', valor_centavos: 5000, data: '2026-12-07' });
+    expect(dup[0].ids.sort()).toEqual(['m_d1', 'm_d2']);
   });
 });

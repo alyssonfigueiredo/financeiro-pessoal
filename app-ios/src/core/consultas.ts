@@ -469,8 +469,8 @@ export interface Vencimento {
 /** Próximos vencimentos a partir de `hoje`: recorrentes ativas e faturas de cartão. */
 export async function proximosVencimentos(db: Db, hoje: string, dias = 30): Promise<Vencimento[]> {
   const limite = (() => { const d = new Date(Number(hoje.slice(0, 4)), Number(hoje.slice(5, 7)) - 1, Number(hoje.slice(8, 10)) + dias); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })();
-  const recs = await db.all<{ id: string; descricao: string; valor_centavos: number; dia: number; conta_nome: string | null }>(
-    `SELECT r.id, r.descricao, r.valor_centavos, r.dia, c.nome AS conta_nome
+  const recs = await db.all<{ id: string; descricao: string; valor_centavos: number; dia: number; paga_mes: string | null; conta_nome: string | null }>(
+    `SELECT r.id, r.descricao, r.valor_centavos, r.dia, r.paga_mes, c.nome AS conta_nome
        FROM recorrencias r LEFT JOIN contas c ON c.id = r.conta_id WHERE r.ativa = 1 AND r.valor_centavos < 0`,
   );
   const saida: Vencimento[] = [];
@@ -478,6 +478,7 @@ export async function proximosVencimentos(db: Db, hoje: string, dias = 30): Prom
   for (const r of recs) {
     let data = diaNoMes(mes, r.dia);
     if (data < hoje) data = diaNoMes(somarMes(mes, 1), r.dia);
+    if (r.paga_mes === mesDe(data)) continue; // a pessoa já marcou como paga
     if (data <= limite) saida.push({ id: r.id, tipo: 'recorrente', descricao: r.descricao, data, valor: -r.valor_centavos, conta_nome: r.conta_nome, estimado: true });
   }
   for (const c of await resumoCartoes(db, hoje)) {

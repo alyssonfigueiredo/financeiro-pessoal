@@ -115,6 +115,10 @@ export default function Planejamento() {
                   <Botao texto="Gastos por categoria e por mês" tipo="secundario" icone="alvo" aoTocar={() => router.push('/gastos')} />
                   <Botao texto="Divisões de despesa" tipo="secundario" icone="dividir" aoTocar={() => router.push('/divisoes')} />
                   <Botao texto="Modo viagem" tipo="secundario" icone="aviao" aoTocar={() => router.push('/viagem')} />
+                  <Botao texto="Contas a pagar" tipo="secundario" icone="calendario" aoTocar={() => router.push('/contas-a-pagar')} />
+                  <Botao texto="Calendário do mês" tipo="secundario" icone="calendario" aoTocar={() => router.push('/calendario')} />
+                  <Botao texto="Fechamento do mês" tipo="secundario" icone="lista" aoTocar={() => router.push('/relatorio')} />
+                  <Botao texto="Simular compra parcelada" tipo="secundario" icone="cartao" aoTocar={() => router.push('/simulador')} />
                   <Botao texto="Lançar à mão" tipo="secundario" icone="mais" aoTocar={() => router.push('/lancar')} />
                 </Cartao>
               </Secao>

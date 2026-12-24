@@ -210,6 +210,7 @@ export default function Ajustes() {
           <Botao texto="Minhas regras" tipo="secundario" icone="filtro" aoTocar={() => router.push('/regras')} desativado={demo} />
           <Botao texto="Minhas categorias" tipo="secundario" icone="etiqueta" aoTocar={() => router.push('/categorias')} desativado={demo} />
           <Botao texto="Importar perfil" tipo="secundario" icone="nuvem" aoTocar={() => router.push('/perfil')} desativado={demo} />
+          <Botao texto="Como usar o app" tipo="secundario" icone="olho" aoTocar={() => router.push('/tour')} />
           {demo ? <T v="pequeno">Regras, categorias e perfil ficam disponíveis com os seus dados, fora da demonstração.</T> : null}
         </Cartao>
       </Secao>
