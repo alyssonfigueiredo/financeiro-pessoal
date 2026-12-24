@@ -242,7 +242,7 @@ async function sincronizar(env, dias, origem = 'app') {
    pela atualização automática, atrás do Access e do e-mail permitido.
    Desde a v2.0.23 isto só é preciso quando a versão nova mexe no servidor
    (servidor_minimo no versao.json): a tela vem sozinha da release. */
-const VERSAO_ATUAL = '2.0.34';
+const VERSAO_ATUAL = '2.0.35';
 const REPO_OFICIAL = 'alyssonfigueiredo/financeiro-pessoal';
 const ARQUIVOS_APP = [
   ['index.html', 'text/html; charset=utf-8'],

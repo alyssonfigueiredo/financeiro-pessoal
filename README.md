@@ -429,6 +429,9 @@ sozinha, e tocar duas vezes em Dividir não lança o gasto em dobro.
 - **Parcelas do cartão**: em Você, Automações e alertas, a opção "Contar
   cada parcela do cartão no mês da fatura" faz toda parcela entrar como
   despesa do mês em que aparece. Vem desligada, como era antes.
+- **Leitor de cupom com foto ruim** (v2.0.35): ignora a sujeira que a câmera lê na
+  borda do papel, entende desconto por item, tira "1 UN" do nome, corrige dígito
+  trocado quando o unitário fecha com o total e cruza as três leituras da foto.
 - **Token colado com espaço** (v2.0.34): o servidor ignora espaço e quebra de linha
   nas pontas do `CF_API_TOKEN`, e a mensagem do erro 401 lembra que secret trocado
   só vale depois de publicar de novo.

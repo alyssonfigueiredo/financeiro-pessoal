@@ -31,10 +31,14 @@ function cupomValores(linha) {
 }
 function cupomLimpar(linha) {
   return String(linha).replace(/[\t\u00a0]+/g, ' ').replace(/R\$\s?/gi, ' ').replace(/\bRS\s(?=\d)/g, ' ')
+    .replace(/(\d)(?:\s+[^\d\s]{1,2})+\s*$/, '$1')   // borda do papel lida como letra depois do valor: "11,99 É"
     .replace(/(\d)\s?,\s?(\d{2})\s*$/, '$1,$2').replace(/ {2,}/g, ' ').trim();
 }
 function cupomNome(texto) {
-  const s = String(texto).replace(/\s+/g, ' ').replace(/^[^A-Za-zÀ-ÿ0-9]+|[\s\-–.:#*|]+$/g, '').slice(0, 60);
+  const s = String(texto).replace(/\s+/g, ' ')
+    // "ARROZ 5KG — 1 UN —=" ou "SPRAY 50ML | UN 1729)": a quantidade e o lixo depois dela não são nome.
+    .replace(/\s[^A-Za-zÀ-ÿ0-9\s]*\s?(?:\d{1,2}|[|!Il])\s?(?:un|und|unid|uni|um|pc|pcs|pct|cx)\b(?![^]*[A-Za-zÀ-ÿ]{3})[^]*$/i, '')
+    .replace(/^[^A-Za-zÀ-ÿ0-9]+|[\s\-–—=_.:#*|\])}]+$/g, '').slice(0, 60);
   return s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : '';
 }
 // Tira do começo o número de ordem e o código de barras; devolve também o
@@ -46,7 +50,7 @@ function cupomDescricao(bruto) {
     .replace(/^(?:[A-Za-zÀ-ÿ]{1,2}|\S{0,2}[^A-Za-zÀ-ÿ0-9\s]\S{0,2})\s+(?=\d)/, '')
     .replace(/^\d{1,4}\s+(?=\d{4,14}\s)/, '').replace(/^\d{4,14}\s+/, '').replace(/^0\d{1,2}\s+/, '');
   // "ARROZ 5KG 1 UN 28,90 28,90": a quantidade vem solta depois do nome.
-  const fimQtd = t => t.match(new RegExp('\\s(\\d+(?:[.,]\\d{1,3})?)\\s?[:.]?\\s?(' + CUPOM_UNIDADES + ')\\.?[\\s:.|]*$', 'i'));
+  const fimQtd = t => t.match(new RegExp('\\s(\\d+(?:[.,]\\d{1,3})?)\\s?[:.]?\\s?(' + CUPOM_UNIDADES + ')\\.?(?:\\s+(?=\\S*[^A-Za-z0-9\\s])[^\\d\\s]{1,6})?[\\s:.|]*$', 'i'));
   // NFC-e: "001 999 BUFFET 1 Un". Com a quantidade no fim, o número da frente é o código do produto.
   if (fimQtd(s)) s = s.replace(/^\d{1,6}(?:[.,]\d{1,2})?\s+(?=\D)/, '');
   let lider = null, comX = false, qtdFim = null, contagem = false;
@@ -112,7 +116,9 @@ function cupomSeparar(linhas) {
   let regs = [], zona = true, loja = '', espera = '';
   for (const linha of linhas) {
     // Sem acento e sem a sujeira que a leitura por câmera põe na frente (aspas, traço, barra).
-    const n = cupomSemAcento(linha.toLowerCase()).replace(/^[^a-z0-9]+/, '');
+    const n = cupomSemAcento(linha.toLowerCase()).replace(/^[^a-z0-9]+/, '')
+      // "Ao Valor total", "ma Valor a pagar": um ou dois pedaços curtos de borda antes do rótulo.
+      .replace(/^(?:\S{1,2}\s+){1,2}(?=(?:valor|vlr?|total|sub\s*-?\s*total|qtde?|quantidade|descontos?|forma|pagamento)\b)/, '');
     const vals = cupomValores(linha);
     const ultimo = vals.length ? vals[vals.length - 1].v : null;
     // "TOTAL" numa linha e o valor na de baixo.
@@ -123,7 +129,7 @@ function cupomSeparar(linhas) {
     }
     const cabecalho = !vals.length && (n.match(/\b(codigo|cod|descricao|descr|desc|qtde?|quant|un|unid|vl|vlr|valor|unit|unitario|total|item|st)\b/g) || []).length >= 3;
     if (!loja && !vals.length && !cabecalho && cupomTemNome(linha) &&
-        !/\b(cnpj|cpf|ie|cep|danfe|nfc-?e|cupom|documento|extrato|www|http)\b/.test(n)) loja = cupomNome(linha).slice(0, 40);
+        !/\b(cnpj|cpf|ie|cep|danfe|nfc-?e|cupom|documento|extrato|www|http)\b/.test(n)) loja = cupomNome(linha.replace(/^(?:\S{1,2}\s+)+/, '')).slice(0, 40);
     // Linhas de fechamento: depois da primeira, acabaram os itens.
     const fecha = /^(valor\s+|total\s+|vlr?\.?\s+)?(total\s+)?a\s+pagar\b/.test(n) ? 'aPagar'
       : /^sub\s*-?\s*total\b/.test(n) ? 'subtotal'
@@ -137,7 +143,7 @@ function cupomSeparar(linhas) {
     if (/^(forma|pagamento|cartao|credito|debito|dinheiro|pix|troco|vale\b|voucher|ticket)/.test(n)) { zona = false; continue; }
     if (/tribut|ibpt|lei federal|[ie]mpost|mpost[ao]s\b|\baprox/.test(n)) continue;
     if (/\bdescontos?\b/.test(n) && ultimo != null) {
-      if (zona) regs.push({ t: 'desconto', v: Math.abs(ultimo) }); else tot.desconto += Math.abs(ultimo);
+      if (zona) regs.push({ t: 'desconto', vals: vals.map(v => Math.abs(v.v)) }); else tot.desconto += Math.abs(ultimo);
       continue;
     }
     if (!zona) {
@@ -176,14 +182,24 @@ function cupomSeparar(linhas) {
   // Junta descrição e valores que vieram em linhas separadas.
   const itens = [];
   let pend = [];
-  const montarItem = (d, r) => ({ d, qtd: r.qtd, unit: r.unit, valor: r.valor, vals: r.vals || [] });
+  const montarItem = (d, r) => ({ d, qtd: r.qtd, unit: r.unit, valor: r.valor, vals: r.vals || [],
+    // Outros valores da mesma linha: se a câmera errou um dígito no total do item, o unitário pode ser o certo.
+    alts: r.qtd == null ? [...new Set((r.vals || []).filter(v => v > 0 && Math.abs(v - r.valor) > 0.005))] : [] });
   for (let i = 0; i < regs.length; i++) {
     const r = regs[i];
     if (r.t === 'item') { itens.push(montarItem(r.d, r)); pend = []; continue; }
     if (r.t === 'desc') { pend.push(r.d); continue; }
     if (r.t === 'desconto') {
+      // "Desconto: 40% 5,50 7,99": desconto e valor final. Com um valor só, pode ser um ou outro: o total decide.
       const u = itens[itens.length - 1];
-      if (u) u.valor = Math.round(Math.max(0, u.valor - r.v) * 100) / 100;
+      if (u) {
+        const base = u.valor, a2 = x => Math.round(x * 100) / 100, cand = [];
+        const liq = r.vals[r.vals.length - 1], dsc = r.vals.length >= 2 ? r.vals[r.vals.length - 2] : null;
+        if (dsc != null && Math.abs(base - dsc - liq) < 0.03) cand.push(liq);
+        else if (dsc != null) { if (liq < base) cand.push(liq); if (dsc < base) cand.push(a2(base - dsc)); }
+        else { if (liq < base) cand.push(a2(base - liq), liq); }
+        if (cand.length) { u.base = base; u.valor = cand[0]; u.alts = (u.alts || []).concat(cand.slice(1)); }
+      }
       continue;
     }
     // Sequência de linhas só com valores. "1 UN x 28,90" seguida de "28,90" é a mesma peça.
@@ -201,6 +217,30 @@ function cupomSeparar(linhas) {
       : [pend[pend.length - 1]];
     grupo.forEach((g, j) => itens.push(montarItem(descs[j] || { texto: '', lider: null, comX: false, qtdFim: null, semQtd: '' }, g)));
     pend = [];
+  }
+  // Não fechou com o total lido: tenta os outros valores lidos nas mesmas linhas. Só troca se fechar exato.
+  const alvoBruto = tot.aPagar != null ? tot.aPagar : tot.total;
+  if (alvoBruto != null && itens.some(it => it.alts && it.alts.length)) {
+    const a2 = x => Math.round(x * 100) / 100;
+    const descItens = lista => lista.reduce((s, it) => s + (it.base != null ? it.base - it.valor : 0), 0);
+    const fecha = lista => {
+      const soma = lista.reduce((s, it) => s + it.valor, 0), resto = Math.max(0, tot.desconto - descItens(lista));
+      return Math.abs(a2(soma - resto + tot.acrescimo) - alvoBruto) <= 0.05 || (tot.aPagar == null && tot.desconto > 0 && Math.abs(soma - tot.total) <= 0.05);
+    };
+    if (!fecha(itens)) {
+      const duvidosos = itens.filter(it => it.alts && it.alts.length).slice(0, 10);
+      let melhor = null, tentativas = 0;
+      const andar = (k, trocas) => {
+        if (tentativas++ > 6000 || (melhor && trocas >= melhor.trocas)) return;
+        if (k === duvidosos.length) { if (trocas && fecha(itens)) melhor = { trocas, valores: duvidosos.map(it => it.valor) }; return; }
+        const it = duvidosos[k], original = it.valor;
+        andar(k + 1, trocas);
+        for (const v of it.alts) { it.valor = v; andar(k + 1, trocas + 1); }
+        it.valor = original;
+      };
+      andar(0, 0);
+      if (melhor) duvidosos.forEach((it, j) => { it.valor = melhor.valores[j]; });
+    }
   }
   // Número solto na frente: 1, 2, 3 seguidos é a ordem do item; fora isso é quantidade.
   const lideres = itens.map(it => it.d.lider);
@@ -238,7 +278,8 @@ function cupomSeparar(linhas) {
     saida.pop();
   }
   const soma = Math.round(saida.reduce((s, it) => s + it.valor, 0) * 100) / 100;
-  const esperado = Math.round((soma - tot.desconto + tot.acrescimo) * 100) / 100;
+  const jaNoItem = itens.reduce((s, it) => s + (it.base != null ? it.base - it.valor : 0), 0);
+  const esperado = Math.round((soma - Math.max(0, tot.desconto - jaNoItem) + tot.acrescimo) * 100) / 100;
   let total = tot.aPagar != null ? tot.aPagar : tot.total;
   // "Valor total" bruto seguido de desconto, sem linha de "a pagar": o pago é o líquido.
   if (tot.aPagar == null && tot.total != null && tot.desconto > 0 && Math.abs(tot.total - soma) < 0.05)
@@ -247,6 +288,7 @@ function cupomSeparar(linhas) {
   if (total == null) total = tot.subtotal != null
     ? Math.round((tot.subtotal - tot.desconto + tot.acrescimo) * 100) / 100 : esperado;
   return { loja, itens: saida, soma, total, totalLido, desconto: tot.desconto, acrescimo: tot.acrescimo,
+    exato: saida.length > 0 && totalLido && Math.abs(total - esperado) < 0.015,
     diferenca: Math.round((total - soma) * 100) / 100, conferir: saida.length > 0 && Math.abs(total - esperado) > 0.05 };
 }
 
@@ -326,6 +368,20 @@ function cupomPrepararFoto(tela, binario) {
   }
   ctx.putImageData(d, 0, 0);
 }
+// Nenhuma leitura fechou sozinha: os itens de uma podem fechar com o total lido em outra
+// (a câmera errou um dígito do total numa e um item na outra). Devolve o texto já com o total certo, ou null.
+function cupomCruzarLeituras(lidas) {
+  const vezes = new Map();
+  for (const l of lidas) if (l.r.totalLido && l.r.total > 0) vezes.set(l.r.total, (vezes.get(l.r.total) || 0) + 1);
+  const totais = [...vezes.keys()].sort((a, b) => vezes.get(b) - vezes.get(a));
+  for (const t of totais) for (const l of lidas) {
+    if (l.r.totalLido && l.r.total === t) continue;
+    const texto = l.texto.replace(/\s+$/, '') + '\nValor a pagar ' + t.toFixed(2).replace('.', ',');
+    const r = lerCupom(texto);
+    if (r.itens.length >= 2 && r.exato) return texto;
+  }
+  return null;
+}
 // Com cupom: true, lê de até três jeitos e fica com a leitura em que os itens fecham com o total.
 async function textoDaFoto(arquivo, andamento, opcoes = {}) {
   await carregarOcr();
@@ -341,6 +397,7 @@ async function textoDaFoto(arquivo, andamento, opcoes = {}) {
     logger: m => { if (m.status === 'recognizing text') andamento(Math.round((feitos + m.progress) / jeitos.length * 100)); }
   });
   let feitos = 0, melhor = null;
+  const lidas = [];
   try {
     for (const jeito of jeitos) {
       const tela = document.createElement('canvas');
@@ -356,13 +413,14 @@ async function textoDaFoto(arquivo, andamento, opcoes = {}) {
       feitos++;
       if (!opcoes.cupom) return texto;
       const r = lerCupom(texto);
+      lidas.push({ texto, r });
       // Nota: fechou com o total > leu o total > mais itens.
       const nota = (r.itens.length && r.totalLido && !r.conferir ? 1e6 : 0) + (r.totalLido ? 1e3 : 0) + r.itens.length -
         (r.totalLido && r.total > 0 ? Math.min(900, Math.abs(r.diferenca - r.acrescimo + r.desconto) / r.total * 900) : 0);
       if (!melhor || nota > melhor.nota) melhor = { texto, nota };
-      if (nota >= 1e6) break;
+      if (nota >= 1e6 && r.exato) break;   // fechou por centavos de diferença: as outras leituras podem ter o total certo
     }
-    return melhor ? melhor.texto : '';
+    return cupomCruzarLeituras(lidas) || (melhor ? melhor.texto : '');
   } finally { await leitor.terminate(); }
 }
 const cupomNovo = () => ({ texto: '', itens: [], total: 0, loja: '', semTotal: false, conferir: false });

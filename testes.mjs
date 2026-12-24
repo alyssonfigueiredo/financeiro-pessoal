@@ -228,7 +228,7 @@ r = await worker.fetch(req('/api/atualizacao?forcar=1', { headers: cabecalhoDono
 let infoAtualizacao = await r.json();
 confere('sem token: confere versão, configurado=false, sem publicar',
   infoAtualizacao.temNova === true && infoAtualizacao.configurado === false &&
-  infoAtualizacao.versaoAtual === '2.0.34' && infoAtualizacao.versaoDisponivel === '2.1.0');
+  infoAtualizacao.versaoAtual === '2.0.35' && infoAtualizacao.versaoDisponivel === '2.1.0');
 r = await worker.fetch(req('/api/atualizar', { method: 'POST', headers: cabecalhoDono, body: '{}' }), env);
 confere('sem token: atualizar recusa com instrução e sem expor segredo',
   r.status === 502 && (await r.text()).includes('CF_API_TOKEN'));
@@ -889,9 +889,9 @@ confere('interface compartilhada didática e tour atualizado',
   ['id="comp-card"','Gerar código para mandar','Cole o código inteiro','Dividir com',
    'Texto do acerto','Grupo de viagem','Histórico compartilhado','Compartilhado',
    'candidatos.length !== 1'].every(t => html.includes(t)));
-confere('versão 2.0.34 no app e no worker',
-  html.includes("VERSAO_APP = '2.0.34'") &&
-  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.34'"));
+confere('versão 2.0.35 no app e no worker',
+  html.includes("VERSAO_APP = '2.0.35'") &&
+  fs.readFileSync('./_worker.js', 'utf8').includes("VERSAO_ATUAL = '2.0.35'"));
 
 
 // Regressão: sincronizar o mesmo lote duas vezes não quebra nem duplica.
@@ -1843,7 +1843,7 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
   r = await abrirTela('/outro.txt');
   confere('arquivo fora da lista vem da cópia instalada', r.headers.get('x-origem') === 'instalada');
 
-  oficial = { versao: '2.0.36', tag: 'v2.0.36', servidor_minimo: '2.0.36' };
+  oficial = { versao: '2.0.37', tag: 'v2.0.37', servidor_minimo: '2.0.37' };
   info = await reconferir();
   r = await abrirTela();
   confere('versão que mexe no servidor: tela instalada e pede publicação',
@@ -2079,6 +2079,30 @@ confere('tour e avisos chamam a página pelo nome de hoje (Você), sem mandar a 
     confere('token do Cloudflare: espaço e quebra de linha nas pontas não contam, e nenhum uso lê o secret cru',
       tk({ CF_API_TOKEN: '  abc123\n' }) === 'abc123' && tk({}) === '' && (w.match(/env\.CF_API_TOKEN/g) || []).length === 1 &&
       /só passa a valer depois de publicar o projeto de novo/.test(w)); }
+  { // v2.0.35: foto amassada. Sujeira de borda, desconto por item, dígito trocado e total lido em outra leitura.
+    const cup = fs.readFileSync('src/36-cupom.js', 'utf8');
+    const [ler, cruzar] = new Function('esc', cup + '; return [lerCupom, cupomCruzarLeituras];')(x => x);
+    const itensSujos = ['Farmacia Exemplo', 'à Codigo Descricao Otde UN VI Unit VI Total D',
+      'Mo 105755 ESPONJA BANHO PED CO 1 UN 11,9 11,99 É', 'Í 39156 FIO DENTAL FLOSSERS 1 UN aeeç9,99 29,99 É',
+      ': 471400 XAROPE 75MG/ML 1 1 UN 13,48 E', 'j Desconto: 40.774 DI 7.99 E', '| 115160 PASTILHA 10 1UN 11,84 11.84 É',
+      '” 110031 SPRAY NASAL 50ML | UN 1729) 17,99 à', 'MAS LIMPADOR DE LINGUA E — 1 UN 24,49 24,49 E', 'q Qtde. total de itens "a 6 |',
+      'ma Valor total R$ 109,79 B&', 'a Desconto R$ 5,50'];
+    const r1 = ler(itensSujos.concat('à Valor a Pagar R$ 104,29', 'FORMA PAGAMENTO VALOR PAGO R$ |').join('\n'));
+    confere('cupom de foto amassada: 6 itens certos, desconto do item sem contar duas vezes, nomes sem "1 UN" nem sujeira, fecha com o total',
+      r1.itens.length === 6 && r1.itens.map(i => i.valor).join() === '11.99,29.99,7.99,11.84,17.99,24.49' && r1.itens.every(i => i.qtd === 1) &&
+      r1.total === 104.29 && r1.exato && !r1.conferir && r1.loja === 'Farmacia exemplo' &&
+      r1.itens.map(i => i.nome).join('|') === 'Esponja banho ped co|Fio dental flossers|Xarope 75mg/ml 1|Pastilha 10|Spray nasal 50ml|Mas limpador de lingua e');
+    const r2 = ler('Loja Exemplo\nCodigo Descricao Qtde UN Vl Unit Vl Total\n1001 SABONETE 1 UN 11,84 11,04 É\n1002 ESCOVA 1 UN 29,99 729,99\nAo Valor total R$ 41,83');
+    confere('cupom: dígito trocado no total do item é corrigido pelo unitário quando fecha exato com o total',
+      r2.itens.map(i => i.valor).join() === '11.84,29.99' && r2.exato && !r2.conferir);
+    const r3 = ler('Loja Exemplo\n1001 SABONETE 1 UN 11,84 11,04\n1002 ESCOVA 1 UN 29,99 29,99\nTOTAL 99,00');
+    confere('cupom: sem combinação que feche, nada é trocado e a tela pede conferência', r3.itens.map(i => i.valor).join() === '11.04,29.99' && r3.conferir);
+    const tA = 'Loja Exemplo\n1001 SABONETE 1 UN 11,84 11,84\n1002 ESCOVA 1 UN 29,99 29,99\nVALOR A PAGAR 41,23';
+    const tB = 'Loja Exemplo\n1001 SABONETE 1 UN 11,84\n1002 ESC0VA\nVALOR A PAGAR 41,83';
+    const cruz = cruzar([tA, tB].map(texto => ({ texto, r: ler(texto) })));
+    confere('cupom: os itens de uma leitura fecham com o total lido na outra; sem isso, não inventa',
+      cruz && ler(cruz).exato && ler(cruz).total === 41.83 && ler(cruz).itens.length === 2 &&
+      cruzar([tA, 'Loja\nVALOR A PAGAR 50,00'].map(texto => ({ texto, r: ler(texto) }))) === null); }
   const fontes = fs.readdirSync('src').filter(f => f.endsWith('.js')).map(f => fs.readFileSync('src/' + f, 'utf8')).join('\n');
   confere('nenhuma caixa do sistema: aviso, confirmação e pergunta usam a janela do app',
     !/(^|[^\w.])(alert|confirm|prompt)\(/m.test(fontes) && /<dialog id="dlg2"/.test(html) && /const confirmar = /.test(fontes));
