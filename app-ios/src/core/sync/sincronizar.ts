@@ -163,16 +163,16 @@ async function gravarContas(db: Db, itemId: string, instituicao: string, contas:
       }
     }
     if (local) {
-      await db.run('UPDATE contas SET nome = ?, instituicao = ?, numero_mascarado = ?, titularidade = ?, saldo_centavos = ?, saldo_em = ? WHERE id = ?', [nome, instituicao, numero, c.owner ?? null, saldo, agora, local.id]);
+      await db.run('UPDATE contas SET nome = CASE WHEN nome_fixo = 1 THEN nome ELSE ? END, nome_banco = ?, instituicao = ?, numero_mascarado = ?, titularidade = ?, saldo_centavos = ?, saldo_em = ? WHERE id = ?', [nome, nome, instituicao, numero, c.owner ?? null, saldo, agora, local.id]);
     } else {
       const adicional = cartao && c.creditData?.holderType === 'ADDITIONAL';
       const motivo = adicional ? 'Cartão adicional' : ehOutroTitular(c, principal) ? MOTIVO_OUTRO_TITULAR : null;
       const id = 'c_' + c.id;
       const ordem = (await db.first<{ n: number }>('SELECT COALESCE(MAX(ordem), -1) + 1 AS n FROM contas'))!.n;
       await db.run(
-        `INSERT INTO contas (id, conexao_id, id_externo, tipo, nome, instituicao, numero_mascarado, titularidade, saldo_centavos, saldo_em, no_total, confirmada, motivo_revisao, ordem)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [id, itemId, c.id, tipo, nome, instituicao, numero, c.owner ?? null, saldo, agora, motivo ? 0 : 1, motivo ? 0 : 1, motivo, ordem],
+        `INSERT INTO contas (id, conexao_id, id_externo, tipo, nome, nome_banco, instituicao, numero_mascarado, titularidade, saldo_centavos, saldo_em, no_total, confirmada, motivo_revisao, ordem)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, itemId, c.id, tipo, nome, nome, instituicao, numero, c.owner ?? null, saldo, agora, motivo ? 0 : 1, motivo ? 0 : 1, motivo, ordem],
       );
       local = { id, conexao_id: itemId, id_externo: c.id, tipo, instituicao, numero_mascarado: numero };
     }

@@ -130,6 +130,7 @@ export default function Inicio() {
                   <T v="pequeno">
                     {c.motivo_revisao ? c.motivo_revisao + '.' : 'Esta conta ' + (c.titularidade === 'conjunta' ? 'é conjunta' : 'pode não ser só sua') + '.'} Ela está fora dos totais até você decidir. {c.tipo === 'cartao' ? 'Fatura em aberto informada pelo banco:' : 'Saldo informado pelo banco:'} {oculto ? 'oculto' : dinheiro(c.saldo_centavos ?? 0)}.
                   </T>
+                  <T v="pequeno">Dá para mudar depois em Contas, Gerenciar.</T>
                   <View style={{ flexDirection: 'row', gap: 10 }}>
                     <View style={{ flex: 1 }}>
                       <Botao texto="Somar aos totais" aoTocar={() => void decidir(c, true)} />
@@ -142,7 +143,7 @@ export default function Inicio() {
               ))}
 
               {contas.length > 0 ? (
-                <Secao titulo="Contas">
+                <Secao titulo="Contas" acao="Gerenciar" aoTocar={() => router.push('/contas')}>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingRight: 4 }} style={{ marginHorizontal: -16, paddingHorizontal: 16 }}>
                     <View style={{ width: 190, backgroundColor: cor.destaque, borderRadius: raio.g, padding: 16, gap: 8 }}>
                       <T v="rotulo" style={{ color: cor.destaqueTinta }}>

@@ -154,11 +154,13 @@ export interface LinhaConta {
   confirmada: number;
   cor: string | null;
   motivo_revisao: string | null;
+  nome_fixo: number;
+  nome_banco: string | null;
 }
 
 export async function listarContas(db: Db): Promise<LinhaConta[]> {
   return db.all<LinhaConta>(
-    `SELECT id, conexao_id, tipo, nome, instituicao, numero_mascarado, titularidade, saldo_centavos, saldo_em, no_total, confirmada, cor, motivo_revisao
+    `SELECT id, conexao_id, tipo, nome, instituicao, numero_mascarado, titularidade, saldo_centavos, saldo_em, no_total, confirmada, cor, motivo_revisao, nome_fixo, nome_banco
        FROM contas ORDER BY ordem, nome`,
   );
 }
@@ -182,6 +184,14 @@ export async function totaisContas(db: Db): Promise<TotaisContas> {
        FROM contas`,
   );
   return { emContas: l?.em ?? 0, investido: l?.inv ?? 0, qtdContas: l?.qc ?? 0, qtdInvest: l?.qi ?? 0, qtdAguardando: l?.qa ?? 0 };
+}
+
+/** Nome dado pela pessoa. Vazio volta ao nome que o banco informa. */
+export async function renomearConta(db: Db, contaId: string, nomeBruto: string): Promise<void> {
+  const nome = nomeBruto.trim().replace(/\s+/g, ' ');
+  if (nome.length > 30) throw new Error('O nome pode ter até 30 letras');
+  if (!nome) await db.run('UPDATE contas SET nome = COALESCE(nome_banco, nome), nome_fixo = 0 WHERE id = ?', [contaId]);
+  else await db.run('UPDATE contas SET nome = ?, nome_fixo = 1 WHERE id = ?', [nome, contaId]);
 }
 
 /** Decisão de um toque sobre conta conjunta ou de outra titularidade. */

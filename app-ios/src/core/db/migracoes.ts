@@ -197,6 +197,16 @@ CREATE INDEX mov_desc ON movimentacoes (descricao_norm);
 ALTER TABLE regras ADD COLUMN modo TEXT NOT NULL DEFAULT 'igual';
 `,
   },
+  {
+    versao: 4,
+    nome: 'nome próprio para conta e cartão',
+    sql: `
+-- nome_fixo = 1: a pessoa deu o nome, e a sincronização não troca mais.
+ALTER TABLE contas ADD COLUMN nome_fixo INTEGER NOT NULL DEFAULT 0;
+-- O nome que o banco informa, para poder voltar a ele.
+ALTER TABLE contas ADD COLUMN nome_banco TEXT;
+`,
+  },
 ];
 
 export const VERSAO_ESQUEMA = MIGRACOES[MIGRACOES.length - 1].versao;

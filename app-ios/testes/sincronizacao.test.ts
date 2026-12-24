@@ -1,4 +1,4 @@
-import { resumoMes, listarContas, listarConexoes } from '../src/core/consultas';
+import { confirmarConta, renomearConta, resumoMes, listarContas, listarConexoes } from '../src/core/consultas';
 import { corrigir, reclassificar } from '../src/core/classificacao/aplicar';
 import { garantirCategorias } from '../src/core/db/categorias-padrao';
 import { lerConfig } from '../src/core/db/config';
@@ -360,6 +360,32 @@ describe('titular: só é "outro" com evidência', () => {
     await db.run("UPDATE contas SET no_total = 0, confirmada = 0, motivo_revisao = 'Titular diferente das suas outras contas' WHERE id = 'c_cd'");
     await sync();
     expect(await db.first("SELECT no_total, confirmada FROM contas WHERE id = 'c_cd'")).toEqual({ no_total: 0, confirmada: 0 });
+  });
+});
+
+describe('conta e cartão do jeito da pessoa', () => {
+  test('nome próprio sobrevive à sincronização; vazio volta ao nome do banco; a escolha de entrar nos totais pode mudar a qualquer hora', async () => {
+    const db = bancoDeTeste();
+    await migrar(db);
+    await garantirCategorias(db);
+    const pl = new PluggyDeTeste();
+    pl.itens.set('i', { id: 'i', status: 'UPDATED', connector: { name: 'Banco' } });
+    pl.contasPorItem.set('i', [{ id: 'cd', type: 'CREDIT', number: '6407', name: 'BANDEIRADO', balance: 50, itemId: 'i' }]);
+    pl.txs.set('cd', [tx({ id: 'c1', description: 'RESTAURANTE', amount: 100, type: 'DEBIT', date: '2026-12-10T15:00:00.000Z' })]);
+    const sync = () => sincronizar(db, pl, ['i'], { agora: () => new Date('2026-12-24T15:00:00.000Z'), esperar: async () => {} });
+    await sync();
+    await renomearConta(db, 'c_cd', '  Cartão do primo ');
+    await sync();
+    expect((await listarContas(db))[0]).toMatchObject({ nome: 'Cartão do primo', nome_fixo: 1, nome_banco: 'BANDEIRADO final 6407' });
+    expect((await resumoMes(db, '2026-12')).despesas).toBe(10000);
+    await confirmarConta(db, 'c_cd', false);
+    await sync();
+    expect((await resumoMes(db, '2026-12')).despesas).toBe(0);
+    await confirmarConta(db, 'c_cd', true);
+    expect((await resumoMes(db, '2026-12')).despesas).toBe(10000);
+    await renomearConta(db, 'c_cd', '');
+    expect((await listarContas(db))[0]).toMatchObject({ nome: 'BANDEIRADO final 6407', nome_fixo: 0 });
+    await expect(renomearConta(db, 'c_cd', 'x'.repeat(31))).rejects.toThrow(/30/);
   });
 });
 

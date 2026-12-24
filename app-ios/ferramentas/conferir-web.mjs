@@ -277,6 +277,21 @@ await confere('meta-nova', async () => {
   await ver('25%');
   await ver('por mês');
 });
+await confere('contas-do-meu-jeito', async () => {
+  await aba('Ajustes');
+  await tocar('Contas e cartões');
+  await ver('As compras são minhas');
+  await visivel(pagina.getByRole('switch', { name: 'As compras são minhas: Cartão Teste final 9999' })).click({ timeout: 8000 });
+  await ver('Cartão de outra pessoa');
+  await tocar('Fechar');
+  await aba('Início');
+  await ver('Fora dos totais');
+  await tocar('Gerenciar');
+  await visivel(pagina.getByRole('switch', { name: 'As compras são minhas: Cartão Teste final 9999' })).click({ timeout: 8000 });
+  await ver('As compras deste cartão contam nas suas despesas.');
+  await tocar('Fechar');
+  await sumir(pagina.getByText('Fora dos totais'));
+});
 await confere('categoria-nova', async () => {
   await aba('Ajustes');
   await tocar('Minhas categorias');
