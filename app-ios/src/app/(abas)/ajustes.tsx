@@ -203,6 +203,15 @@ export default function Ajustes() {
         </Cartao>
       </Secao>
 
+      <Secao titulo="Classificação">
+        <Cartao>
+          <T v="pequeno">O app classifica sozinho com regras gerais. O que você corrige vira regra sua, guardada só neste aparelho.</T>
+          <Botao texto="Minhas regras" tipo="secundario" icone="filtro" aoTocar={() => router.push('/regras')} desativado={demo} />
+          <Botao texto="Minhas categorias" tipo="secundario" icone="etiqueta" aoTocar={() => router.push('/categorias')} desativado={demo} />
+          {demo ? <T v="pequeno">Disponível com os seus dados, fora da demonstração.</T> : null}
+        </Cartao>
+      </Secao>
+
       <Secao titulo="Cartões e parcelas">
         <Cartao>
           <Chave

@@ -277,6 +277,41 @@ await confere('meta-nova', async () => {
   await ver('25%');
   await ver('por mês');
 });
+await confere('categoria-nova', async () => {
+  await aba('Ajustes');
+  await tocar('Minhas categorias');
+  await tocar('Nova categoria');
+  await campo('Nome').fill('Pets');
+  await tocar('Criar categoria');
+  await ver('Categoria criada');
+  await ver('Pets');
+  await tocar('Fechar');
+});
+await confere('regra-por-trecho', async () => {
+  await tocar('Minhas regras');
+  await ver('loja xpto 123');
+  await ver('Descrição igual');
+  await campo('Quando a descrição contém').fill('Farmácia');
+  await visivel(pagina.getByRole('radio', { name: 'Pets' })).click({ timeout: 8000 });
+  await tocar('Criar regra');
+  await ver('Regra criada. 1 movimentação mudou agora.');
+  await ver('Descrição contém · vai para Pets');
+});
+await confere('regra-apagar', async () => {
+  await tocar('Apagar regra');
+  await tocar('Sim, apagar regra');
+  await ver('Regra apagada. 1 movimentação voltou');
+  await sumir(pagina.getByText('Descrição contém · vai para Pets'));
+  await tocar('Fechar');
+});
+await confere('gasto-de-outra-pessoa', async () => {
+  await aba('Extrato');
+  await tocar('Loja Xpto 123');
+  await tocar('É gasto de outra pessoa');
+  await ver('não conta mais nas suas despesas');
+  await ver('Gasto de outra pessoa.');
+  await tocar('Fechar');
+});
 await confere('exportar-csv', async () => {
   await aba('Ajustes');
   await tocar('Exportar, cópia de segurança e restauração');

@@ -2,14 +2,15 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Switch, View } from 'react-native';
 
-import { corrigir } from '@/core/classificacao/aplicar';
+import { TRECHO_MINIMO, corrigir } from '@/core/classificacao/aplicar';
 import { listarCategorias, movimentacao, type LinhaCategoria } from '@/core/consultas';
 import type { Natureza } from '@/core/db/tipos';
 import { dataPorExtenso } from '@/core/datas';
 import { descricaoBonita } from '@/core/texto';
 import { useConsulta, useDados } from '@/dados/Provedor';
 import { cor } from '@/tema/cores';
-import { Botao, Cartao, Etiqueta, Ladrilho, Leitura, T, Tela, ValorGrande, Vazio } from '@/ui/base';
+import { EscolhaCategoria } from '@/ui/EscolhaCategoria';
+import { Botao, Campo, Cartao, Etiqueta, Ladrilho, Leitura, T, Tela, ValorGrande, Vazio } from '@/ui/base';
 
 const MOTIVO: Record<string, string> = {
   fatura: 'Pagamento de fatura: as compras já contaram quando foram feitas.',
@@ -37,58 +38,57 @@ function Linha({ rotulo, valor }: { rotulo: string; valor: string }) {
 const CLASSIFICACAO: Record<string, string> = { auto: 'Classificada pelo app', regra: 'Classificada por uma regra sua', manual: 'Corrigida por você', importado: 'Veio classificada do arquivo' };
 
 /** Troca a categoria e, se a pessoa quiser, ensina o app a fazer igual nas parecidas. */
-function Corrigir({ id, atual, natureza, aoFechar }: { id: string; atual: string; natureza: Natureza; aoFechar: (recado: string | null) => void }) {
+function Corrigir({ id, atual, natureza, descricao, aoFechar }: { id: string; atual: string; natureza: Natureza; descricao: string; aoFechar: (recado: string | null) => void }) {
   const { db, avisar } = useDados();
   const q = useConsulta(listarCategorias, []);
   const [escolha, setEscolha] = useState<LinhaCategoria | null>(null);
   const [ensinar, setEnsinar] = useState(true);
+  const [trecho, setTrecho] = useState(descricao);
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const salvar = async () => {
     if (!escolha) return;
     setOcupado(true);
+    setErro(null);
     try {
-      const r = await corrigir(db, id, escolha.id, escolha.natureza, ensinar);
+      const r = await corrigir(db, id, escolha.id, escolha.natureza, ensinar ? { contem: trecho } : false);
       await avisar();
       aoFechar(r.outras > 0 ? 'Corrigida. Mais ' + r.outras + (r.outras === 1 ? ' parecida mudou' : ' parecidas mudaram') + ' junto.' : 'Corrigida.');
     } catch (e) {
-      setErro('Não foi possível salvar: ' + (e instanceof Error ? e.message : String(e)));
+      setErro(e instanceof Error ? e.message : String(e));
       setOcupado(false);
     }
   };
   return (
     <Cartao>
       <T v="forte">Escolha a categoria</T>
-      <Leitura q={q}>
-        {(cats) => (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {cats.map((k) => {
-              const marcada = (escolha?.id ?? atual) === k.id;
-              return (
-                <Pressable
-                  key={k.id}
-                  onPress={() => setEscolha(k)}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: marcada }}
-                  accessibilityLabel={k.nome}
-                  style={{ minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', borderRadius: 22, borderWidth: 1, borderColor: marcada ? cor.destaque : cor.linha, backgroundColor: marcada ? cor.destaqueSuave : cor.s2 }}>
-                  <T v="pequeno" style={{ color: marcada ? cor.destaque : cor.tinta }}>
-                    {k.nome}
-                  </T>
-                </Pressable>
-              );
-            })}
-          </View>
-        )}
-      </Leitura>
+      <Leitura q={q}>{(cats) => <EscolhaCategoria categorias={cats} marcada={escolha?.id ?? atual} aoEscolher={setEscolha} />}</Leitura>
+      <Pressable onPress={() => router.push('/categorias')} hitSlop={8} accessibilityRole="button">
+        <T v="pequeno" style={{ color: cor.destaque, fontWeight: '600' }}>
+          Criar outra categoria
+        </T>
+      </Pressable>
       {escolha && escolha.natureza !== natureza ? <T v="pequeno">Passa a contar como {NATUREZA[escolha.natureza][0].toLowerCase()}.</T> : null}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <T v="pequeno" style={{ flex: 1 }}>
-          Aplicar às outras com a mesma descrição, e às próximas que chegarem
+          Aplicar às parecidas, e às próximas que chegarem
         </T>
         <Switch value={ensinar} onValueChange={setEnsinar} accessibilityLabel="Aplicar às parecidas" trackColor={{ true: cor.destaque, false: cor.s3 }} thumbColor="#fff" />
       </View>
-      {erro ? <T v="pequeno" style={{ color: cor.neg }}>{erro}</T> : null}
+      {ensinar ? (
+        <Campo
+          rotulo="Vale para toda descrição que contém"
+          value={trecho}
+          onChangeText={setTrecho}
+          autoCapitalize="none"
+          ajuda={'Apague o que muda de uma vez para outra (número, data, código). Mínimo de ' + TRECHO_MINIMO + ' letras.'}
+        />
+      ) : null}
+      {erro ? (
+        <T v="pequeno" style={{ color: cor.neg }}>
+          {erro}
+        </T>
+      ) : null}
       <Botao texto="Salvar" aoTocar={() => void salvar()} desativado={!escolha} ocupado={ocupado} />
       <Botao texto="Cancelar" tipo="secundario" aoTocar={() => aoFechar(null)} desativado={ocupado} />
     </Cartao>
@@ -98,6 +98,7 @@ function Corrigir({ id, atual, natureza, aoFechar }: { id: string; atual: string
 export default function Movimentacao() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const q = useConsulta((d) => movimentacao(d, id), [id]);
+  const { db, avisar } = useDados();
   const [corrigindo, setCorrigindo] = useState(false);
   const [recado, setRecado] = useState<string | null>(null);
   return (
@@ -144,9 +145,24 @@ export default function Movimentacao() {
                 </Cartao>
               ) : null}
               {m.origem === 'demo' ? null : corrigindo ? (
-                <Corrigir id={m.id} atual={m.categoria_id} natureza={m.natureza} aoFechar={(r) => { setCorrigindo(false); setRecado(r); }} />
+                <Corrigir id={m.id} atual={m.categoria_id} natureza={m.natureza} descricao={m.descricao.toLowerCase()} aoFechar={(r) => { setCorrigindo(false); setRecado(r); }} />
               ) : (
-                <Botao texto="Corrigir categoria" tipo="secundario" icone="lapis" aoTocar={() => { setRecado(null); setCorrigindo(true); }} />
+                <>
+                  <Botao texto="Corrigir categoria" tipo="secundario" icone="lapis" aoTocar={() => { setRecado(null); setCorrigindo(true); }} />
+                  {m.valor_centavos < 0 && m.categoria_id !== 'a-receber' ? (
+                    <Botao
+                      texto="É gasto de outra pessoa"
+                      tipo="secundario"
+                      icone="pessoas"
+                      aoTocar={() =>
+                        void corrigir(db, m.id, 'a-receber', 'neutro', false)
+                          .then(avisar)
+                          .then(() => setRecado('Marcada como gasto de outra pessoa: não conta mais nas suas despesas.'))
+                          .catch(() => setRecado('Não foi possível marcar. Tente de novo.'))
+                      }
+                    />
+                  ) : null}
+                </>
               )}
             </>
           )

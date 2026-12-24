@@ -57,7 +57,7 @@ export async function reclassificar(db: Db): Promise<ResultadoReclassificacao> {
       ORDER BY m.data, m.id`,
   );
   const cats = await db.all<{ id: string; palavras: string }>('SELECT id, palavras FROM categorias ORDER BY ordem');
-  const regrasBd = await db.all<{ padrao_norm: string; categoria_id: string; natureza: Natureza | null }>('SELECT padrao_norm, categoria_id, natureza FROM regras');
+  const regrasBd = await db.all<{ padrao_norm: string; categoria_id: string; natureza: Natureza | null; modo: string }>('SELECT padrao_norm, categoria_id, natureza, modo FROM regras');
   const parcelasNoMes = (await db.first<{ valor: string }>("SELECT valor FROM config WHERE chave = 'parcelas_no_mes'"))?.valor === '1';
 
   // Índice por valor absoluto: achar o outro lado de um giro sem comparar tudo com tudo.
@@ -73,7 +73,7 @@ export async function reclassificar(db: Db): Promise<ResultadoReclassificacao> {
 
   const ctx: Contexto = {
     categorias: cats.map((c) => ({ id: c.id, palavras: JSON.parse(c.palavras) as string[] })),
-    regras: new Map(regrasBd.map((r) => [r.padrao_norm, { categoria: r.categoria_id, natureza: r.natureza }])),
+    regras: new Map(regrasBd.map((r) => [r.padrao_norm, { categoria: r.categoria_id, natureza: r.natureza, contem: r.modo === 'contem' }])),
     nomeTitular: await nomeDoTitular(db),
     parcelasNoMes,
     temDebitoCorrespondente: (m) => (porValor.get(Math.abs(m.valor)) ?? []).some((x) => x.id !== m.id && ehParDebitoCredito({ valor: x.valor_centavos, contaId: x.conta_id, data: x.data }, m)),
@@ -137,15 +137,24 @@ export async function reclassificar(db: Db): Promise<ResultadoReclassificacao> {
   return { avaliadas: automaticas.length, mudaram };
 }
 
+export const TRECHO_MINIMO = 3;
+
 /**
- * Correção feita pela pessoa. Com `ensinar`, vira regra para toda movimentação
- * de mesma descrição, presente e futura.
+ * Correção feita pela pessoa. Com `ensinar` verdadeiro, vira regra para toda
+ * movimentação de mesma descrição, presente e futura. Com `ensinar.contem`,
+ * a regra vale para toda descrição que contenha aquele trecho.
  */
-export async function corrigir(db: Db, movId: string, categoriaId: string, natureza: Natureza, ensinar: boolean): Promise<{ outras: number }> {
+export async function corrigir(db: Db, movId: string, categoriaId: string, natureza: Natureza, ensinar: boolean | { contem: string }): Promise<{ outras: number }> {
   const m = await db.first<{ descricao_norm: string; valor_centavos: number }>('SELECT descricao_norm, valor_centavos FROM movimentacoes WHERE id = ?', [movId]);
   if (!m) throw new Error('Movimentação não encontrada');
   const cat = await db.first<{ natureza: Natureza }>('SELECT natureza FROM categorias WHERE id = ?', [categoriaId]);
   if (!cat) throw new Error('Categoria não encontrada');
+  const trecho = typeof ensinar === 'object' ? normalizar(ensinar.contem) : null;
+  if (trecho !== null && trecho !== m.descricao_norm) {
+    if (trecho.length < TRECHO_MINIMO) throw new Error('O trecho precisa ter pelo menos ' + TRECHO_MINIMO + ' letras');
+    if (!m.descricao_norm.includes(trecho)) throw new Error('O trecho não aparece na descrição desta movimentação');
+  }
+  const porTrecho = trecho !== null && trecho !== m.descricao_norm;
   const agora = new Date().toISOString();
   const motivos: Record<string, MotivoNeutro> = { cartao: 'fatura', investimentos: 'investimento', emprestimo: 'emprestimo', 'a-receber': 'terceiro', transferencia: 'transferencia' };
   const motivo = natureza === 'neutro' ? (motivos[categoriaId] ?? 'transferencia') : null;
@@ -153,9 +162,13 @@ export async function corrigir(db: Db, movId: string, categoriaId: string, natur
   await db.transacao(async () => {
     await db.run("UPDATE movimentacoes SET categoria_id = ?, natureza = ?, motivo_neutro = ?, classificacao = 'manual', pendente_revisao = 0, atualizada_em = ? WHERE id = ?", [categoriaId, natureza, motivo, agora, movId]);
     if (!ensinar) return;
+    if (porTrecho) {
+      outras = (await gravarRegra(db, trecho, 'contem', categoriaId, movId)).mudaram;
+      return;
+    }
     await db.run(
-      `INSERT INTO regras (padrao_norm, contraparte, categoria_id, natureza, mov_origem_id, criada_em) VALUES (?, '', ?, ?, ?, ?)
-       ON CONFLICT(padrao_norm, contraparte) DO UPDATE SET categoria_id = excluded.categoria_id, natureza = excluded.natureza, mov_origem_id = excluded.mov_origem_id`,
+      `INSERT INTO regras (padrao_norm, contraparte, categoria_id, natureza, mov_origem_id, criada_em, modo) VALUES (?, '', ?, ?, ?, ?, 'igual')
+       ON CONFLICT(padrao_norm, contraparte) DO UPDATE SET categoria_id = excluded.categoria_id, natureza = excluded.natureza, mov_origem_id = excluded.mov_origem_id, modo = 'igual'`,
       [m.descricao_norm, categoriaId, natureza, movId, agora],
     );
     const r = await db.run(
@@ -167,9 +180,93 @@ export async function corrigir(db: Db, movId: string, categoriaId: string, natur
   return { outras };
 }
 
-export async function esquecerRegra(db: Db, id: number): Promise<void> {
-  await db.run('DELETE FROM regras WHERE id = ?', [id]);
-  await reclassificar(db);
+async function gravarRegra(db: Db, padrao: string, modo: 'igual' | 'contem', categoriaId: string, movId: string | null): Promise<ResultadoReclassificacao> {
+  const cat = await db.first<{ natureza: Natureza }>('SELECT natureza FROM categorias WHERE id = ?', [categoriaId]);
+  if (!cat) throw new Error('Categoria não encontrada');
+  // Categoria de despesa ou receita: o sinal de cada movimentação decide (um estorno não vira despesa).
+  await db.run(
+    `INSERT INTO regras (padrao_norm, contraparte, categoria_id, natureza, mov_origem_id, criada_em, modo) VALUES (?, '', ?, ?, ?, ?, ?)
+     ON CONFLICT(padrao_norm, contraparte) DO UPDATE SET categoria_id = excluded.categoria_id, natureza = excluded.natureza, mov_origem_id = excluded.mov_origem_id, modo = excluded.modo`,
+    [padrao, categoriaId, cat.natureza === 'neutro' ? 'neutro' : null, movId, new Date().toISOString(), modo],
+  );
+  return reclassificar(db);
+}
+
+/** Regra criada direto na tela de regras: "toda descrição que contém X vai para a categoria Y". */
+export async function criarRegra(db: Db, trechoBruto: string, categoriaId: string): Promise<{ mudaram: number }> {
+  const trecho = normalizar(trechoBruto);
+  if (trecho.length < TRECHO_MINIMO) throw new Error('O trecho precisa ter pelo menos ' + TRECHO_MINIMO + ' letras');
+  return db.transacao(async () => ({ mudaram: (await gravarRegra(db, trecho, 'contem', categoriaId, null)).mudaram }));
+}
+
+export interface LinhaRegra {
+  id: number;
+  padrao_norm: string;
+  modo: 'igual' | 'contem';
+  categoria_id: string;
+  categoria_nome: string;
+  categoria_cor: string;
+  categoria_icone: string;
+  /** Movimentações que hoje estão classificadas por esta regra ou batem com ela. */
+  qtd: number;
+}
+
+export async function listarRegras(db: Db): Promise<LinhaRegra[]> {
+  return db.all<LinhaRegra>(
+    `SELECT r.id, r.padrao_norm, r.modo, r.categoria_id, k.nome AS categoria_nome, k.cor AS categoria_cor, k.icone AS categoria_icone,
+            (SELECT COUNT(*) FROM movimentacoes m WHERE m.origem <> 'demo' AND CASE WHEN r.modo = 'contem' THEN instr(m.descricao_norm, r.padrao_norm) > 0 ELSE m.descricao_norm = r.padrao_norm END) AS qtd
+       FROM regras r JOIN categorias k ON k.id = r.categoria_id
+      ORDER BY r.criada_em DESC, r.id DESC`,
+  );
+}
+
+/** Apaga a regra. O que ela classificou volta para a classificação automática; correção manual fica. */
+export async function esquecerRegra(db: Db, id: number): Promise<{ mudaram: number }> {
+  return db.transacao(async () => {
+    await db.run('DELETE FROM regras WHERE id = ?', [id]);
+    return { mudaram: (await reclassificar(db)).mudaram };
+  });
+}
+
+/* ---------- categorias da pessoa ---------- */
+
+export const CORES_CATEGORIA = ['#00a888', '#e76624', '#d28e05', '#338ced', '#e24d8b', '#9887ef', '#12a5b8', '#0aac23', '#6f7df2', '#8e99a8'];
+export const ICONES_CATEGORIA = ['etiqueta', 'carrinho', 'talher', 'home', 'carro', 'coracao', 'filme', 'repete', 'sacola', 'livro', 'escudo', 'aviao', 'pizza', 'moeda', 'pessoa', 'pessoas', 'celular', 'camera', 'sol', 'raio', 'bandeira', 'grafico'];
+
+/** Categoria criada pela pessoa tem id começando com "u_"; as de partida não podem ser apagadas. */
+export const ehCategoriaDaPessoa = (id: string) => id.startsWith('u_');
+
+export async function gravarCategoria(db: Db, c: { id?: string; nome: string; natureza: 'despesa' | 'receita'; cor: string; icone: string }): Promise<string> {
+  const nome = c.nome.trim().replace(/\s+/g, ' ');
+  if (nome.length < 2) throw new Error('Dê um nome para a categoria');
+  if (nome.length > 30) throw new Error('O nome pode ter até 30 letras');
+  if (!CORES_CATEGORIA.includes(c.cor) || !ICONES_CATEGORIA.includes(c.icone)) throw new Error('Cor ou ícone inválido');
+  const repetida = (await db.all<{ id: string; nome: string }>('SELECT id, nome FROM categorias')).find((k) => normalizar(k.nome) === normalizar(nome) && k.id !== c.id);
+  if (repetida) throw new Error('Já existe uma categoria com esse nome');
+  if (c.id) {
+    if (!ehCategoriaDaPessoa(c.id)) throw new Error('Esta categoria não pode ser alterada');
+    // A natureza não muda depois de criada: mudaria o sentido de tudo o que já está nela.
+    await db.run('UPDATE categorias SET nome = ?, cor = ?, icone = ? WHERE id = ?', [nome, c.cor, c.icone, c.id]);
+    return c.id;
+  }
+  const id = 'u_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const ordem = (await db.first<{ o: number }>('SELECT COALESCE(MAX(ordem), 0) + 1 AS o FROM categorias'))?.o ?? 100;
+  await db.run("INSERT INTO categorias (id, nome, cor, icone, natureza, palavras, sistema, ordem) VALUES (?, ?, ?, ?, ?, '[]', 0, ?)", [id, nome, c.cor, c.icone, c.natureza, ordem]);
+  return id;
+}
+
+/** Apaga a categoria. Regras e orçamento dela vão junto; as movimentações voltam para a classificação automática. */
+export async function apagarCategoria(db: Db, id: string): Promise<{ movimentacoes: number }> {
+  if (!ehCategoriaDaPessoa(id)) throw new Error('Esta categoria não pode ser apagada');
+  return db.transacao(async () => {
+    const natureza = (await db.first<{ natureza: Natureza }>('SELECT natureza FROM categorias WHERE id = ?', [id]))?.natureza;
+    const destino = natureza === 'receita' ? 'receita' : 'outros';
+    const r = await db.run("UPDATE movimentacoes SET categoria_id = ?, classificacao = 'auto', atualizada_em = ? WHERE categoria_id = ?", [destino, new Date().toISOString(), id]);
+    await db.run('UPDATE recorrencias SET categoria_id = ? WHERE categoria_id = ?', [destino, id]);
+    await db.run('DELETE FROM categorias WHERE id = ?', [id]);
+    await reclassificar(db);
+    return { movimentacoes: r.changes };
+  });
 }
 
 export { normalizar };

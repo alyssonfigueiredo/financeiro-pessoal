@@ -79,6 +79,8 @@ function ComDados() {
           <Stack.Screen name="orcamentos" options={{ presentation: 'modal' }} />
           <Stack.Screen name="meta" options={{ presentation: 'modal' }} />
           <Stack.Screen name="privacidade" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="regras" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="categorias" options={{ presentation: 'modal' }} />
         </Stack>
       </ProvedorSync>
     </Trava>

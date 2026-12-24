@@ -40,7 +40,7 @@ export interface Anterior extends Classificado {
 export interface Contexto {
   categorias: { id: string; palavras: string[] }[];
   /** Regras que a pessoa ensinou corrigindo uma movimentação. Chave: descrição normalizada. */
-  regras: Map<string, { categoria: string; natureza: Natureza | null }>;
+  regras: Map<string, { categoria: string; natureza: Natureza | null; contem?: boolean }>;
   /** Nome do titular, para reconhecer Pix/TED para si mesmo. */
   nomeTitular?: string | null;
   /** Cada parcela conta como despesa no mês da fatura em que aparece. */
@@ -189,7 +189,14 @@ export function classificarAuto(m: MovClassificavel, ctx: Contexto): Classificad
 /** Classificação final: a regra que a pessoa ensinou (mesma descrição) vence a automática. */
 export function classificar(m: MovClassificavel, ctx: Contexto): Classificado & { porRegra: boolean } {
   const auto = classificarAuto(m, ctx);
-  const regra = ctx.regras.get(normalizar(m.descricao));
+  const d = normalizar(m.descricao);
+  let regra = ctx.regras.get(d);
+  if (!regra) {
+    // Regra por trecho: vale a mais específica (o trecho mais longo que aparece na descrição).
+    let melhor = '';
+    for (const [k, r] of ctx.regras) if (r.contem && k.length > melhor.length && d.includes(k)) melhor = k;
+    if (melhor) regra = ctx.regras.get(melhor);
+  }
   if (!regra) return { ...auto, porRegra: false };
   const natureza: Natureza = regra.natureza ?? (regra.categoria in NEUTRAS ? 'neutro' : m.valor < 0 ? 'despesa' : auto.natureza === 'neutro' ? 'neutro' : 'receita');
   const motivo = natureza === 'neutro' ? (NEUTRAS[regra.categoria] ?? auto.motivo ?? 'transferencia') : null;

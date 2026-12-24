@@ -189,6 +189,14 @@ ALTER TABLE contas ADD COLUMN motivo_revisao TEXT;
 CREATE INDEX mov_desc ON movimentacoes (descricao_norm);
 `,
   },
+  {
+    versao: 3,
+    nome: 'regra por trecho da descrição',
+    sql: `
+-- 'igual': a descrição inteira bate. 'contem': basta o trecho aparecer na descrição.
+ALTER TABLE regras ADD COLUMN modo TEXT NOT NULL DEFAULT 'igual';
+`,
+  },
 ];
 
 export const VERSAO_ESQUEMA = MIGRACOES[MIGRACOES.length - 1].versao;
