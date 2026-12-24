@@ -296,6 +296,7 @@ async function escolherFoto(arquivo) {
   } catch { avisar('Não consegui abrir essa imagem. Tente outra foto.'); }
   finally { URL.revokeObjectURL(url); }
 }
+let investVirado = false;   // cartão de investimentos mostrando o verso (valor por instituição)
 function telaInicio() {
   const r = resumoMes(mesAtual);
   const anterior = resumoMes(somarMes(mesAtual, -1));
@@ -330,9 +331,11 @@ function telaInicio() {
   const saldosHtml = comSaldo.map(c => `<button type="button" class="cc" data-conta="${esc(c.id)}" aria-label="Ver movimentações de ${esc(c.name)}">
       <span class="cc-nome">${esc(c.name)}</span><span class="cc-tipo">${esc(c.type || 'Conta')}</span>
       <span class="cc-rot">Saldo em conta${c.saldoEm ? ' · ' + dataCurta(c.saldoEm) : ''}</span><span class="cc-val"><span class="dinheiro">${fmt(c.saldoBanco)}</span></span></button>`).join('') +
-    (invest.length ? `<button type="button" class="cc" id="card-invest" aria-label="Ver investimentos por instituição">
-      <span class="cc-nome">Investimentos</span><span class="cc-tipo">${invest.length === 1 ? esc(invest[0].nome) : invest.length + ' instituições'}</span>
-      <span class="cc-rot">Total investido</span><span class="cc-val"><span class="dinheiro">${fmt(totalInvest)}</span></span></button>` : '');
+    (invest.length ? `<button type="button" class="cc${investVirado ? ' virado' : ''}" id="card-invest" aria-expanded="${investVirado}" aria-label="Investimentos: toque para ${investVirado ? 'ver o total' : 'ver onde está cada valor'}">
+      <span class="cc-frente"><span class="cc-nome">Investimentos</span><span class="cc-tipo">${invest.length === 1 ? esc(invest[0].nome) : invest.length + ' instituições · toque para ver'}</span>
+      <span class="cc-rot">Total investido</span><span class="cc-val"><span class="dinheiro">${fmt(totalInvest)}</span></span></span>
+      <span class="cc-verso"><span class="cc-tipo">Onde está</span>${[...invest].sort((a, b) => b.saldo - a.saldo).map(i => `<span class="cc-linha"><span>${esc(i.nome)}</span><span class="dinheiro">${fmt(i.saldo)}</span></span>`).join('')}
+      <span class="cc-linha total"><span>Total${invest[0].em ? ' · ' + dataCurta(invest[0].em) : ''}</span><span class="dinheiro">${fmt(totalInvest)}</span></span></span></button>` : '');
   const recentes = [...r.doMes]
     .sort((a,b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)))
     .slice(0, 4);

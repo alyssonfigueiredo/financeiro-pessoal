@@ -99,9 +99,15 @@ function render() {
         avisar('A sincronização terminou, mas o banco não informou saldo de nenhuma conta. Veja o detalhe em Você, Bancos e sincronização.');
       render();
     });
-    $('#card-invest')?.addEventListener('click', () => avisar('Investimentos por instituição: ' +
-      (dados.investimentos || []).map(i => i.nome + ' ' + fmt(i.saldo)).join('; ') +
-      '. É o saldo líquido que o banco informou na última sincronização; não entra em receita nem despesa.'));
+    // Toque vira o cartão: frente com o total, verso com o valor em cada instituição.
+    $('#card-invest')?.addEventListener('click', ev => {
+      const c = ev.currentTarget;
+      investVirado = !investVirado;
+      c.classList.remove('girando'); void c.offsetWidth; c.classList.add('girando');
+      setTimeout(() => { c.classList.toggle('virado', investVirado); c.setAttribute('aria-expanded', investVirado);
+        c.setAttribute('aria-label', 'Investimentos: toque para ' + (investVirado ? 'ver o total' : 'ver onde está cada valor')); },
+        matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 160);
+    });
     document.querySelectorAll('.conta-card.clicavel[data-conta], .cc[data-conta]').forEach(el =>
       el.addEventListener('click', () => {
         filtros = { busca:'', kind:'', category:'', account: el.dataset.conta };

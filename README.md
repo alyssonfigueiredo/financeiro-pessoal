@@ -429,6 +429,8 @@ sozinha, e tocar duas vezes em Dividir não lança o gasto em dobro.
 - **Parcelas do cartão**: em Você, Automações e alertas, a opção "Contar
   cada parcela do cartão no mês da fatura" faz toda parcela entrar como
   despesa do mês em que aparece. Vem desligada, como era antes.
+- **Investimentos por instituição** (v2.0.34): tocar no cartão de investimentos
+  vira o cartão e mostra quanto está em cada lugar; outro toque volta ao total.
 - **Saldos sem depender de toque** (v2.0.33): se o servidor ainda não tem saldo do
   banco ao abrir, o app sincroniza sozinho; se mesmo assim não vier, aparece um
   cartão "Saldo das contas" para buscar na hora e ver o motivo.

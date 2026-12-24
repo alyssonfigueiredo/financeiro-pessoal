@@ -349,6 +349,14 @@ details.cat>summary .item-fim small{display:block;margin-top:3px}
   background:repeating-linear-gradient(115deg,rgba(255,255,255,.07) 0 14px,transparent 14px 34px);-webkit-mask-image:linear-gradient(90deg,transparent,#000);mask-image:linear-gradient(90deg,transparent,#000)}
 .cc:nth-child(2n){border-color:transparent;color:#0b0e08;background:linear-gradient(135deg,#d6fc52,#3fe6a6)}
 .cc.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--acc-text)}
+.cc-frente,.cc-verso{display:flex;flex-direction:column;flex:1;text-align:left}
+.cc-verso,.cc.virado .cc-frente{display:none}.cc.virado .cc-verso{display:flex}
+.cc-linha{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0;font-size:15px;border-bottom:1px solid color-mix(in srgb,currentColor 16%,transparent)}
+.cc-linha>span:first-child{overflow-wrap:anywhere}.cc-linha .dinheiro{font-weight:650;white-space:nowrap}
+.cc-linha.total{border-bottom:0;margin-top:auto;font-weight:700}
+.cc.girando{animation:cc-gira .32s ease}
+@keyframes cc-gira{0%{transform:rotateY(0)}50%{transform:rotateY(90deg)}100%{transform:rotateY(0)}}
+@media (prefers-reduced-motion:reduce){.cc.girando{animation:none}}
 .cc-nome{font-size:17px;font-weight:650;letter-spacing:-.01em;overflow-wrap:anywhere}
 .cc-tipo{font-size:13px;opacity:.74}
 .cc-rot{margin-top:auto;padding-top:26px;font-size:13px;opacity:.74}
