@@ -1,6 +1,7 @@
 import type { Db, MotivoNeutro, Natureza } from '../db/tipos';
+import { diasEntre } from '../datas';
 import { normalizar } from '../texto';
-import { classificar, ehParDebitoCredito, extrairParcela, pareceTransferencia, raizDescricao, type Anterior, type Contexto, type MovClassificavel } from './regras';
+import { classificar, ehDevolucao, ehParDebitoCredito, extrairParcela, pareceTransferencia, raizDescricao, type Anterior, type Contexto, type MovClassificavel } from './regras';
 
 interface Linha {
   id: string;
@@ -111,6 +112,17 @@ export async function reclassificar(db: Db): Promise<ResultadoReclassificacao> {
     }
   }
 
+  // Devolução em conta anula o débito que ela devolve: mesmo valor, mesma conta, até 30 dias
+  // antes. Sem isso o gasto devolvido continuaria contando como despesa.
+  const devolvidos = new Set<string>();
+  for (const credito of automaticas) {
+    if (credito.valor_centavos <= 0 || credito.eh_cartao === 1 || emPar.has(credito.id) || !ehDevolucao({ descricao: credito.descricao, operacao: credito.operacao })) continue;
+    const cand = (porValor.get(credito.valor_centavos) ?? []).filter(
+      (x) => x.valor_centavos < 0 && x.conta_id === credito.conta_id && !emPar.has(x.id) && !devolvidos.has(x.id) && (x.classificacao === 'auto' || x.classificacao === 'regra') && x.data <= credito.data && diasEntre(x.data, credito.data) <= 30,
+    );
+    if (cand.length) devolvidos.add(cand[cand.length - 1].id); // o mais recente antes da devolução
+  }
+
   let mudaram = 0;
   const agora = new Date().toISOString();
   await db.transacao(async () => {
@@ -125,6 +137,10 @@ export async function reclassificar(db: Db): Promise<ResultadoReclassificacao> {
         categoria = fatura ? 'cartao' : 'transferencia';
         natureza = 'neutro';
         motivo = fatura ? 'fatura' : 'transferencia';
+      }
+      if (devolvidos.has(l.id) && !regraManda) {
+        natureza = 'neutro';
+        motivo = 'estorno';
       }
       const classificacao = regraManda ? 'regra' : 'auto';
       estado.set(l.id, { categoria, natureza, motivo, manual: false });

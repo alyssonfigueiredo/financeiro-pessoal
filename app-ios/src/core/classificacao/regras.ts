@@ -118,6 +118,11 @@ export function ehParDebitoCredito(debito: Pick<MovClassificavel, 'valor' | 'con
 
 const neutro = (categoria: string, motivo: MotivoNeutro): Classificado => ({ categoria, natureza: 'neutro', motivo });
 
+/** Estorno, devolução (inclusive "Devol Recebida PIX") ou reembolso: dinheiro que volta, não receita. */
+export function ehDevolucao(m: Pick<MovClassificavel, 'descricao' | 'operacao'>): boolean {
+  return (m.operacao ?? '').toUpperCase() === 'ESTORNO' || /estorno|\bdevol|reembolso/.test(normalizar(m.descricao));
+}
+
 /** Classificação automática, só com regras gerais. */
 export function classificarAuto(m: MovClassificavel, ctx: Contexto): Classificado {
   const d = normalizar(m.descricao);
@@ -154,10 +159,13 @@ export function classificarAuto(m: MovClassificavel, ctx: Contexto): Classificad
   }
   // Pix/TED para a própria pessoa, pelo nome do titular, é giro entre contas próprias.
   const partesNome = normalizar(ctx.nomeTitular).split(/[^a-z0-9]+/).filter((x) => x.length >= 3);
-  if (partesNome.length >= 2 && /\b(pix|ted|doc|transferencia)\b/.test(d) && partesNome.every((x) => d.includes(x))) {
+  // Banco costuma cortar a descrição ("PIX Recebido de Fulano Beltrano d..."): bastam o nome
+  // e o segundo nome, juntos e nessa ordem, ou todas as partes em qualquer ordem.
+  const doisPrimeiros = partesNome.length >= 2 && d.includes(partesNome[0] + ' ' + partesNome[1]);
+  if (partesNome.length >= 2 && /\b(pix|ted|doc|transferencia)\b/.test(d) && (doisPrimeiros || partesNome.every((x) => d.includes(x)))) {
     return neutro('transferencia', 'transferencia');
   }
-  if ((op === 'ESTORNO' || /estorno|devolucao|reembolso/.test(d)) && m.valor > 0) return neutro('cartao', 'estorno');
+  if (m.valor > 0 && ehDevolucao(m)) return neutro('cartao', 'estorno');
   // Crédito no cartão é pagamento de fatura ou ajuste: nunca receita.
   if (m.ehCartao && m.valor > 0) return neutro('cartao', 'fatura');
   if (m.ehCartao && m.valor < 0) {

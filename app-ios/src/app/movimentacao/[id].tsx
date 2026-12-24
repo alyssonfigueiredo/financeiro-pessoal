@@ -100,6 +100,13 @@ export default function Movimentacao() {
   const q = useConsulta((d) => movimentacao(d, id), [id]);
   const { db, avisar } = useDados();
   const [corrigindo, setCorrigindo] = useState(false);
+  const atalho = (categoria: string, ensinar: boolean, feito: string) =>
+    void corrigir(db, id, categoria, 'neutro', ensinar)
+      .then(async (r) => {
+        await avisar();
+        setRecado(feito + (r.outras > 0 ? ' Mais ' + r.outras + (r.outras === 1 ? ' parecida mudou' : ' parecidas mudaram') + ' junto.' : ''));
+      })
+      .catch(() => setRecado('Não foi possível marcar. Tente de novo.'));
   const [recado, setRecado] = useState<string | null>(null);
   return (
     <Tela titulo="Movimentação" semNav direita={<Botao texto="Fechar" tipo="secundario" aoTocar={() => router.back()} />}>
@@ -149,18 +156,13 @@ export default function Movimentacao() {
               ) : (
                 <>
                   <Botao texto="Corrigir categoria" tipo="secundario" icone="lapis" aoTocar={() => { setRecado(null); setCorrigindo(true); }} />
-                  {m.valor_centavos < 0 && m.categoria_id !== 'a-receber' ? (
-                    <Botao
-                      texto="É gasto de outra pessoa"
-                      tipo="secundario"
-                      icone="pessoas"
-                      aoTocar={() =>
-                        void corrigir(db, m.id, 'a-receber', 'neutro', false)
-                          .then(avisar)
-                          .then(() => setRecado('Marcada como gasto de outra pessoa: não conta mais nas suas despesas.'))
-                          .catch(() => setRecado('Não foi possível marcar. Tente de novo.'))
-                      }
-                    />
+                  {m.valor_centavos < 0 && m.categoria_id !== 'a-receber' ? <Botao texto="É gasto de outra pessoa" tipo="secundario" icone="pessoas" aoTocar={() => atalho('a-receber', false, 'Marcada como gasto de outra pessoa: não conta mais nas suas despesas.')} /> : null}
+                  {m.valor_centavos > 0 && m.natureza === 'receita' ? (
+                    <>
+                      <T v="pequeno">Não é receita? Um toque resolve, e vale para as outras com a mesma descrição:</T>
+                      <Botao texto="É dinheiro meu, de outra conta minha" tipo="secundario" icone="neutro" aoTocar={() => atalho('transferencia', true, 'Marcada como transferência entre suas contas: não conta como receita.')} />
+                      <Botao texto="É reembolso ou devolução de alguém" tipo="secundario" icone="pessoas" aoTocar={() => atalho('a-receber', true, 'Marcada como reembolso: não conta como receita.')} />
+                    </>
                   ) : null}
                 </>
               )}

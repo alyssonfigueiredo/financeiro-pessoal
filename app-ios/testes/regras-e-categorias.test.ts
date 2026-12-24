@@ -127,3 +127,47 @@ describe('categorias da pessoa', () => {
     expect(ICONES_CATEGORIA.filter((i) => !(i in ICONES))).toEqual([]);
   });
 });
+
+describe('entradas que não são receita', () => {
+  async function cenario() {
+    const db = bancoDeTeste();
+    await migrar(db);
+    await garantirCategorias(db);
+    const p = new PluggyDeTeste();
+    p.itens.set('i', { id: 'i', status: 'UPDATED', connector: { name: 'Banco' } });
+    p.contasPorItem.set('i', [{ id: 'a', type: 'BANK', number: '1', name: 'Conta', balance: 0, itemId: 'i', owner: 'FULANO BELTRANO DE SOUZA LIMA' }]);
+    p.txs.set('a', [
+      tx({ id: 'e1', description: 'PIX Recebido de Fulano Beltrano d...', amount: 28000, date: '2026-12-01T15:00:00.000Z' }),
+      tx({ id: 'e2', description: 'PIX Recebido de Fulano Pereira', amount: 500, date: '2026-12-02T15:00:00.000Z' }),
+      tx({ id: 's1', description: 'PIX Enviado para Ciclano Souza', amount: -8500, date: '2026-12-09T15:00:00.000Z' }),
+      tx({ id: 's2', description: 'PIX Enviado para Ciclano Souza', amount: -8500, date: '2026-10-01T15:00:00.000Z' }),
+      tx({ id: 'd1', description: 'Devol Recebida PIX de Ciclano Souza', amount: 8500, date: '2026-12-11T15:00:00.000Z' }),
+      tx({ id: 'd2', description: 'Devol Recebida PIX de Outra Pessoa', amount: 70, date: '2026-12-12T15:00:00.000Z' }),
+      tx({ id: 'r1', description: 'PIX Recebido de Ciclano Souza', amount: 592, date: '2026-12-10T15:00:00.000Z' }),
+      tx({ id: 'r2', description: 'PIX Recebido de Ciclano Souza', amount: 17922, date: '2026-12-03T15:00:00.000Z' }),
+    ]);
+    await sincronizar(db, p, ['i'], { agora: () => new Date('2026-12-24T15:00:00.000Z'), esperar: async () => {} });
+    const de = async (id: string) => (await db.first<{ natureza: string; motivo_neutro: string | null }>('SELECT natureza, motivo_neutro FROM movimentacoes WHERE id = ?', ['m_' + id]))!;
+    return { db, de };
+  }
+  test('Pix recebido de si mesmo é giro, mesmo com o nome cortado pelo banco; de xará com outro sobrenome, não', async () => {
+    const { de } = await cenario();
+    expect(await de('e1')).toEqual({ natureza: 'neutro', motivo_neutro: 'transferencia' });
+    expect((await de('e2')).natureza).toBe('receita');
+  });
+  test('"Devol Recebida PIX" não é receita e anula o Pix devolvido, que deixa de contar como despesa', async () => {
+    const { de } = await cenario();
+    expect(await de('d1')).toEqual({ natureza: 'neutro', motivo_neutro: 'estorno' });
+    expect(await de('s1')).toEqual({ natureza: 'neutro', motivo_neutro: 'estorno' });
+    // Só o débito próximo é anulado; o de dois meses antes continua despesa. Devolução sem débito igual não anula nada.
+    expect((await de('s2')).natureza).toBe('despesa');
+    expect(await de('d2')).toEqual({ natureza: 'neutro', motivo_neutro: 'estorno' });
+  });
+  test('reembolso de alguém: um toque numa entrada vale para as outras da mesma pessoa', async () => {
+    const { db, de } = await cenario();
+    expect((await de('r1')).natureza).toBe('receita');
+    expect((await corrigir(db, 'm_r1', 'a-receber', 'neutro', true)).outras).toBe(1);
+    expect(await de('r2')).toEqual({ natureza: 'neutro', motivo_neutro: 'terceiro' });
+  });
+});
+
