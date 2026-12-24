@@ -34,13 +34,27 @@ npx expo export -p web && node ferramentas/conferir-web.mjs
 
 ## Rodar no iPhone
 
-Precisa de build de desenvolvimento (Keychain com biometria não funciona no Expo Go), feito com EAS e conta Apple Developer paga:
+Precisa de build de desenvolvimento (Keychain com biometria não funciona no Expo Go), feito com EAS e conta Apple Developer paga. Os perfis estão em `eas.json`. No seu computador, dentro de `app-ios/`:
+
+```bash
+npx eas-cli login
+```
+
+```bash
+npx eas-cli device:create
+```
 
 ```bash
 npx eas-cli build --profile development --platform ios
 ```
 
-Antes disso, defina `ios.bundleIdentifier` em `app.json`. Publicação na App Store depende de autorização do dono do projeto e da Pluggy.
+O primeiro build pergunta o identificador do app (bundle identifier) e grava em `app.json`. Depois de instalar pelo link que o EAS mostra:
+
+```bash
+npx expo start --dev-client
+```
+
+Publicação na App Store depende de autorização do dono do projeto e da Pluggy.
 
 ## O que ainda não existe
 
