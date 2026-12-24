@@ -19,6 +19,8 @@ export interface LinhaMov {
   descricao: string;
   contraparte: string | null;
   valor_centavos: number;
+  /** Gasto dividido: só a parte da pessoa. Nulo quando o valor inteiro é dela. */
+  parte_centavos: number | null;
   natureza: Natureza;
   motivo_neutro: MotivoNeutro | null;
   categoria_id: string;
@@ -36,12 +38,14 @@ export interface LinhaMov {
 
 const SELECT_MOV = `
   SELECT m.id, m.conta_id, c.nome AS conta_nome, c.tipo AS conta_tipo, m.data, m.descricao, m.contraparte,
-         m.valor_centavos, m.natureza, m.motivo_neutro, m.categoria_id, k.nome AS categoria_nome,
+         m.valor_centavos, m.parte_centavos, m.natureza, m.motivo_neutro, m.categoria_id, k.nome AS categoria_nome,
          k.cor AS categoria_cor, k.icone AS categoria_icone, m.origem, m.classificacao, m.status,
          m.parcela_num, m.parcela_total, m.data_compra, c.no_total
     FROM movimentacoes m
     JOIN contas c ON c.id = m.conta_id
     JOIN categorias k ON k.id = m.categoria_id`;
+/** O que conta para a pessoa: a parte dela num gasto dividido, senão o valor inteiro. */
+export const VALOR_MEU = 'COALESCE(m.parte_centavos, m.valor_centavos)';
 const ORDEM_MOV = ' ORDER BY m.data DESC, m.id DESC';
 
 /* ---------- meses ---------- */
@@ -67,7 +71,7 @@ export interface ResumoMes {
 export async function resumoMes(db: Db, ym: string): Promise<ResumoMes> {
   const l = await db.first<{ receitas: number | null; despesas: number | null; qr: number; qd: number; qn: number }>(
     `SELECT SUM(CASE WHEN m.natureza = 'receita' THEN m.valor_centavos END) AS receitas,
-            -SUM(CASE WHEN m.natureza = 'despesa' THEN m.valor_centavos END) AS despesas,
+            -SUM(CASE WHEN m.natureza = 'despesa' THEN ${VALOR_MEU} END) AS despesas,
             COUNT(CASE WHEN m.natureza = 'receita' THEN 1 END) AS qr,
             COUNT(CASE WHEN m.natureza = 'despesa' THEN 1 END) AS qd,
             COUNT(CASE WHEN m.natureza = 'neutro' THEN 1 END) AS qn
@@ -90,7 +94,7 @@ export interface PontoCurva {
 /** Gasto acumulado dia a dia. Dias depois de `ate` (hoje, no mês corrente) não entram. */
 export async function curvaGastoAcumulado(db: Db, ym: string, ate?: string): Promise<PontoCurva[]> {
   const linhas = await db.all<{ data: string; total: number }>(
-    `SELECT m.data, -SUM(m.valor_centavos) AS total
+    `SELECT m.data, -SUM(${VALOR_MEU}) AS total
        FROM movimentacoes m JOIN contas c ON c.id = m.conta_id
       WHERE ${NO_TOTAL} AND m.natureza = 'despesa' AND substr(m.data, 1, 7) = ?
       GROUP BY m.data`,
@@ -127,7 +131,7 @@ export async function gastosPorCategoria(db: Db, ym: string): Promise<GastoCateg
        FROM categorias k
        LEFT JOIN orcamentos o ON o.categoria_id = k.id
        LEFT JOIN (
-         SELECT m.categoria_id, -SUM(m.valor_centavos) AS gasto, COUNT(*) AS qtd
+         SELECT m.categoria_id, -SUM(${VALOR_MEU}) AS gasto, COUNT(*) AS qtd
            FROM movimentacoes m JOIN contas c ON c.id = m.conta_id
           WHERE ${NO_TOTAL} AND m.natureza = 'despesa' AND substr(m.data, 1, 7) = ?
           GROUP BY m.categoria_id
@@ -136,6 +140,34 @@ export async function gastosPorCategoria(db: Db, ym: string): Promise<GastoCateg
       ORDER BY gasto DESC, k.ordem`,
     [ym],
   );
+}
+
+export interface MesHistorico {
+  mes: string;
+  receitas: number;
+  despesas: number;
+}
+/** Entradas e saídas dos últimos `n` meses até `ym`, do mais antigo para o mais novo. Mês sem nada vem zerado. */
+export async function historicoMeses(db: Db, ym: string, n = 6): Promise<MesHistorico[]> {
+  const meses = Array.from({ length: n }, (_, i) => somarMes(ym, i - n + 1));
+  const linhas = await db.all<{ mes: string; receitas: number | null; despesas: number | null }>(
+    `SELECT substr(m.data, 1, 7) AS mes,
+            SUM(CASE WHEN m.natureza = 'receita' THEN m.valor_centavos END) AS receitas,
+            -SUM(CASE WHEN m.natureza = 'despesa' THEN ${VALOR_MEU} END) AS despesas
+       FROM movimentacoes m JOIN contas c ON c.id = m.conta_id
+      WHERE ${NO_TOTAL} AND substr(m.data, 1, 7) >= ? AND substr(m.data, 1, 7) <= ?
+      GROUP BY 1`,
+    [meses[0], ym],
+  );
+  return meses.map((mes) => {
+    const l = linhas.find((x) => x.mes === mes);
+    return { mes, receitas: l?.receitas ?? 0, despesas: l?.despesas ?? 0 };
+  });
+}
+
+/** As maiores saídas do mês que contam como despesa, pela parte da pessoa. */
+export async function maioresGastos(db: Db, ym: string, limite = 8): Promise<LinhaMov[]> {
+  return db.all<LinhaMov>(SELECT_MOV + ` WHERE ${NO_TOTAL} AND m.natureza = 'despesa' AND m.valor_centavos < 0 AND substr(m.data, 1, 7) = ? ORDER BY ${VALOR_MEU} ASC, m.id LIMIT ?`, [ym, limite]);
 }
 
 /* ---------- contas ---------- */
@@ -282,8 +314,14 @@ export async function composicao(db: Db, p: PedidoComposicao): Promise<Composica
     if (p.mes) { onde.push('substr(m.data, 1, 7) = ?'); params.push(p.mes); }
   }
   const itens = await db.all<LinhaMov>(SELECT_MOV + ' WHERE ' + onde.join(' AND ') + ORDEM_MOV, params);
-  const total = sinal * itens.reduce((s, m) => s + m.valor_centavos, 0);
+  const meu = p.tipo === 'despesas' || p.tipo === 'categoria';
+  const total = sinal * itens.reduce((s, m) => s + (meu ? (m.parte_centavos ?? m.valor_centavos) : m.valor_centavos), 0);
   return { total: total === 0 ? 0 : total, itens };
+}
+
+/** Despesas de um período, da mais recente para a mais antiga (modo viagem). */
+export async function despesasNoPeriodo(db: Db, de: string, ate: string): Promise<LinhaMov[]> {
+  return db.all<LinhaMov>(SELECT_MOV + ` WHERE ${NO_TOTAL} AND m.natureza = 'despesa' AND m.data >= ? AND m.data <= ?` + ORDEM_MOV, [de, ate]);
 }
 
 /* ---------- cartões ---------- */

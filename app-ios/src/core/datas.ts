@@ -71,3 +71,18 @@ export function horaDe(instante: string): string {
   const d = new Date(instante);
   return dois(d.getHours()) + ':' + dois(d.getMinutes());
 }
+
+/** "24/12/2026", "24/12/26" ou "24/12" (ano corrente) vira ISO. Nulo se não for uma data que existe. */
+export function lerData(texto: string, hoje = hojeISO()): string | null {
+  const m = texto.trim().match(/^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2}|\d{4}))?$/);
+  if (!m) return null;
+  const ano = m[3] ? (m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])) : Number(hoje.slice(0, 4));
+  const iso = ano + '-' + dois(Number(m[2])) + '-' + dois(Number(m[1]));
+  const d = dataLocal(iso);
+  return d.getFullYear() === ano && d.getMonth() + 1 === Number(m[2]) && d.getDate() === Number(m[1]) ? iso : null;
+}
+/** ISO vira "24/12/2026", para preencher campo de data. */
+export function dataCampo(iso: string): string {
+  const { ano, mes, dia } = partes(iso);
+  return dois(dia) + '/' + dois(mes) + '/' + ano;
+}

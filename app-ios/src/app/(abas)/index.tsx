@@ -9,6 +9,8 @@ import { useSync } from '@/dados/Sincronizacao';
 import { cor, raio } from '@/tema/cores';
 import { Icone } from '@/ui/Icone';
 import { Barra, Botao, Cartao, Etiqueta, Ladrilho, Leitura, Secao, T, Tela, Valor, ValorGrande, Vazio, useOculto } from '@/ui/base';
+import { listarDivisoes, saldosPorPessoa } from '@/core/divisao';
+import { resumoViagem, viagemAtiva } from '@/core/viagem';
 import { CurvaAcumulada, FaixaEstado, LinhaMovimentacao, SeletorMes, useMes } from '@/ui/pecas';
 
 const TIPO_CONTA = { conta: 'Conta', cartao: 'Fatura atual', investimento: 'Investido', manual: 'Dinheiro' } as const;
@@ -28,6 +30,11 @@ export default function Inicio() {
       contas: await listarContas(d),
       totais: await totaisContas(d),
       recentes: await listarMovimentacoes(d, { mes, limite: 5 }),
+      aReceber: saldosPorPessoa(await listarDivisoes(d)),
+      viagem: await (async () => {
+        const v = await viagemAtiva(d);
+        return v ? { v, r: await resumoViagem(d, v, hoje) } : null;
+      })(),
     }),
     [mes, hoje],
   );
@@ -58,9 +65,10 @@ export default function Inicio() {
         </Pressable>
       </View>
       <FaixaEstado />
+      <Botao texto="Lançar" tipo="secundario" icone="mais" aoTocar={() => router.push('/lancar')} />
 
       <Leitura q={q}>
-        {({ resumo, curva, categorias, contas, totais, recentes }) => {
+        {({ resumo, curva, categorias, contas, totais, recentes, aReceber, viagem }) => {
           const semNada = contas.length === 0 && resumo.qtdReceitas + resumo.qtdDespesas + resumo.qtdNeutros === 0 && (meses.dados?.length ?? 0) === 0;
           if (semNada) {
             return (
@@ -142,6 +150,28 @@ export default function Inicio() {
                 </Cartao>
               ))}
 
+              {viagem ? (
+                <Cartao rotulo={'Viagem ' + viagem.v.destino + '. Abre o modo viagem'} aoTocar={() => router.push('/viagem')} style={viagem.r.restante !== null && viagem.r.restante < 0 ? { borderColor: cor.neg } : undefined}>
+                  <T v="rotulo">Viagem: {viagem.v.destino}</T>
+                  <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+                    <Valor c={viagem.r.gasto} />
+                    <T v="pequeno">
+                      {viagem.r.restante === null ? 'gastos no período' : viagem.r.restante < 0 ? 'gastos: teto estourado' : oculto ? 'gastos' : 'gastos · restam ' + dinheiro(viagem.r.restante)}
+                    </T>
+                  </View>
+                  {viagem.v.teto_total_centavos ? <Barra parte={viagem.r.gasto} total={viagem.v.teto_total_centavos} tinta={viagem.r.restante! < 0 ? cor.neg : cor.destaque} /> : null}
+                </Cartao>
+              ) : null}
+              {aReceber.length > 0 ? (
+                <Cartao rotulo="A receber de gastos divididos. Abre as divisões" aoTocar={() => router.push('/divisoes')}>
+                  <T v="rotulo">A receber de gastos divididos</T>
+                  <Valor c={aReceber.reduce((t, x) => t + x.deve_centavos, 0)} />
+                  <T v="pequeno" numberOfLines={1}>
+                    {aReceber.map((x) => x.pessoa.split(' ')[0]).join(', ')}
+                  </T>
+                </Cartao>
+              ) : null}
+
               {contas.length > 0 ? (
                 <Secao titulo="Contas" acao="Gerenciar" aoTocar={() => router.push('/contas')}>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingRight: 4 }} style={{ marginHorizontal: -16, paddingHorizontal: 16 }}>
@@ -175,7 +205,7 @@ export default function Inicio() {
               ) : null}
 
               {categorias.length > 0 ? (
-                <Secao titulo="Para onde foi" acao="Orçamentos" aoTocar={() => router.push('/planejamento')}>
+                <Secao titulo="Para onde foi" acao="Ver gastos" aoTocar={() => router.push('/gastos')}>
                   <Cartao>
                     {categorias.slice(0, 5).map((k) => (
                       <Pressable

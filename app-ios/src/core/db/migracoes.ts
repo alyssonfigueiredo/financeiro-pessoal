@@ -237,6 +237,30 @@ UPDATE regras SET contraparte = sentido || '||' || COALESCE(replace(replace(repl
  WHERE sentido <> '' OR valores IS NOT NULL;
 `,
   },
+  {
+    versao: 8,
+    nome: 'divisão conta só a minha parte; modo viagem',
+    sql: `
+-- Gasto dividido: a parte que é da pessoa, com o mesmo sinal do valor. Nulo: o valor inteiro é dela.
+ALTER TABLE movimentacoes ADD COLUMN parte_centavos INTEGER;
+ALTER TABLE divisao_partes ADD COLUMN quitada_em TEXT;
+-- Movimentação (Pix recebido) que quitou a parte, quando a baixa veio do extrato.
+ALTER TABLE divisao_partes ADD COLUMN mov_quitacao_id TEXT;
+
+CREATE TABLE viagens (
+  id TEXT PRIMARY KEY NOT NULL,
+  destino TEXT NOT NULL,
+  inicio TEXT NOT NULL,
+  fim TEXT NOT NULL,
+  teto_total_centavos INTEGER,
+  teto_diario_centavos INTEGER,
+  -- Quantos centavos de real vale uma unidade da moeda de lá. Informado pela pessoa.
+  cambio_centavos INTEGER,
+  ativa INTEGER NOT NULL DEFAULT 0,
+  criada_em TEXT NOT NULL
+);
+`,
+  },
 ];
 
 export const VERSAO_ESQUEMA = MIGRACOES[MIGRACOES.length - 1].versao;

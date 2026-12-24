@@ -6,9 +6,13 @@ import { TRECHO_MINIMO, corrigir } from '@/core/classificacao/aplicar';
 import { listarCategorias, movimentacao, type LinhaCategoria } from '@/core/consultas';
 import type { Natureza } from '@/core/db/tipos';
 import { dataPorExtenso } from '@/core/datas';
+import { dinheiro } from '@/core/dinheiro';
+import { dividir, divisaoDaMovimentacao, repartir } from '@/core/divisao';
+import { apagarLancamento } from '@/core/manual';
 import { descricaoBonita } from '@/core/texto';
 import { useConsulta, useDados } from '@/dados/Provedor';
 import { cor } from '@/tema/cores';
+import { CartaoDivisao } from '@/ui/Divisoes';
 import { EscolhaCategoria } from '@/ui/EscolhaCategoria';
 import { Botao, Campo, Cartao, Etiqueta, Ladrilho, Leitura, T, Tela, ValorGrande, Vazio } from '@/ui/base';
 
@@ -95,11 +99,63 @@ function Corrigir({ id, atual, natureza, descricao, aoFechar }: { id: string; at
   );
 }
 
+/** Divide o gasto em partes iguais com quem não usa o app. */
+function Dividir({ id, total, aoFechar }: { id: string; total: number; aoFechar: (recado: string | null) => void }) {
+  const { db, avisar } = useDados();
+  const [nomes, setNomes] = useState('');
+  const [euEntro, setEuEntro] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const lista = nomes.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
+  const previa = lista.length ? repartir(total, lista.length, euEntro) : null;
+  const salvar = async () => {
+    setOcupado(true);
+    setErro(null);
+    try {
+      const d = await dividir(db, id, lista, euEntro);
+      await avisar();
+      aoFechar('Dividido. Nos seus totais passa a contar só a sua parte: ' + dinheiro(d.minha_centavos) + '.');
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : String(e));
+      setOcupado(false);
+    }
+  };
+  return (
+    <Cartao style={{ gap: 14 }}>
+      <T v="forte">Dividir com outras pessoas</T>
+      <Campo rotulo="Com quem" value={nomes} onChangeText={setNomes} placeholder="ex.: Ana, Bruno" ajuda="Separe os nomes com vírgula. Partes iguais." />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <T v="forte">Eu também entro na conta</T>
+          <T v="pequeno">Desligado: o gasto é todo dos outros e eles devolvem tudo.</T>
+        </View>
+        <Switch value={euEntro} onValueChange={setEuEntro} accessibilityLabel="Eu também entro na conta" trackColor={{ true: cor.destaque, false: cor.s3 }} thumbColor="#fff" />
+      </View>
+      {previa ? (
+        <T v="pequeno">
+          Cada um deve {dinheiro(previa.cadaUm[previa.cadaUm.length - 1])}
+          {previa.cadaUm[0] !== previa.cadaUm[previa.cadaUm.length - 1] ? ' (ou ' + dinheiro(previa.cadaUm[0]) + ', pelo centavo que sobra)' : ''}. Sua parte: {dinheiro(previa.minha)}.
+        </T>
+      ) : null}
+      {erro ? (
+        <T v="pequeno" style={{ color: cor.neg }}>
+          {erro}
+        </T>
+      ) : null}
+      <Botao texto="Dividir" ocupado={ocupado} desativado={lista.length === 0} aoTocar={() => void salvar()} />
+      <Botao texto="Cancelar" tipo="secundario" desativado={ocupado} aoTocar={() => aoFechar(null)} />
+    </Cartao>
+  );
+}
+
 export default function Movimentacao() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const q = useConsulta((d) => movimentacao(d, id), [id]);
   const { db, avisar } = useDados();
   const [corrigindo, setCorrigindo] = useState(false);
+  const div = useConsulta((d) => divisaoDaMovimentacao(d, id), [id]);
+  const [dividindo, setDividindo] = useState(false);
+  const [apagando, setApagando] = useState(false);
   const atalho = (categoria: string, ensinar: boolean, feito: string) =>
     void corrigir(db, id, categoria, 'neutro', ensinar)
       .then(async (r) => {
@@ -144,6 +200,7 @@ export default function Movimentacao() {
                 {m.contraparte ? <Linha rotulo="Com quem" valor={m.contraparte} /> : null}
                 <Linha rotulo="Descrição do banco" valor={m.descricao} />
                 <Linha rotulo="Origem" valor={ORIGEM[m.origem] ?? m.origem} />
+                {m.parte_centavos !== null ? <Linha rotulo="Sua parte" valor={dinheiro(Math.abs(m.parte_centavos))} /> : null}
                 {m.origem !== 'demo' ? <Linha rotulo="Classificação" valor={CLASSIFICACAO[m.classificacao] ?? m.classificacao} /> : null}
               </Cartao>
               {recado ? (
@@ -151,12 +208,22 @@ export default function Movimentacao() {
                   <T v="forte">{recado}</T>
                 </Cartao>
               ) : null}
+              {div.dados ? <CartaoDivisao d={div.dados} /> : null}
+              {dividindo ? <Dividir id={m.id} total={-m.valor_centavos} aoFechar={(r) => { setDividindo(false); if (r) setRecado(r); }} /> : null}
               {m.origem === 'demo' ? null : corrigindo ? (
                 <Corrigir id={m.id} atual={m.categoria_id} natureza={m.natureza} descricao={m.descricao.toLowerCase()} aoFechar={(r) => { setCorrigindo(false); setRecado(r); }} />
               ) : (
                 <>
                   <Botao texto="Corrigir categoria" tipo="secundario" icone="lapis" aoTocar={() => { setRecado(null); setCorrigindo(true); }} />
                   {m.valor_centavos < 0 && m.categoria_id !== 'a-receber' ? <Botao texto="É gasto de outra pessoa" tipo="secundario" icone="pessoas" aoTocar={() => atalho('a-receber', false, 'Marcada como gasto de outra pessoa: não conta mais nas suas despesas.')} /> : null}
+                  {m.valor_centavos < 0 && m.natureza === 'despesa' && !div.dados && !dividindo ? <Botao texto="Dividir com outras pessoas" tipo="secundario" icone="dividir" aoTocar={() => { setRecado(null); setDividindo(true); }} /> : null}
+                  {m.origem === 'manual' ? (
+                    apagando ? (
+                      <Botao texto="Sim, apagar lançamento" tipo="perigo" icone="lixo" aoTocar={() => void apagarLancamento(db, m.id).then(avisar).then(() => router.back()).catch(() => setRecado('Não foi possível apagar.'))} />
+                    ) : (
+                      <Botao texto="Apagar lançamento" tipo="secundario" icone="lixo" aoTocar={() => setApagando(true)} />
+                    )
+                  ) : null}
                   {m.valor_centavos > 0 && m.natureza === 'receita' ? (
                     <>
                       <T v="pequeno">Não é receita? Um toque resolve, e vale para as outras com a mesma descrição:</T>

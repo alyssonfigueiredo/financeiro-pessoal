@@ -82,6 +82,10 @@ function ComDados() {
           <Stack.Screen name="regras" options={{ presentation: 'modal' }} />
           <Stack.Screen name="contas" options={{ presentation: 'modal' }} />
           <Stack.Screen name="perfil" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="lancar" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="divisoes" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="viagem" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="gastos" options={{ presentation: 'modal' }} />
           <Stack.Screen name="categorias" options={{ presentation: 'modal' }} />
         </Stack>
       </ProvedorSync>

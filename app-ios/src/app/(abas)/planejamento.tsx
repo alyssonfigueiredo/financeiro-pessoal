@@ -5,7 +5,7 @@ import { aporteMensal, gastosPorCategoria, listarMetas, proximosVencimentos, res
 import { dataCurta, diasEntre, rotuloMes } from '@/core/datas';
 import { useConsulta, useDados } from '@/dados/Provedor';
 import { cor } from '@/tema/cores';
-import { Barra, Cartao, Etiqueta, Ladrilho, Leitura, Secao, T, Tela, Valor, Vazio } from '@/ui/base';
+import { Barra, Botao, Cartao, Etiqueta, Ladrilho, Leitura, Secao, T, Tela, Valor, Vazio } from '@/ui/base';
 import { FaixaEstado } from '@/ui/pecas';
 
 export default function Planejamento() {
@@ -108,6 +108,15 @@ export default function Planejamento() {
                     );
                   })
                 )}
+              </Secao>
+
+              <Secao titulo="Ferramentas">
+                <Cartao>
+                  <Botao texto="Gastos por categoria e por mês" tipo="secundario" icone="alvo" aoTocar={() => router.push('/gastos')} />
+                  <Botao texto="Divisões de despesa" tipo="secundario" icone="dividir" aoTocar={() => router.push('/divisoes')} />
+                  <Botao texto="Modo viagem" tipo="secundario" icone="aviao" aoTocar={() => router.push('/viagem')} />
+                  <Botao texto="Lançar à mão" tipo="secundario" icone="mais" aoTocar={() => router.push('/lancar')} />
+                </Cartao>
               </Secao>
 
               <Secao titulo="Próximos 30 dias">

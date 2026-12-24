@@ -9,7 +9,7 @@ import type { Db, Valor } from './db/tipos';
 
 const FORMATO = 'financeiro-pessoal';
 // Ordem em que as tabelas podem ser recriadas sem quebrar referência.
-const TABELAS = ['config', 'conexoes', 'contas', 'cartoes', 'categorias', 'orcamentos', 'movimentacoes', 'regras', 'metas', 'recorrencias', 'divisoes', 'divisao_partes', 'marcas_sync'] as const;
+const TABELAS = ['config', 'conexoes', 'contas', 'cartoes', 'categorias', 'orcamentos', 'movimentacoes', 'regras', 'metas', 'recorrencias', 'divisoes', 'divisao_partes', 'viagens', 'marcas_sync'] as const;
 // Preferências deste aparelho que não viajam na cópia.
 const CONFIG_LOCAL = ['bloqueio', 'tem_credenciais', 'avisos'];
 

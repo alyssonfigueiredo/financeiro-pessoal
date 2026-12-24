@@ -5,6 +5,7 @@ import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop } from 'react-nativ
 
 import type { LinhaMov, PontoCurva } from '@/core/consultas';
 import { dataCurta, diasNoMes, horaDe, rotuloDia, rotuloMesCurto, somarMes } from '@/core/datas';
+import { dinheiro } from '@/core/dinheiro';
 import { descricaoBonita } from '@/core/texto';
 import { useDados } from '@/dados/Provedor';
 import { useSyncOpcional } from '@/dados/Sincronizacao';
@@ -105,7 +106,7 @@ export function FaixaEstado() {
 
 export function LinhaMovimentacao({ m, comData }: { m: LinhaMov; comData?: boolean }) {
   const neutro = m.natureza === 'neutro';
-  const detalhe = [comData ? dataCurta(m.data) : null, m.conta_nome, m.parcela_total ? m.parcela_num + '/' + m.parcela_total : null, neutro ? 'não conta no mês' : null].filter(Boolean).join(' · ');
+  const detalhe = [comData ? dataCurta(m.data) : null, m.parte_centavos !== null && !neutro ? 'sua parte ' + dinheiro(Math.abs(m.parte_centavos)) : null, m.conta_nome, m.parcela_total ? m.parcela_num + '/' + m.parcela_total : null, neutro ? 'não conta no mês' : null].filter(Boolean).join(' · ');
   return (
     <Pressable
       onPress={() => router.push({ pathname: '/movimentacao/[id]', params: { id: m.id } })}

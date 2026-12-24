@@ -124,7 +124,22 @@ const sumir = async (l, espera = 8000) => {
     await pagina.waitForTimeout(100);
   }
 };
-const visivel = (l) => ({ click: async (o) => (await achar(l)).click(o), fill: async (v) => (await achar(l)).fill(v), waitFor: async () => void (await achar(l)), count: () => contar(l) });
+// A posição do elemento à vista pode mudar entre achar e tocar (uma tela saindo
+// do DOM, por exemplo): tenta de novo, achando outra vez, até o prazo.
+const tocarAVista = async (l, o = {}) => {
+  const fim = Date.now() + (o.timeout ?? 8000);
+  for (;;) {
+    const alvo = await achar(l, Math.max(500, fim - Date.now()));
+    try {
+      return await alvo.click({ ...o, timeout: 2000 });
+    } catch (e) {
+      if (Date.now() > fim) throw e;
+    }
+  }
+};
+// Quando a rolagem automática deixa o alvo debaixo da barra de abas flutuante.
+const tocarSobABarra = async (texto) => (await achar(pagina.getByText(texto, { exact: true }))).evaluate((e) => e.click());
+const visivel = (l) => ({ click: (o) => tocarAVista(l, o), fill: async (v) => (await achar(l)).fill(v), waitFor: async () => void (await achar(l)), count: () => contar(l) });
 const ver = (texto) => visivel(pagina.getByText(texto, { exact: false })).waitFor({ timeout: 8000 });
 const tocar = (texto) => visivel(pagina.getByText(texto, { exact: true })).click({ timeout: 8000 });
 const aba = (rotulo) => visivel(pagina.getByRole('tab', { name: rotulo })).click({ timeout: 8000 });
@@ -286,7 +301,7 @@ await confere('contas-do-meu-jeito', async () => {
   await tocar('Fechar');
   await aba('Início');
   await ver('Fora dos totais');
-  await tocar('Gerenciar');
+  await tocarSobABarra('Gerenciar');
   await visivel(pagina.getByRole('switch', { name: 'As compras são minhas: Cartão Teste final 9999' })).click({ timeout: 8000 });
   await ver('As compras deste cartão contam nas suas despesas.');
   await tocar('Fechar');
@@ -358,11 +373,74 @@ await confere('gasto-de-outra-pessoa', async () => {
   await ver('Gasto de outra pessoa.');
   await tocar('Fechar');
 });
+await confere('lancar-manual', async () => {
+  await aba('Início');
+  await tocar('Lançar');
+  await campo('Valor').fill('45,90');
+  await campo('Descrição').fill('Feira de sábado');
+  await tocar('Salvar lançamento');
+  await ver('Escolha uma categoria.');
+  await visivel(pagina.getByRole('radio', { name: 'Mercado' })).click({ timeout: 8000 });
+  await tocar('Salvar lançamento');
+  await sumir(pagina.getByText('Salvar lançamento'));
+  await ver('Feira de Sábado'); // em Últimas movimentações, no Início
+});
+await confere('dividir-gasto', async () => {
+  await tocar('Feira de Sábado');
+  await ver('Lançada por você');
+  await tocar('Dividir com outras pessoas');
+  await campo('Com quem').fill('Ana, Bruno');
+  await ver('Cada um deve R$ 15,30. Sua parte: R$ 15,30.');
+  await tocar('Dividir');
+  await ver('Dividido. Nos seus totais passa a contar só a sua parte: R$ 15,30.');
+  await ver('Ainda deve');
+  await tocar('Fechar');
+  await ver('sua parte R$ 15,30');
+  await aba('Planejar');
+  await tocar('Divisões de despesa');
+  await ver('Você tem a receber');
+  await ver('Cobrar Ana');
+  await tocar('Conferir Pix recebidos');
+  await ver('Nenhuma entrada no extrato bate com as partes em aberto.');
+  await visivel(pagina.getByRole('switch', { name: 'Ana já pagou Feira de Sábado' })).click({ timeout: 8000 });
+  await ver('Pagou');
+  await sumir(pagina.getByText('Cobrar Ana'));
+  await tocar('Fechar');
+});
+await confere('modo-viagem', async () => {
+  await tocarSobABarra('Modo viagem');
+  await tocar('Nova viagem');
+  const fim = new Date(Date.now() + 3 * 86400000);
+  await campo('Destino').fill('Praia');
+  await campo('Fim').fill('amanhã');
+  await tocar('Ativar modo viagem');
+  await ver('Escreva as datas como dia/mês/ano');
+  await campo('Fim').fill(String(fim.getDate()).padStart(2, '0') + '/' + String(fim.getMonth() + 1).padStart(2, '0') + '/' + fim.getFullYear());
+  await campo('Teto total (opcional)').fill('1.000,00');
+  await tocar('Ativar modo viagem');
+  await ver('Viagem: Praia');
+  await ver('Dia 1 de 4');
+  await ver('Restam');
+  await ver('Despesas do período');
+  await tocar('Fechar');
+  await aba('Início');
+  await ver('Viagem: Praia');
+  await ver('A receber de gastos divididos');
+});
+await confere('tela-gastos', async () => {
+  await aba('Planejar');
+  await tocar('Gastos por categoria e por mês');
+  await ver('As fatias somam o que saiu no mês');
+  await ver('Últimos 6 meses');
+  await ver('Maiores gastos do mês');
+  await semErroDeLeitura();
+  await tocar('Fechar');
+});
 await confere('exportar-csv', async () => {
   await aba('Ajustes');
   await tocar('Exportar, cópia de segurança e restauração');
   const csv = (await baixar('csv', () => tocar('Planilha (CSV) das movimentações'))).toString('utf8');
-  if (csv.trimEnd().split('\r\n').length !== 9) throw new Error('CSV devia ter cabeçalho e 8 linhas');
+  if (csv.trimEnd().split('\r\n').length !== 10) throw new Error('CSV devia ter cabeçalho e 9 linhas');
   if (!csv.includes('2026-12-05;SALARIO EMPRESA LTDA;6500,00;receita;')) throw new Error('linha do salário não está como esperado');
   await ver('Planilha exportada');
 });
@@ -378,7 +456,7 @@ await confere('copia-cifrada', async () => {
 await confere('remover-conexao', async () => {
   await tocar('Remover esta conexão');
   await tocar('Sim, remover');
-  await ver('0 movimentações, 0 contas, 0 conexões');
+  await ver('1 movimentações, 1 contas, 0 conexões'); // o lançamento manual e a conta dele ficam
 });
 await confere('restaurar-senha-errada-nao-muda-nada', async () => {
   await tocar('Exportar, cópia de segurança e restauração');
@@ -392,9 +470,9 @@ await confere('restaurar-senha-errada-nao-muda-nada', async () => {
 await confere('restaurar', async () => {
   await campo('Senha da cópia').fill('senha-de-teste-1');
   await tocar('Restaurar e substituir os dados');
-  await ver('Restaurado: 8 movimentações em 2 contas');
+  await ver('Restaurado: 9 movimentações em 3 contas');
   await tocar('Fechar');
-  await ver('8 movimentações, 2 contas, 1 conexões');
+  await ver('9 movimentações, 3 contas, 1 conexões');
   await aba('Planejar');
   await ver('Viagem');
 });

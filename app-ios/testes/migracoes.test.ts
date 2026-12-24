@@ -10,7 +10,7 @@ describe('migrações', () => {
     expect(await migrar(db)).toEqual(MIGRACOES.map((m) => m.versao));
     expect(await versaoDoBanco(db)).toBe(VERSAO_ESQUEMA);
     expect(await tabelas(db)).toEqual(
-      ['cartoes', 'categorias', 'conexoes', 'config', 'contas', 'divisao_partes', 'divisoes', 'marcas_sync', 'metas', 'movimentacoes', 'orcamentos', 'recorrencias', 'regras'],
+      ['cartoes', 'categorias', 'conexoes', 'config', 'contas', 'divisao_partes', 'divisoes', 'marcas_sync', 'metas', 'movimentacoes', 'orcamentos', 'recorrencias', 'regras', 'viagens'],
     );
   });
 
