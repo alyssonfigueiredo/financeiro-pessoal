@@ -1,3 +1,4 @@
+import { reclassificar } from './classificacao/aplicar';
 import { diaNoMes, diasNoMes, mesDe, somarMes } from './datas';
 import { normalizar } from './texto';
 import type { Db, MotivoNeutro, Natureza, TipoConta, Valor } from './db/tipos';
@@ -152,11 +153,12 @@ export interface LinhaConta {
   no_total: number;
   confirmada: number;
   cor: string | null;
+  motivo_revisao: string | null;
 }
 
 export async function listarContas(db: Db): Promise<LinhaConta[]> {
   return db.all<LinhaConta>(
-    `SELECT id, conexao_id, tipo, nome, instituicao, numero_mascarado, titularidade, saldo_centavos, saldo_em, no_total, confirmada, cor
+    `SELECT id, conexao_id, tipo, nome, instituicao, numero_mascarado, titularidade, saldo_centavos, saldo_em, no_total, confirmada, cor, motivo_revisao
        FROM contas ORDER BY ordem, nome`,
   );
 }
@@ -185,6 +187,8 @@ export async function totaisContas(db: Db): Promise<TotaisContas> {
 /** Decisão de um toque sobre conta conjunta ou de outra titularidade. */
 export async function confirmarConta(db: Db, contaId: string, entraNoTotal: boolean): Promise<void> {
   await db.run('UPDATE contas SET confirmada = 1, no_total = ? WHERE id = ?', [entraNoTotal ? 1 : 0, contaId]);
+  // Conta que entra traz transferências que passam a ter os dois lados à vista.
+  await reclassificar(db);
 }
 
 /* ---------- movimentações ---------- */
@@ -448,12 +452,14 @@ export interface LinhaConexao {
   fonte_atualizada_em: string | null;
   consentimento_expira_em: string | null;
   ultima_sync_em: string | null;
+  falhas_seguidas: number;
+  proxima_tentativa_em: string | null;
   qtdContas: number;
 }
 
 export async function listarConexoes(db: Db): Promise<LinhaConexao[]> {
   return db.all<LinhaConexao>(
-    `SELECT x.id, x.instituicao, x.estado, x.estado_execucao, x.erro_codigo, x.fonte_atualizada_em, x.consentimento_expira_em, x.ultima_sync_em,
+    `SELECT x.id, x.instituicao, x.estado, x.estado_execucao, x.erro_codigo, x.fonte_atualizada_em, x.consentimento_expira_em, x.ultima_sync_em, x.falhas_seguidas, x.proxima_tentativa_em,
             (SELECT COUNT(*) FROM contas c WHERE c.conexao_id = x.id) AS qtdContas
        FROM conexoes x ORDER BY x.instituicao`,
   );
@@ -464,4 +470,42 @@ export async function contagens(db: Db): Promise<{ movimentacoes: number; contas
     'SELECT (SELECT COUNT(*) FROM movimentacoes) AS m, (SELECT COUNT(*) FROM contas) AS c, (SELECT COUNT(*) FROM conexoes) AS x',
   );
   return { movimentacoes: l?.m ?? 0, contas: l?.c ?? 0, conexoes: l?.x ?? 0 };
+}
+
+/* ---------- categorias, orçamentos e metas ---------- */
+
+export interface LinhaCategoria {
+  id: string;
+  nome: string;
+  cor: string;
+  icone: string;
+  natureza: Natureza;
+  orcamento: number | null;
+}
+
+export async function listarCategorias(db: Db): Promise<LinhaCategoria[]> {
+  return db.all<LinhaCategoria>(
+    `SELECT k.id, k.nome, k.cor, k.icone, k.natureza, o.valor_centavos AS orcamento
+       FROM categorias k LEFT JOIN orcamentos o ON o.categoria_id = k.id ORDER BY k.ordem, k.nome`,
+  );
+}
+
+/** Zero ou nulo tira o orçamento da categoria. */
+export async function gravarOrcamento(db: Db, categoriaId: string, valorCentavos: number | null): Promise<void> {
+  if (!valorCentavos || valorCentavos <= 0) await db.run('DELETE FROM orcamentos WHERE categoria_id = ?', [categoriaId]);
+  else await db.run('INSERT INTO orcamentos (categoria_id, valor_centavos) VALUES (?, ?) ON CONFLICT(categoria_id) DO UPDATE SET valor_centavos = excluded.valor_centavos', [categoriaId, valorCentavos]);
+}
+
+export async function gravarMeta(db: Db, m: { id?: string; nome: string; alvo_centavos: number; guardado_centavos: number; prazo: string | null }): Promise<void> {
+  const nome = m.nome.trim();
+  if (!nome) throw new Error('Dê um nome para a meta');
+  if (!(m.alvo_centavos > 0)) throw new Error('O valor da meta precisa ser maior que zero');
+  if (m.guardado_centavos < 0) throw new Error('O valor guardado não pode ser negativo');
+  if (m.prazo !== null && !/^\d{4}-(0[1-9]|1[0-2])$/.test(m.prazo)) throw new Error('Prazo inválido: use mês e ano');
+  if (m.id) await db.run('UPDATE metas SET nome = ?, alvo_centavos = ?, guardado_centavos = ?, prazo = ? WHERE id = ?', [nome, m.alvo_centavos, m.guardado_centavos, m.prazo, m.id]);
+  else await db.run('INSERT INTO metas (id, nome, alvo_centavos, guardado_centavos, prazo, criada_em) VALUES (?, ?, ?, ?, ?, ?)', ['meta_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), nome, m.alvo_centavos, m.guardado_centavos, m.prazo, new Date().toISOString()]);
+}
+
+export async function apagarMeta(db: Db, id: string): Promise<void> {
+  await db.run('DELETE FROM metas WHERE id = ?', [id]);
 }

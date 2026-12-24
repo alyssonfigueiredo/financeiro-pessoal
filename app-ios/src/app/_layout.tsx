@@ -1,4 +1,4 @@
-import { Stack } from 'expo-router';
+import { Stack, router } from 'expo-router';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -8,6 +8,9 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ErroBancoMaisNovo } from '@/core/db/migracoes';
 import { ProvedorDeDados, useDados, useEstadoDoBanco } from '@/dados/Provedor';
+import { ProvedorSync } from '@/dados/Sincronizacao';
+import * as cofre from '@/seguranca/cofre';
+import { sessao } from '@/seguranca/sessao';
 import { cor } from '@/tema/cores';
 import { Botao, Carregando, Ladrilho, T } from '@/ui/base';
 
@@ -66,20 +69,27 @@ function ComDados() {
   if (!config.modo) return <BoasVindas />;
   return (
     <Trava>
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: cor.fundo } }}>
-        <Stack.Screen name="(abas)" />
-        <Stack.Screen name="composicao" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="movimentacao/[id]" options={{ presentation: 'modal' }} />
-      </Stack>
+      <ProvedorSync>
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: cor.fundo } }}>
+          <Stack.Screen name="(abas)" />
+          <Stack.Screen name="composicao" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="movimentacao/[id]" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="conectar" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="copia" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="orcamentos" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="meta" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="privacidade" options={{ presentation: 'modal' }} />
+        </Stack>
+      </ProvedorSync>
     </Trava>
   );
 }
 
 function BoasVindas() {
   const { entrarNaDemonstracao, comecarVazio } = useDados();
-  const [ocupado, setOcupado] = useState<'demo' | 'vazio' | null>(null);
+  const [ocupado, setOcupado] = useState<'demo' | 'vazio' | 'conectar' | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const fazer = (qual: 'demo' | 'vazio', acao: () => Promise<void>) => async () => {
+  const fazer = (qual: 'demo' | 'vazio' | 'conectar', acao: () => Promise<void>) => async () => {
     setOcupado(qual);
     setErro(null);
     try {
@@ -99,8 +109,9 @@ function BoasVindas() {
         Suas finanças ficam neste aparelho. Não há conta para criar, nem servidor nosso: ninguém além de você vê seus dados.
       </T>
       <View style={{ alignSelf: 'stretch', gap: 10, marginTop: 8 }}>
-        <Botao texto="Conhecer com dados de demonstração" aoTocar={fazer('demo', entrarNaDemonstracao)} ocupado={ocupado === 'demo'} desativado={ocupado === 'vazio'} icone="olho" />
-        <Botao texto="Começar com meus dados" aoTocar={fazer('vazio', comecarVazio)} ocupado={ocupado === 'vazio'} desativado={ocupado === 'demo'} tipo="secundario" />
+        <Botao texto="Conhecer com dados de demonstração" aoTocar={fazer('demo', entrarNaDemonstracao)} ocupado={ocupado === 'demo'} desativado={ocupado !== null && ocupado !== 'demo'} icone="olho" />
+        <Botao texto="Conectar meus bancos" aoTocar={fazer('conectar', async () => { await comecarVazio(); router.push('/conectar'); })} ocupado={ocupado === 'conectar'} desativado={ocupado !== null && ocupado !== 'conectar'} tipo="secundario" icone="banco" />
+        <Botao texto="Começar vazio e conectar depois" aoTocar={fazer('vazio', comecarVazio)} ocupado={ocupado === 'vazio'} desativado={ocupado !== null && ocupado !== 'vazio'} tipo="secundario" />
       </View>
       {erro ? (
         <T v="pequeno" style={{ color: cor.neg, textAlign: 'center' }}>
@@ -118,6 +129,7 @@ function BoasVindas() {
 function Trava({ children }: PropsWithChildren) {
   const { config } = useDados();
   const ligada = config.bloqueio === '1';
+  const temCredenciais = config.tem_credenciais === '1';
   const [aberta, setAberta] = useState(false);
   const [mensagem, setMensagem] = useState<string | null>(null);
   const pedindo = useRef(false);
@@ -126,6 +138,16 @@ function Trava({ children }: PropsWithChildren) {
     if (pedindo.current) return;
     pedindo.current = true;
     try {
+      // Com banco conectado, um Face ID só: ler as credenciais do Keychain já prova que é você.
+      if (temCredenciais && cofre.persistente) {
+        const c = await cofre.ler().catch(() => null);
+        if (c) {
+          sessao.lembrarCredenciais(c);
+          setMensagem(null);
+          setAberta(true);
+          return;
+        }
+      }
       const r = await LocalAuthentication.authenticateAsync({ promptMessage: 'Abrir o Financeiro Pessoal' });
       if (r.success) {
         setMensagem(null);
@@ -137,7 +159,7 @@ function Trava({ children }: PropsWithChildren) {
     } finally {
       pedindo.current = false;
     }
-  }, []);
+  }, [temCredenciais]);
 
   useEffect(() => {
     // Pedir a biometria é falar com o sistema; o estado só muda depois da resposta.

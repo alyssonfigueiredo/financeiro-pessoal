@@ -1,10 +1,13 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, Switch, View } from 'react-native';
 
-import { movimentacao } from '@/core/consultas';
+import { corrigir } from '@/core/classificacao/aplicar';
+import { listarCategorias, movimentacao, type LinhaCategoria } from '@/core/consultas';
+import type { Natureza } from '@/core/db/tipos';
 import { dataPorExtenso } from '@/core/datas';
 import { descricaoBonita } from '@/core/texto';
-import { useConsulta } from '@/dados/Provedor';
+import { useConsulta, useDados } from '@/dados/Provedor';
 import { cor } from '@/tema/cores';
 import { Botao, Cartao, Etiqueta, Ladrilho, Leitura, T, Tela, ValorGrande, Vazio } from '@/ui/base';
 
@@ -31,9 +34,72 @@ function Linha({ rotulo, valor }: { rotulo: string; valor: string }) {
   );
 }
 
+const CLASSIFICACAO: Record<string, string> = { auto: 'Classificada pelo app', regra: 'Classificada por uma regra sua', manual: 'Corrigida por você', importado: 'Veio classificada do arquivo' };
+
+/** Troca a categoria e, se a pessoa quiser, ensina o app a fazer igual nas parecidas. */
+function Corrigir({ id, atual, natureza, aoFechar }: { id: string; atual: string; natureza: Natureza; aoFechar: (recado: string | null) => void }) {
+  const { db, avisar } = useDados();
+  const q = useConsulta(listarCategorias, []);
+  const [escolha, setEscolha] = useState<LinhaCategoria | null>(null);
+  const [ensinar, setEnsinar] = useState(true);
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const salvar = async () => {
+    if (!escolha) return;
+    setOcupado(true);
+    try {
+      const r = await corrigir(db, id, escolha.id, escolha.natureza, ensinar);
+      await avisar();
+      aoFechar(r.outras > 0 ? 'Corrigida. Mais ' + r.outras + (r.outras === 1 ? ' parecida mudou' : ' parecidas mudaram') + ' junto.' : 'Corrigida.');
+    } catch (e) {
+      setErro('Não foi possível salvar: ' + (e instanceof Error ? e.message : String(e)));
+      setOcupado(false);
+    }
+  };
+  return (
+    <Cartao>
+      <T v="forte">Escolha a categoria</T>
+      <Leitura q={q}>
+        {(cats) => (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {cats.map((k) => {
+              const marcada = (escolha?.id ?? atual) === k.id;
+              return (
+                <Pressable
+                  key={k.id}
+                  onPress={() => setEscolha(k)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: marcada }}
+                  accessibilityLabel={k.nome}
+                  style={{ minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', borderRadius: 22, borderWidth: 1, borderColor: marcada ? cor.destaque : cor.linha, backgroundColor: marcada ? cor.destaqueSuave : cor.s2 }}>
+                  <T v="pequeno" style={{ color: marcada ? cor.destaque : cor.tinta }}>
+                    {k.nome}
+                  </T>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+      </Leitura>
+      {escolha && escolha.natureza !== natureza ? <T v="pequeno">Passa a contar como {NATUREZA[escolha.natureza][0].toLowerCase()}.</T> : null}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <T v="pequeno" style={{ flex: 1 }}>
+          Aplicar às outras com a mesma descrição, e às próximas que chegarem
+        </T>
+        <Switch value={ensinar} onValueChange={setEnsinar} accessibilityLabel="Aplicar às parecidas" trackColor={{ true: cor.destaque, false: cor.s3 }} thumbColor="#fff" />
+      </View>
+      {erro ? <T v="pequeno" style={{ color: cor.neg }}>{erro}</T> : null}
+      <Botao texto="Salvar" aoTocar={() => void salvar()} desativado={!escolha} ocupado={ocupado} />
+      <Botao texto="Cancelar" tipo="secundario" aoTocar={() => aoFechar(null)} desativado={ocupado} />
+    </Cartao>
+  );
+}
+
 export default function Movimentacao() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const q = useConsulta((d) => movimentacao(d, id), [id]);
+  const [corrigindo, setCorrigindo] = useState(false);
+  const [recado, setRecado] = useState<string | null>(null);
   return (
     <Tela titulo="Movimentação" semNav direita={<Botao texto="Fechar" tipo="secundario" aoTocar={() => router.back()} />}>
       <Leitura q={q}>
@@ -70,7 +136,18 @@ export default function Movimentacao() {
                 {m.contraparte ? <Linha rotulo="Com quem" valor={m.contraparte} /> : null}
                 <Linha rotulo="Descrição do banco" valor={m.descricao} />
                 <Linha rotulo="Origem" valor={ORIGEM[m.origem] ?? m.origem} />
+                {m.origem !== 'demo' ? <Linha rotulo="Classificação" valor={CLASSIFICACAO[m.classificacao] ?? m.classificacao} /> : null}
               </Cartao>
+              {recado ? (
+                <Cartao style={{ borderColor: cor.pos }}>
+                  <T v="forte">{recado}</T>
+                </Cartao>
+              ) : null}
+              {m.origem === 'demo' ? null : corrigindo ? (
+                <Corrigir id={m.id} atual={m.categoria_id} natureza={m.natureza} aoFechar={(r) => { setCorrigindo(false); setRecado(r); }} />
+              ) : (
+                <Botao texto="Corrigir categoria" tipo="secundario" icone="lapis" aoTocar={() => { setRecado(null); setCorrigindo(true); }} />
+              )}
             </>
           )
         }

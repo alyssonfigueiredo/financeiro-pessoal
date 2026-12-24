@@ -1,12 +1,13 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop } from 'react-native-svg';
 
 import type { LinhaMov, PontoCurva } from '@/core/consultas';
 import { dataCurta, diasNoMes, horaDe, rotuloDia, rotuloMesCurto, somarMes } from '@/core/datas';
 import { descricaoBonita } from '@/core/texto';
 import { useDados } from '@/dados/Provedor';
+import { useSyncOpcional } from '@/dados/Sincronizacao';
 import { cor, raio } from '@/tema/cores';
 import { Icone } from './Icone';
 import { Ladrilho, T, Valor } from './base';
@@ -44,17 +45,58 @@ export function SeletorMes({ mes, setMes, podeVoltar, podeAvancar }: ReturnType<
 /** Linha de estado sempre visível: de onde vêm os dados e de quando são. */
 export function FaixaEstado() {
   const { config } = useDados();
+  const sync = useSyncOpcional();
   const demo = config.modo === 'demo';
+  const e = sync?.estado;
+  if (!demo && e?.rodando) {
+    const p = e.progresso;
+    const onde = p?.fase === 'importando' ? [p.conexao, p.conta].filter(Boolean).join(' · ') : p?.fase === 'classificando' ? 'organizando as movimentações' : 'falando com a Pluggy';
+    return (
+      <View style={s.faixa} accessibilityRole="text" accessibilityLiveRegion="polite">
+        <ActivityIndicator size="small" color={cor.destaque} />
+        <T v="pequeno" style={{ flex: 1 }}>
+          Sincronizando · {onde}
+          {p && p.novas > 0 ? ' · ' + p.novas + (p.novas === 1 ? ' nova' : ' novas') : ''}
+        </T>
+      </View>
+    );
+  }
+  if (!demo && e?.erro) {
+    return (
+      <View style={[s.faixa, { alignItems: 'flex-start' }]} accessibilityRole="alert">
+        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: cor.neg, marginTop: 5 }} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <T v="pequeno" style={{ color: cor.tinta }}>
+            Não atualizou: {e.erro.titulo}
+          </T>
+          <T v="pequeno">
+            {e.erro.texto}
+            {config.ultima_sync_em ? ' Última atualização às ' + horaDe(config.ultima_sync_em) + '.' : ''}
+          </T>
+        </View>
+        <Pressable onPress={() => void sync?.atualizar()} hitSlop={10} accessibilityRole="button">
+          <T v="pequeno" style={{ color: cor.destaque, fontWeight: '600' }}>
+            Tentar de novo
+          </T>
+        </Pressable>
+      </View>
+    );
+  }
   const quando = demo ? config.demo_gerada_em : config.ultima_sync_em;
+  const pendencias = !demo && e?.ultimo ? e.ultimo.conexoes.filter((c) => c.problema).length : 0;
   const texto = demo
     ? 'Demonstração · dados fictícios' + (quando ? ' gerados às ' + horaDe(quando) : '')
     : quando
-      ? 'Atualizado às ' + horaDe(quando)
-      : 'Nenhum banco conectado ainda';
+      ? 'Atualizado ' + (quando.slice(0, 10) === new Date().toISOString().slice(0, 10) ? '' : 'em ' + dataCurta(quando.slice(0, 10)) + ' ') + 'às ' + horaDe(quando) + (pendencias ? ' · ' + pendencias + (pendencias === 1 ? ' conexão pede atenção' : ' conexões pedem atenção') : '')
+      : sync?.conectado
+        ? 'Ainda não sincronizado'
+        : 'Nenhum banco conectado ainda';
   return (
     <View style={s.faixa} accessibilityRole="text">
-      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: demo ? cor.aviso : quando ? cor.pos : cor.tinta3 }} />
-      <T v="pequeno">{texto}</T>
+      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: demo || pendencias ? cor.aviso : quando ? cor.pos : cor.tinta3 }} />
+      <T v="pequeno" style={{ flex: 1 }}>
+        {texto}
+      </T>
     </View>
   );
 }

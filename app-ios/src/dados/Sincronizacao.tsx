@@ -55,6 +55,7 @@ export function ProvedorSync({ children }: PropsWithChildren) {
   const { db, config, avisar } = useDados();
   const [estado, setEstado] = useState<EstadoSync>({ rodando: false, progresso: null, erro: null, ultimo: null });
   const rodando = useRef(false);
+  const emCurso = useRef<Promise<void> | null>(null);
   const conectado = config.tem_credenciais === '1' && config.modo === 'proprio';
 
   const obterApi = useCallback(async (): Promise<ApiPluggy> => {
@@ -75,8 +76,15 @@ export function ProvedorSync({ children }: PropsWithChildren) {
 
   const atualizar = useCallback(
     async (itemIds?: string[]) => {
-      if (rodando.current) return;
+      if (rodando.current) {
+        // Pedido geral repetido não acumula. Pedido com conexões novas espera a vez: nunca é descartado.
+        if (!itemIds) return emCurso.current ?? undefined;
+        await emCurso.current?.catch(() => undefined);
+        if (rodando.current) return;
+      }
       rodando.current = true;
+      let terminar: () => void = () => undefined;
+      emCurso.current = new Promise<void>((r) => (terminar = r));
       setEstado((s) => ({ ...s, rodando: true, erro: null, progresso: { fase: 'descobrindo', conexao: null, conta: null, novas: 0, atualizadas: 0 } }));
       const aoProgredir = (p: Progresso) => setEstado((s) => ({ ...s, progresso: p }));
       try {
@@ -96,6 +104,8 @@ export function ProvedorSync({ children }: PropsWithChildren) {
         setEstado((s) => ({ ...s, rodando: false, progresso: null, erro: mensagemDe(e) }));
       } finally {
         rodando.current = false;
+        emCurso.current = null;
+        terminar();
         await avisar();
       }
     },
@@ -148,4 +158,9 @@ export function useSync(): Sync {
   const s = useContext(Contexto);
   if (!s) throw new Error('useSync fora do ProvedorSync');
   return s;
+}
+
+/** Para peças que também aparecem antes de o app estar aberto. */
+export function useSyncOpcional(): Sync | null {
+  return useContext(Contexto);
 }

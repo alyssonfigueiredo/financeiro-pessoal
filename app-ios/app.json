@@ -42,7 +42,14 @@
           "faceIDPermission": "O Financeiro Pessoal usa o Face ID para abrir o app só para você."
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-notifications",
+        {
+          "enableBackgroundRemoteNotifications": false
+        }
+      ],
+      "expo-document-picker"
     ],
     "experiments": {
       "typedRoutes": true,

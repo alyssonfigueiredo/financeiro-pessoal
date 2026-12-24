@@ -1,9 +1,10 @@
 import type { PropsWithChildren, ReactNode } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { dinheiro, partesDinheiro } from '@/core/dinheiro';
 import { useDados } from '@/dados/Provedor';
+import { useSyncOpcional } from '@/dados/Sincronizacao';
 import { ALTURA_NAV, cor, espaco, raio } from '@/tema/cores';
 import { Icone } from './Icone';
 
@@ -67,9 +68,12 @@ export function ValorGrande({ c, tamanho = 42, tinta = cor.tinta }: { c: number;
 
 export function Tela({ children, titulo, direita, semNav }: PropsWithChildren<{ titulo?: string; direita?: ReactNode; semNav?: boolean }>) {
   const margens = useSafeAreaInsets();
+  const sync = useSyncOpcional();
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: cor.fundo }}
+      // Puxar a tela para baixo atualiza com os bancos.
+      refreshControl={sync?.conectado && !semNav ? <RefreshControl refreshing={sync.estado.rodando} onRefresh={() => void sync.atualizar()} tintColor={cor.destaque} /> : undefined}
       contentContainerStyle={{ paddingTop: margens.top + 12, paddingHorizontal: espaco.borda, paddingBottom: margens.bottom + (semNav ? 24 : ALTURA_NAV + 16), gap: espaco.entre }}
       keyboardShouldPersistTaps="handled">
       {titulo ? (
@@ -194,6 +198,23 @@ export function Falha({ erro, aoTentar }: { erro: Error; aoTentar: () => void })
         {erro.message}
       </T>
       <Botao texto="Tentar de novo" aoTocar={aoTentar} tipo="secundario" icone="atualizar" />
+    </View>
+  );
+}
+
+/** Campo de texto com rótulo visível. */
+export function Campo({ rotulo, ajuda, style, ...resto }: TextInputProps & { rotulo: string; ajuda?: string }) {
+  return (
+    <View style={{ gap: 6 }}>
+      <T v="pequeno">{rotulo}</T>
+      <TextInput
+        accessibilityLabel={rotulo}
+        placeholderTextColor={cor.tinta3}
+        autoCorrect={false}
+        {...resto}
+        style={[{ backgroundColor: cor.s2, borderRadius: raio.p, borderWidth: 1, borderColor: cor.linha, color: cor.tinta, fontSize: 16, paddingHorizontal: 14, paddingVertical: 12, minHeight: 48 }, style]}
+      />
+      {ajuda ? <T v="pequeno">{ajuda}</T> : null}
     </View>
   );
 }

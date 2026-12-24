@@ -5,6 +5,7 @@ import { confirmarConta, curvaGastoAcumulado, gastosPorCategoria, listarContas, 
 import { MESES, dataPorExtenso } from '@/core/datas';
 import { dinheiro } from '@/core/dinheiro';
 import { useConsulta, useDados } from '@/dados/Provedor';
+import { useSync } from '@/dados/Sincronizacao';
 import { cor, raio } from '@/tema/cores';
 import { Icone } from '@/ui/Icone';
 import { Barra, Botao, Cartao, Etiqueta, Ladrilho, Leitura, Secao, T, Tela, Valor, ValorGrande, Vazio, useOculto } from '@/ui/base';
@@ -13,7 +14,8 @@ import { CurvaAcumulada, FaixaEstado, LinhaMovimentacao, SeletorMes, useMes } fr
 const TIPO_CONTA = { conta: 'Conta', cartao: 'Fatura atual', investimento: 'Investido', manual: 'Dinheiro' } as const;
 
 export default function Inicio() {
-  const { hoje, definir, db, avisar, entrarNaDemonstracao } = useDados();
+  const { hoje, definir, db, avisar } = useDados();
+  const sync = useSync();
   const oculto = useOculto();
   const meses = useConsulta(mesesComDados, []);
   const sel = useMes(meses.dados);
@@ -65,9 +67,9 @@ export default function Inicio() {
               <Vazio
                 icone="banco"
                 titulo="Ainda não há dados aqui"
-                texto="A conexão com os bancos pelo Pluggy Passport chega na próxima versão de teste. Enquanto isso, dá para conhecer o app inteiro com dados fictícios."
-                acao="Ver com dados de demonstração"
-                aoTocar={() => void entrarNaDemonstracao()}
+                texto={sync.estado.rodando ? 'A importação está em andamento. As movimentações aparecem aqui assim que chegarem.' : sync.conectado ? 'As credenciais estão guardadas, mas nada foi importado ainda. Puxe a tela para baixo para atualizar.' : 'Conecte seus bancos pelo Pluggy Passport, com as suas próprias credenciais. Leva uns dois minutos.'}
+                acao={sync.conectado ? (sync.estado.rodando ? undefined : 'Atualizar agora') : 'Conectar bancos'}
+                aoTocar={() => (sync.conectado ? void sync.atualizar() : router.push('/conectar'))}
               />
             );
           }
@@ -97,7 +99,7 @@ export default function Inicio() {
                   <Valor c={resumo.receitas} style={{ fontSize: 20, fontWeight: '800' }} />
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     <Icone nome="entra" tamanho={16} tinta={cor.pos} />
-                    <T v="pequeno">{resumo.qtdReceitas} entradas</T>
+                    <T v="pequeno">{resumo.qtdReceitas} {resumo.qtdReceitas === 1 ? 'entrada' : 'entradas'}</T>
                   </View>
                 </Cartao>
                 <Cartao style={{ flex: 1 }} rotulo="Saiu no mês. Abre as despesas" aoTocar={() => router.push({ pathname: '/composicao', params: { tipo: 'despesas', mes } })}>
@@ -105,7 +107,7 @@ export default function Inicio() {
                   <Valor c={resumo.despesas} style={{ fontSize: 20, fontWeight: '800' }} />
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     <Icone nome="sai" tamanho={16} tinta={cor.neg} />
-                    <T v="pequeno">{resumo.qtdDespesas} despesas</T>
+                    <T v="pequeno">{resumo.qtdDespesas} {resumo.qtdDespesas === 1 ? 'despesa' : 'despesas'}</T>
                   </View>
                 </Cartao>
               </View>
@@ -114,7 +116,7 @@ export default function Inicio() {
                 <Cartao rotulo="Movimentações que não contam no mês" aoTocar={() => router.push({ pathname: '/composicao', params: { tipo: 'neutros', mes } })} style={{ flexDirection: 'row', alignItems: 'center' }}>
                   <Ladrilho icone="neutro" tinta={cor.tinta2} />
                   <View style={{ flex: 1 }}>
-                    <T v="forte">{resumo.qtdNeutros} movimentações não contam no mês</T>
+                    <T v="forte">{resumo.qtdNeutros} {resumo.qtdNeutros === 1 ? 'movimentação não conta' : 'movimentações não contam'} no mês</T>
                     <T v="pequeno">Pagamento de fatura, giro entre suas contas, aplicação e parcela antiga.</T>
                   </View>
                   <Icone nome="seta-d" tamanho={18} tinta={cor.tinta3} />
@@ -126,7 +128,7 @@ export default function Inicio() {
                   <Etiqueta texto="Precisa da sua decisão" tom="aviso" />
                   <T v="forte">{c.nome}</T>
                   <T v="pequeno">
-                    Esta conta {c.titularidade === 'conjunta' ? 'é conjunta' : 'pode não ser só sua'}. Ela está fora dos totais até você decidir. Saldo informado pelo banco: {oculto ? 'oculto' : dinheiro(c.saldo_centavos ?? 0)}.
+                    {c.motivo_revisao ?? 'Esta conta ' + (c.titularidade === 'conjunta' ? 'é conjunta' : 'pode não ser só sua') + '.'} Ela está fora dos totais até você decidir. Saldo informado pelo banco: {oculto ? 'oculto' : dinheiro(c.saldo_centavos ?? 0)}.
                   </T>
                   <View style={{ flexDirection: 'row', gap: 10 }}>
                     <View style={{ flex: 1 }}>
@@ -148,7 +150,7 @@ export default function Inicio() {
                       </T>
                       <ValorGrande c={totais.emContas} tamanho={24} tinta={cor.destaqueTinta} />
                       <T v="pequeno" style={{ color: cor.destaqueTinta }}>
-                        {totais.qtdContas} {totais.qtdContas === 1 ? 'conta' : 'contas'}, sem cartões
+                        {totais.qtdContas} {totais.qtdContas === 1 ? 'conta' : 'contas'}, cartões à parte
                       </T>
                     </View>
                     {contas.map((c) => (

@@ -28,11 +28,66 @@ const base = 'http://localhost:' + servidor.address().port;
 const navegador = await chromium.launch();
 const pagina = await navegador.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: saida ? 2 : 1 });
 const erros = [];
+const baixados = {};
 pagina.on('pageerror', (e) => erros.push('erro na página: ' + e.message));
-pagina.on('console', (m) => m.type() === 'error' && erros.push('console: ' + m.text()));
-pagina.on('requestfailed', (r) => erros.push('rede: ' + r.url()));
+pagina.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && erros.push('console: ' + m.text()));
+pagina.on('requestfailed', (r) => !pluggy.cair && erros.push('rede: ' + r.url()));
 const pedidosDeFora = [];
-pagina.on('request', (r) => !r.url().startsWith(base) && !r.url().startsWith('data:') && !r.url().startsWith('blob:') && pedidosDeFora.push(r.url()));
+// Só dois destinos são aceitos: o próprio app e api.pluggy.ai (aqui, uma Pluggy de mentira).
+pagina.on('request', (r) => !r.url().startsWith(base) && !r.url().startsWith('https://api.pluggy.ai/') && !r.url().startsWith('data:') && !r.url().startsWith('blob:') && pedidosDeFora.push(r.url()));
+
+/* ---------- Pluggy de mentira ---------- */
+const ID = '11111111-1111-4111-8111-111111111111';
+const SEGREDO = '22222222-2222-4222-8222-222222222222';
+const ITEM = '33333333-3333-4333-8333-333333333333';
+const ITEM_ERRADO = '44444444-4444-4444-8444-444444444444';
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+const pluggy = { pedidos: [], segredoAceito: SEGREDO, cair: false };
+const txs = (conta, lista) => lista.map(([id, description, amount, date, extra], i) => ({ id: conta + '-' + id, accountId: conta, description, descriptionRaw: description, amount, date: date + 'T15:00:00.000Z', type: conta.startsWith('cartao') ? (amount > 0 ? 'DEBIT' : 'CREDIT') : amount < 0 ? 'DEBIT' : 'CREDIT', status: 'POSTED', currencyCode: 'BRL', createdAt: '2026-12-20T10:00:0' + (i % 10) + '.000Z', ...extra }));
+const TRANSACOES = {
+  'conta-1': txs('conta-1', [
+    ['a', 'SALARIO EMPRESA LTDA', 6500, '2026-12-05', { operationType: 'FOLHA_PAGAMENTO' }],
+    ['b', 'SUPERMERCADO BOM PRECO', -412.37, '2026-12-08', {}],
+    ['c', 'PAGAMENTO FATURA CARTAO', -1200, '2026-12-10', { operationType: 'PAGAMENTO_FATURA' }],
+    ['d', 'FARMACIA CENTRAL', -58.9, '2026-12-12', {}],
+    ['e', 'LOJA XPTO 123', -99.9, '2026-12-15', {}],
+    ['f', 'LOJA XPTO 123', -45.1, '2026-11-15', {}],
+  ]),
+  'cartao-1': txs('cartao-1', [
+    ['a', 'RESTAURANTE SABOR', 86.4, '2026-12-11', {}],
+    ['b', 'POSTO DE GASOLINA', 250, '2026-12-14', {}],
+  ]),
+};
+await pagina.route('https://api.pluggy.ai/**', async (rota) => {
+  const req = rota.request();
+  const url = new URL(req.url());
+  if (req.method() === 'OPTIONS') return rota.fulfill({ status: 204, headers: CORS });
+  pluggy.pedidos.push(req.method() + ' ' + url.pathname);
+  const json = (status, corpo) => rota.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(corpo) });
+  if (pluggy.cair) return rota.abort('internetdisconnected');
+  if (url.pathname === '/auth') {
+    const c = req.postDataJSON();
+    return c.clientId === ID && c.clientSecret === pluggy.segredoAceito ? json(200, { apiKey: 'chave-de-teste' }) : json(401, { code: 401, message: 'Unauthorized', codeDescription: 'CLIENT_KEYS_UNAUTHORIZED' });
+  }
+  if (req.headers()['x-api-key'] !== 'chave-de-teste') return json(403, { code: 403, message: 'Missing or invalid authorization token' });
+  if (url.pathname === '/items/' + ITEM) return json(200, { id: ITEM, status: 'UPDATED', executionStatus: 'SUCCESS', connector: { id: 1, name: 'Banco Teste' }, lastUpdatedAt: '2026-12-24T09:00:00.000Z', consentExpiresAt: '2027-06-01T00:00:00.000Z', error: null });
+  if (url.pathname.startsWith('/items/')) return json(404, { code: 404, message: 'item not found' });
+  if (url.pathname === '/accounts') {
+    return json(200, { page: 1, total: 2, totalPages: 1, results: url.searchParams.get('itemId') !== ITEM ? [] : [
+      { id: 'conta-1', type: 'BANK', subtype: 'CHECKING_ACCOUNT', number: '0001/12345-6', name: 'Conta Corrente', marketingName: 'Conta Teste', balance: 4683.73, itemId: ITEM, taxNumber: '000', owner: 'PESSOA DE TESTE', currencyCode: 'BRL' },
+      { id: 'cartao-1', type: 'CREDIT', subtype: 'CREDIT_CARD', number: '9999', name: 'Cartão Teste', marketingName: 'Cartão Teste', balance: 336.4, itemId: ITEM, taxNumber: '000', owner: 'PESSOA DE TESTE', currencyCode: 'BRL', creditData: { brand: 'VISA', balanceCloseDate: '2026-12-28', balanceDueDate: '2027-01-05', availableCreditLimit: 4663.6, creditLimit: 5000, holderType: 'MAIN' } },
+    ] });
+  }
+  if (url.pathname === '/v2/transactions') {
+    let lista = TRANSACOES[url.searchParams.get('accountId')] ?? [];
+    const de = url.searchParams.get('dateFrom');
+    const criadas = url.searchParams.get('createdAtFrom');
+    if (de) lista = lista.filter((t) => t.date.slice(0, 10) >= de.slice(0, 10));
+    if (criadas) lista = lista.filter((t) => t.createdAt >= criadas);
+    return json(200, { results: lista, next: null });
+  }
+  return json(404, { code: 404, message: 'rota desconhecida no teste' });
+});
 
 let passo = 0;
 const falhas = [];
@@ -44,22 +99,42 @@ async function confere(nome, fn) {
     console.log('OK  ' + nome);
   } catch (e) {
     falhas.push(nome);
-    console.log('FALHOU ' + nome + ': ' + String(e.message).split('\n')[0]);
+    console.log('FALHOU ' + nome + ': ' + String(e.message).split('\n').slice(0, process.env.DEPURAR ? 14 : 1).join('\n'));
     if (saida) await pagina.screenshot({ path: path.join(saida, String(passo).padStart(2, '0') + '-FALHOU-' + nome + '.png'), fullPage: true }).catch(() => {});
   }
 }
-// As abas já visitadas continuam montadas e escondidas: só vale o que está visível.
-const visivel = (l) => l.locator('visible=true').first();
+// As abas já visitadas continuam montadas e escondidas (content-visibility), e o
+// filtro de visibilidade do Playwright não enxerga isso: só vale o que o navegador
+// diz que está mesmo à vista.
+const aVista = (l) => l.evaluateAll((els) => els.map((e) => e.checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true }) && e.getClientRects().length > 0));
+const contar = async (l) => (await aVista(l)).filter(Boolean).length;
+const achar = async (l, espera = 8000) => {
+  const fim = Date.now() + espera;
+  for (;;) {
+    const i = (await aVista(l)).indexOf(true);
+    if (i >= 0) return l.nth(i);
+    if (Date.now() > fim) throw new Error('não apareceu na tela: ' + l);
+    await pagina.waitForTimeout(100);
+  }
+};
+const sumir = async (l, espera = 8000) => {
+  const fim = Date.now() + espera;
+  while (await contar(l)) {
+    if (Date.now() > fim) throw new Error('continuou na tela: ' + l);
+    await pagina.waitForTimeout(100);
+  }
+};
+const visivel = (l) => ({ click: async (o) => (await achar(l)).click(o), fill: async (v) => (await achar(l)).fill(v), waitFor: async () => void (await achar(l)), count: () => contar(l) });
 const ver = (texto) => visivel(pagina.getByText(texto, { exact: false })).waitFor({ timeout: 8000 });
 const tocar = (texto) => visivel(pagina.getByText(texto, { exact: true })).click({ timeout: 8000 });
-const aba = (rotulo) => pagina.getByRole('tab', { name: rotulo }).click({ timeout: 8000 });
+const aba = (rotulo) => visivel(pagina.getByRole('tab', { name: rotulo })).click({ timeout: 8000 });
 const semErroDeLeitura = async () => {
-  if (await pagina.getByText('Não foi possível ler os dados').locator('visible=true').count()) throw new Error('tela mostrou erro de leitura');
+  if (await contar(pagina.getByText('Não foi possível ler os dados'))) throw new Error('tela mostrou erro de leitura');
 };
 
 await pagina.goto(base);
 await confere('boas-vindas', async () => { await ver('Conhecer com dados de demonstração'); });
-await confere('vazio-inicio', async () => { await tocar('Começar com meus dados'); await ver('Ainda não há dados aqui'); await ver('Nenhum banco conectado ainda'); });
+await confere('vazio-inicio', async () => { await tocar('Começar vazio e conectar depois'); await ver('Ainda não há dados aqui'); await ver('Conectar bancos'); await ver('Nenhum banco conectado ainda'); });
 await confere('vazio-extrato', async () => { await aba('Extrato'); await ver('Nada em '); });
 await confere('vazio-cartoes', async () => { await aba('Cartões'); await ver('Nenhum cartão por aqui'); });
 await confere('vazio-planejar', async () => { await aba('Planejar'); await ver('Nenhum orçamento definido'); await ver('Nenhuma meta ainda'); await ver('Nada previsto'); });
@@ -79,7 +154,7 @@ await confere('demo-conta-conjunta', async () => {
   await pagina.goto(base);
   await ver('Precisa da sua decisão');
   await tocar('Manter fora');
-  await pagina.getByText('Precisa da sua decisão').waitFor({ state: 'detached', timeout: 8000 });
+  await sumir(pagina.getByText('Precisa da sua decisão'));
   await ver('Fora dos totais');
 });
 await confere('demo-mes-anterior', async () => { await visivel(pagina.getByRole('button', { name: 'Mês anterior' })).click({ timeout: 8000 }); await ver('Últimas movimentações'); await semErroDeLeitura(); });
@@ -89,9 +164,168 @@ await confere('demo-cartoes', async () => { await aba('Cartões'); await ver('Fa
 await confere('demo-ciclo', async () => { await tocar('Compras do ciclo'); await ver('formam este valor'); await tocar('Fechar'); });
 await confere('demo-planejar', async () => { await aba('Planejar'); await ver('Reserva de emergência'); await ver('Total previsto'); await semErroDeLeitura(); });
 await confere('demo-ajustes', async () => { await aba('Ajustes'); await ver('Banco Aurora'); await ver('todas fictícias'); await ver('Este aparelho não tem biometria disponível'); });
-await confere('demo-ocultar-valores', async () => { await visivel(pagina.getByRole('switch', { name: 'Ocultar valores' })).click({ timeout: 8000 }); await aba('Início'); await ver('R$ ••••'); if (await pagina.getByText(/R\$ \d/).locator('visible=true').count()) throw new Error('sobrou valor visível com o olho fechado'); });
+await confere('demo-ocultar-valores', async () => { await visivel(pagina.getByRole('switch', { name: 'Ocultar valores' })).click({ timeout: 8000 }); await aba('Início'); await ver('R$ ••••'); if (await contar(pagina.getByText(/R\$ \d/))) throw new Error('sobrou valor visível com o olho fechado'); });
 await confere('recarregar-mantem-dados', async () => { await pagina.reload(); await ver('Demonstração · dados fictícios'); await ver('R$ ••••'); });
 await confere('sair-da-demo', async () => { await aba('Ajustes'); await tocar('Sair da demonstração'); await tocar('Sim, sair da demonstração'); await ver('Conhecer com dados de demonstração'); });
+
+/* ---------- conexão, importação e o resto, contra a Pluggy de mentira ---------- */
+const campo = (rotulo) => visivel(pagina.getByLabel(rotulo, { exact: true }));
+const semSegredoNaTela = async () => {
+  const html = await pagina.content();
+  if (html.includes(SEGREDO) || html.includes(ID)) throw new Error('credencial apareceu inteira na tela');
+};
+const baixar = async (nome, acao) => {
+  const [d] = await Promise.all([pagina.waitForEvent('download', { timeout: 15000 }), acao()]);
+  baixados[nome] = await d.path();
+  return fs.readFileSync(baixados[nome]);
+};
+
+await confere('assistente-explica', async () => { await tocar('Conectar meus bancos'); await ver('Como funciona'); await ver('api.pluggy.ai'); await ver('Keychain'); });
+await confere('assistente-colagem-incompleta', async () => { await tocar('Já tenho os dados'); await campo('Ou cole aqui').fill('só um pedaço: ' + ID); await tocar('Ler o texto'); await ver('Faltou alguma coisa'); });
+await confere('assistente-credencial-recusada', async () => {
+  await campo('Ou cole aqui').fill(`Client ID: ${ID}\nClient Secret: 99999999-9999-4999-8999-999999999999\nitemId: ${ITEM}`);
+  await tocar('Ler o texto');
+  await ver('Confira o que o app encontrou');
+  await tocar('Validar com a Pluggy');
+  await ver('Voltar e corrigir');
+  if (await pagina.getByText('CLIENT_KEYS_UNAUTHORIZED').count()) throw new Error('mostrou código técnico em vez de explicação');
+  await tocar('Voltar e corrigir');
+  await tocar('Colar de novo');
+});
+await confere('assistente-confere-mascarado', async () => {
+  await campo('Ou cole aqui').fill(`Acesso via API\nClient ID\n${ID}\nClient Secret\n${SEGREDO}\nConexões na API\nBanco Teste itemId: ${ITEM}\nOutro banco itemId: ${ITEM_ERRADO}`);
+  await tocar('Ler o texto');
+  await ver('Conexão 2 (itemId)');
+  if ((await contar(pagina.getByLabel('Ou cole aqui', { exact: true }))) > 0) throw new Error('o campo de colagem continuou na tela');
+  await semSegredoNaTela();
+});
+await confere('assistente-resultado', async () => { await tocar('Validar com a Pluggy'); await ver('Banco Teste'); await ver('1 conta e 1 cartão'); await ver('não encontrada'); await semSegredoNaTela(); });
+await confere('assistente-importa', async () => { await tocar('Guardar e importar'); await ver('1 conexão guardada'); await ver('8 movimentações importadas'); await ver('Atualizado às'); });
+await confere('proprio-inicio', async () => {
+  await tocar('Ver meus dados');
+  await ver('Total em contas');
+  await ver('Atualizado às');
+  await ver('Últimas movimentações');
+  await semErroDeLeitura();
+  if (await contar(pagina.getByText('Precisa da sua decisão'))) throw new Error('conta do próprio titular pediu decisão');
+});
+await confere('proprio-nada-sensivel-guardado', async () => {
+  const guardado = await pagina.evaluate(async () => {
+    const partes = [JSON.stringify(Object.entries(localStorage)), JSON.stringify(Object.entries(sessionStorage)), document.cookie];
+    const raiz = await navigator.storage.getDirectory();
+    const ler = async (dir) => { for await (const [, h] of dir.entries()) { if (h.kind === 'directory') await ler(h); else partes.push(new TextDecoder('latin1').decode(await (await h.getFile()).arrayBuffer())); } };
+    await ler(raiz).catch(() => {});
+    return partes.join('\n');
+  });
+  for (const proibido of [SEGREDO, ID, 'chave-de-teste']) if (guardado.includes(proibido)) throw new Error('credencial gravada em disco no navegador');
+});
+await confere('proprio-fatura-nao-conta', async () => { await tocar('Saiu'); await ver('movimentações formam este valor'); if (await contar(pagina.getByText('Pagamento Fatura Cartao'))) throw new Error('pagamento de fatura contou como despesa'); await tocar('Fechar'); });
+await confere('proprio-corrigir-categoria', async () => {
+  await aba('Extrato');
+  await ver('movimentações'); await tocar('Loja Xpto 123');
+  await ver('Classificada pelo app');
+  await tocar('Corrigir categoria');
+  await visivel(pagina.getByRole('radio', { name: 'Lazer' })).click({ timeout: 8000 });
+  await tocar('Salvar');
+  await ver('Corrigida por você');
+  await tocar('Fechar');
+});
+await confere('proprio-regra-vale-para-parecidas', async () => {
+  await visivel(pagina.getByRole('button', { name: 'Mês anterior' })).click({ timeout: 8000 });
+  await ver('movimentações'); await tocar('Loja Xpto 123');
+  await ver('Classificada por uma regra sua');
+  await ver('Lazer');
+  await tocar('Fechar');
+});
+await confere('proprio-cartoes', async () => { await aba('Cartões'); await ver('Cartão Teste'); await ver('Fatura aberta'); await semErroDeLeitura(); });
+await confere('proprio-ajustes-saude', async () => { await aba('Ajustes'); await ver('Banco Teste'); await ver('Autorização vale até'); await ver('8 movimentações, 2 contas, 1 conexões'); await ver('Atualizar agora'); });
+await confere('proprio-atualizar-sem-duplicar', async () => {
+  const antes = pluggy.pedidos.length;
+  await tocar('Atualizar agora');
+  await pagina.waitForFunction((n) => true, antes);
+  await pagina.waitForTimeout(1500);
+  if (pluggy.pedidos.length === antes) throw new Error('não chamou a Pluggy');
+  await ver('8 movimentações, 2 contas, 1 conexões');
+});
+await confere('proprio-sem-rede-avisa', async () => {
+  pluggy.cair = true;
+  await tocar('Atualizar agora');
+  await ver('Não atualizou');
+  await ver('Tentar de novo');
+  await ver('8 movimentações, 2 contas, 1 conexões');
+  pluggy.cair = false;
+  await tocar('Tentar de novo');
+  await sumir(pagina.getByText('Não atualizou'));
+  await ver('Atualizado às');
+});
+await confere('orcamentos', async () => {
+  await aba('Planejar');
+  await tocar('Editar');
+  await campo('Mercado').fill('800,00');
+  await tocar('Salvar orçamentos');
+  await ver('Gasto nas categorias com orçamento');
+  await ver('Mercado');
+});
+await confere('meta-nova', async () => {
+  await tocar('Nova meta');
+  await campo('Nome').fill('Viagem');
+  await campo('Valor da meta').fill('6.000,00');
+  await campo('Já guardado').fill('1.500,00');
+  await campo('Prazo (opcional)').fill('12/2027');
+  await tocar('Salvar');
+  await ver('Viagem');
+  await ver('25%');
+  await ver('por mês');
+});
+await confere('exportar-csv', async () => {
+  await aba('Ajustes');
+  await tocar('Exportar, cópia de segurança e restauração');
+  const csv = (await baixar('csv', () => tocar('Planilha (CSV) das movimentações'))).toString('utf8');
+  if (csv.trimEnd().split('\r\n').length !== 9) throw new Error('CSV devia ter cabeçalho e 8 linhas');
+  if (!csv.includes('2026-12-05;SALARIO EMPRESA LTDA;6500,00;receita;')) throw new Error('linha do salário não está como esperado');
+  await ver('Planilha exportada');
+});
+await confere('copia-cifrada', async () => {
+  await campo('Senha da cópia (mínimo 10 caracteres)').fill('senha-de-teste-1');
+  await campo('Repita a senha').fill('senha-de-teste-1');
+  const bytes = await baixar('copia', () => tocar('Gerar cópia cifrada'));
+  if (bytes.subarray(0, 4).toString('latin1') !== 'FPB1') throw new Error('arquivo sem o cabeçalho da cópia');
+  if (bytes.toString('latin1').includes('SALARIO')) throw new Error('cópia saiu legível');
+  await ver('Cópia gerada');
+  await tocar('Fechar');
+});
+await confere('remover-conexao', async () => {
+  await tocar('Remover esta conexão');
+  await tocar('Sim, remover');
+  await ver('0 movimentações, 0 contas, 0 conexões');
+});
+await confere('restaurar-senha-errada-nao-muda-nada', async () => {
+  await tocar('Exportar, cópia de segurança e restauração');
+  const [seletor] = await Promise.all([pagina.waitForEvent('filechooser', { timeout: 8000 }), tocar('Escolher arquivo')]);
+  await seletor.setFiles(baixados.copia);
+  await ver('Arquivo escolhido');
+  await campo('Senha da cópia').fill('senha-errada-123');
+  await tocar('Restaurar e substituir os dados');
+  await ver('A senha não abre este arquivo');
+});
+await confere('restaurar', async () => {
+  await campo('Senha da cópia').fill('senha-de-teste-1');
+  await tocar('Restaurar e substituir os dados');
+  await ver('Restaurado: 8 movimentações em 2 contas');
+  await tocar('Fechar');
+  await ver('8 movimentações, 2 contas, 1 conexões');
+  await aba('Planejar');
+  await ver('Viagem');
+});
+await confere('privacidade', async () => { await aba('Ajustes'); await tocar('Privacidade'); await ver('Com quem o app fala pela internet'); await tocar('Fechar'); });
+await confere('apagar-tudo', async () => { await tocar('Apagar tudo'); await tocar('Sim, apagar tudo'); await ver('Conhecer com dados de demonstração'); });
+await confere('apagou-mesmo', async () => { await tocar('Começar vazio e conectar depois'); await ver('Nenhum banco conectado ainda'); await aba('Ajustes'); await ver('0 movimentações, 0 contas, 0 conexões'); await ver('Conectar bancos'); });
+await confere('pluggy-so-rotas-documentadas', async () => {
+  const rotas = [...new Set(pluggy.pedidos.map((p) => p.replace(/[0-9a-f-]{36}/, ':id')))].sort();
+  const esperadas = ['GET /accounts', 'GET /items/:id', 'GET /v2/transactions', 'POST /auth'];
+  if (JSON.stringify(rotas) !== JSON.stringify(esperadas)) throw new Error('rotas chamadas: ' + rotas.join(', '));
+});
+
 
 await navegador.close();
 servidor.close();

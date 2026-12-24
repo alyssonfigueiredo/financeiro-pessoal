@@ -30,7 +30,7 @@ export default function Planejamento() {
           const totalVenc = vencimentos.reduce((s, v) => s + v.valor, 0);
           return (
             <>
-              <Secao titulo={'Orçamento de ' + rotuloMes(mes)}>
+              <Secao titulo={'Orçamento de ' + rotuloMes(mes)} acao="Editar" aoTocar={() => router.push('/orcamentos')}>
                 {comOrcamento.length === 0 ? (
                   <Vazio icone="pizza" titulo="Nenhum orçamento definido" texto="Com um limite por categoria, o app mostra quanto já foi e avisa antes de estourar." />
                 ) : (
@@ -77,14 +77,14 @@ export default function Planejamento() {
                 )}
               </Secao>
 
-              <Secao titulo="Metas">
+              <Secao titulo="Metas" acao="Nova meta" aoTocar={() => router.push('/meta')}>
                 {metas.length === 0 ? (
                   <Vazio icone="alvo" titulo="Nenhuma meta ainda" texto="Uma meta tem nome, valor e prazo. O app calcula quanto guardar por mês para chegar lá." />
                 ) : (
                   metas.map((m) => {
                     const aporte = aporteMensal(m, mes);
                     return (
-                      <Cartao key={m.id}>
+                      <Cartao key={m.id} aoTocar={() => router.push({ pathname: '/meta', params: { id: m.id } })} rotulo={'Editar meta ' + m.nome}>
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10 }}>
                           <T v="forte" style={{ flex: 1 }}>
                             {m.nome}
