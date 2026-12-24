@@ -128,7 +128,7 @@ export default function Inicio() {
                   <Etiqueta texto="Precisa da sua decisão" tom="aviso" />
                   <T v="forte">{c.nome}</T>
                   <T v="pequeno">
-                    {c.motivo_revisao ?? 'Esta conta ' + (c.titularidade === 'conjunta' ? 'é conjunta' : 'pode não ser só sua') + '.'} Ela está fora dos totais até você decidir. Saldo informado pelo banco: {oculto ? 'oculto' : dinheiro(c.saldo_centavos ?? 0)}.
+                    {c.motivo_revisao ? c.motivo_revisao + '.' : 'Esta conta ' + (c.titularidade === 'conjunta' ? 'é conjunta' : 'pode não ser só sua') + '.'} Ela está fora dos totais até você decidir. {c.tipo === 'cartao' ? 'Fatura em aberto informada pelo banco:' : 'Saldo informado pelo banco:'} {oculto ? 'oculto' : dinheiro(c.saldo_centavos ?? 0)}.
                   </T>
                   <View style={{ flexDirection: 'row', gap: 10 }}>
                     <View style={{ flex: 1 }}>

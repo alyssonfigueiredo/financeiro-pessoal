@@ -4,7 +4,7 @@ import { garantirCategorias } from '../src/core/db/categorias-padrao';
 import { lerConfig } from '../src/core/db/config';
 import { migrar } from '../src/core/db/migracoes';
 import { ErroPluggy } from '../src/core/pluggy/cliente';
-import { diaBrasil, mapear, proximaTentativa, removerConexao, sincronizar } from '../src/core/sync/sincronizar';
+import { diaBrasil, ehOutroTitular, mapear, proximaTentativa, removerConexao, sincronizar } from '../src/core/sync/sincronizar';
 import { bancoDeTeste } from './banco-de-teste';
 import { PluggyDeTeste, tx } from './pluggy-de-teste';
 
@@ -330,3 +330,40 @@ test('remover a conexão apaga contas e lançamentos dela', async () => {
   expect(await contar(db)).toBe(0);
   expect(await listarContas(db)).toEqual([]);
 });
+
+describe('titular: só é "outro" com evidência', () => {
+  const conta = (extra: object) => ({ id: 'x', type: 'BANK' as const, number: '1', name: 'Conta', balance: 0, itemId: 'i', ...extra });
+  const p = { doc: '11111111111', nome: 'pessoa exemplo silva' };
+  test('documento diferente é outro titular; igual não é, mesmo com nome escrito de outro jeito', () => {
+    expect(ehOutroTitular(conta({ taxNumber: '222.222.222-22', owner: 'Pessoa Exemplo Silva' }), p)).toBe(true);
+    expect(ehOutroTitular(conta({ taxNumber: '111.111.111-11', owner: 'P E SILVA' }), p)).toBe(false);
+  });
+  test('cartão sem documento, só com nome abreviado ou sem nada, não é outro titular', () => {
+    expect(ehOutroTitular(conta({ owner: 'PESSOA E SILVA' }), p)).toBe(false);
+    expect(ehOutroTitular(conta({}), p)).toBe(false);
+    expect(ehOutroTitular(conta({ owner: 'Outra Pessoa' }), p)).toBe(true);
+  });
+  test('conta com CPF e cartão só com nome: o cartão entra nos totais; quem já esperava decisão volta sozinho', async () => {
+    const db = bancoDeTeste();
+    await migrar(db);
+    await garantirCategorias(db);
+    const pl = new PluggyDeTeste();
+    pl.itens.set('i', { id: 'i', status: 'UPDATED', connector: { name: 'Banco' } });
+    pl.contasPorItem.set('i', [
+      { id: 'cc', type: 'BANK', number: '1', name: 'Conta', balance: 10, itemId: 'i', owner: 'Pessoa Exemplo Silva', taxNumber: '111.111.111-11' },
+      { id: 'cd', type: 'CREDIT', number: '6407', name: 'Cartão', balance: 50, itemId: 'i', owner: 'PESSOA E SILVA' },
+    ]);
+    const sync = () => sincronizar(db, pl, ['i'], { esperar: async () => {} });
+    await sync();
+    expect(await db.all('SELECT no_total, confirmada, motivo_revisao FROM contas ORDER BY id')).toEqual([{ no_total: 1, confirmada: 1, motivo_revisao: null }, { no_total: 1, confirmada: 1, motivo_revisao: null }]);
+    // Estado deixado pela versão anterior do app.
+    await db.run("UPDATE contas SET no_total = 0, confirmada = 0, motivo_revisao = 'Titular diferente das suas outras contas' WHERE id = 'c_cd'");
+    await sync();
+    expect(await db.first("SELECT no_total, confirmada, motivo_revisao FROM contas WHERE id = 'c_cd'")).toEqual({ no_total: 1, confirmada: 1, motivo_revisao: null });
+    // Quem a pessoa decidiu manter fora continua fora.
+    await db.run("UPDATE contas SET no_total = 0, confirmada = 1 WHERE id = 'c_cd'");
+    await sync();
+    expect((await db.first<{ no_total: number }>("SELECT no_total FROM contas WHERE id = 'c_cd'"))!.no_total).toBe(0);
+  });
+});
+

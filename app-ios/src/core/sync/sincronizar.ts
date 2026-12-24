@@ -83,17 +83,33 @@ interface ContaLocal {
 }
 
 /** Titular mais frequente (pelo documento; sem documento, pelo nome) entre as contas vindas da Pluggy. */
-function titularPrincipal(contas: ContaPluggy[]): string | null {
+// Titular: compara documento com documento e nome com nome. Banco que manda o
+// CPF numa conta e só o nome (ou nada) em outra não torna a pessoa "outro titular".
+interface Principal {
+  doc: string | null;
+  nome: string | null;
+}
+const docDe = (c: ContaPluggy) => String(c.taxNumber ?? '').replace(/\D/g, '') || null;
+const nomeDe = (c: ContaPluggy) => normalizar(c.owner) || null;
+function maisFrequente(valores: (string | null)[]): string | null {
   const votos = new Map<string, number>();
-  for (const c of contas) {
-    const k = chaveTitular(c);
-    if (k) votos.set(k, (votos.get(k) ?? 0) + 1);
-  }
+  for (const v of valores) if (v) votos.set(v, (votos.get(v) ?? 0) + 1);
   let melhor: string | null = null;
   for (const [k, n] of votos) if (melhor === null || n > votos.get(melhor)!) melhor = k;
   return melhor;
 }
-const chaveTitular = (c: ContaPluggy) => String(c.taxNumber ?? '').replace(/\D/g, '') || normalizar(c.owner) || null;
+function titularPrincipal(contas: ContaPluggy[]): Principal {
+  return { doc: maisFrequente(contas.map(docDe)), nome: maisFrequente(contas.map(nomeDe)) };
+}
+/** Só afirma "outro titular" com evidência: documentos diferentes, ou nomes sem o mesmo primeiro nome. */
+export function ehOutroTitular(c: ContaPluggy, p: Principal): boolean {
+  const doc = docDe(c);
+  if (doc && p.doc) return doc !== p.doc;
+  const nome = nomeDe(c);
+  if (nome && p.nome) return nome.split(' ')[0] !== p.nome.split(' ')[0];
+  return false;
+}
+const MOTIVO_OUTRO_TITULAR = 'Titular diferente das suas outras contas';
 
 async function gravarConexao(db: Db, item: ItemPluggy, agora: string): Promise<string> {
   const instituicao = item.connector?.name?.trim() || 'Banco';
@@ -114,7 +130,7 @@ async function gravarConexao(db: Db, item: ItemPluggy, agora: string): Promise<s
  * adicional entra fora dos totais, esperando a decisão da pessoa. Conta já
  * conhecida nunca tem essa decisão sobrescrita.
  */
-async function gravarContas(db: Db, itemId: string, instituicao: string, contas: ContaPluggy[], principal: string | null, agora: string): Promise<{ id: string; idExterno: string; nome: string; cartao: boolean }[]> {
+async function gravarContas(db: Db, itemId: string, instituicao: string, contas: ContaPluggy[], principal: Principal, agora: string): Promise<{ id: string; idExterno: string; nome: string; cartao: boolean }[]> {
   const saida: { id: string; idExterno: string; nome: string; cartao: boolean }[] = [];
   for (const c of contas) {
     if (c.type !== 'BANK' && c.type !== 'CREDIT') continue;
@@ -147,11 +163,12 @@ async function gravarContas(db: Db, itemId: string, instituicao: string, contas:
       }
     }
     if (local) {
+      // Conta que ficou esperando decisão por "outro titular" sem evidência disso volta aos totais sozinha.
+      if (!ehOutroTitular(c, principal)) await db.run('UPDATE contas SET no_total = 1, confirmada = 1, motivo_revisao = NULL WHERE id = ? AND confirmada = 0 AND motivo_revisao = ?', [local.id, MOTIVO_OUTRO_TITULAR]);
       await db.run('UPDATE contas SET nome = ?, instituicao = ?, numero_mascarado = ?, titularidade = ?, saldo_centavos = ?, saldo_em = ? WHERE id = ?', [nome, instituicao, numero, c.owner ?? null, saldo, agora, local.id]);
     } else {
       const adicional = cartao && c.creditData?.holderType === 'ADDITIONAL';
-      const outroTitular = Boolean(principal && chaveTitular(c) && chaveTitular(c) !== principal);
-      const motivo = adicional ? 'Cartão adicional' : outroTitular ? 'Titular diferente das suas outras contas' : null;
+      const motivo = adicional ? 'Cartão adicional' : ehOutroTitular(c, principal) ? MOTIVO_OUTRO_TITULAR : null;
       const id = 'c_' + c.id;
       const ordem = (await db.first<{ n: number }>('SELECT COALESCE(MAX(ordem), -1) + 1 AS n FROM contas'))!.n;
       await db.run(
