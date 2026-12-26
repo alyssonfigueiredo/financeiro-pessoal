@@ -42,7 +42,7 @@ function passosTour() {
       { view: 'ajustes', seletor: '#atualizacao-status', titulo: 'Atualização do app',
         texto: 'A tela do app se atualiza sozinha ao fechar e reabrir. Quando uma versão mexer no servidor da sua cópia, o aviso aparece aqui com o que fazer.' },
       { view: 'ajustes', seletor: null, titulo: 'Modo Muse',
-        texto: 'Se você usa o Muse, dá para ligar seu assistente ao Financeiro para ler resumos, sugerir categorias e criar regras com sua aprovação. O passo a passo está no README do projeto.' });
+        texto: 'Se você usa o Muse, dá para ligar seu assistente ao Racha Fácil para ler resumos, sugerir categorias e criar regras com sua aprovação. O passo a passo está no README do projeto.' });
   }
   passos.push({ view: 'dividir', seletor: '#comp-card', titulo: 'Compartilhado',
     texto: 'Na aba Dividir, ou tocando num gasto do Extrato. Pareie uma vez por código; o app da outra pessoa recebe o aviso sozinho e os dois veem quem deve para quem.' });

@@ -1,4 +1,4 @@
-# Financeiro Pessoal, sua cópia
+# Racha Fácil, sua cópia
 
 **[Baixar o arquivo do app (ZIP)](https://github.com/alyssonfigueiredo/financeiro-pessoal/releases/latest/download/financeiro-pessoal.zip)**
 
@@ -429,6 +429,9 @@ sozinha, e tocar duas vezes em Dividir não lança o gasto em dobro.
 - **Parcelas do cartão**: em Você, Automações e alertas, a opção "Contar
   cada parcela do cartão no mês da fatura" faz toda parcela entrar como
   despesa do mês em que aparece. Vem desligada, como era antes.
+- **Nome novo** (v2.0.38): o app passa a se chamar Racha Fácil na tela, no título e
+  nas mensagens. Repositório, projeto no Cloudflare, endereço e dados não mudam.
+  No iPhone, o nome embaixo do ícone só muda adicionando à Tela de Início de novo.
 - **Vincular a divisão a uma compra** (v2.0.37): em Dividir, o valor digitado à mão
   pode ser ligado a uma movimentação do cartão ou da conta (busca por nome, conta
   ou valor). A compra fica marcada como dividida e só a sua parte conta no mês.

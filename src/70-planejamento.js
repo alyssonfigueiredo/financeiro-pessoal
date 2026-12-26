@@ -315,7 +315,7 @@ function gerarCSV(ym) {
 function relatorioImprimivel(ym) {
   const rel = relatorioMensal(ym);
   const r = resumoMes(rel.mes);
-  return '<h1>Financeiro · ' + esc(rotuloMes(rel.mes)) + '</h1>' +
+  return '<h1>Racha Fácil · ' + esc(rotuloMes(rel.mes)) + '</h1>' +
     '<p>Receitas ' + fmt(rel.receitas) + ' · Despesas ' + fmt(rel.despesas) +
     ' · Saldo ' + fmt(rel.saldo) + ' · ' + r.qtd + ' movimentações</p>' +
     '<h2>Maiores mudanças por categoria</h2>' + rel.mudancas.map(c =>
@@ -651,7 +651,7 @@ function ligarPlanejamento() {
     const janela = window.open('', '_blank');
     if (!janela) { avisar('O navegador bloqueou a janela do relatório. Permita pop-up para esta página e tente de novo.'); return; }
     janela.document.write('<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">' +
-      '<title>Relatório Financeiro</title><style>body{font-family:sans-serif;margin:24px;color:#111}' +
+      '<title>Relatório do Racha Fácil</title><style>body{font-family:sans-serif;margin:24px;color:#111}' +
       'table{border-collapse:collapse}td,th{padding:4px 8px}</style></head><body>' +
       relatorioImprimivel(mesAtual) + '</body></html>');
     janela.document.close();

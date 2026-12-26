@@ -111,9 +111,9 @@ async function responderPixCompartilhado(movId, sim) {
 }
 function textoAcertoCompartilhado(p) {
   return p.saldo > 0
-    ? 'Oi, ' + p.nome + '! Fechando nossas contas divididas no Financeiro, ficou ' +
+    ? 'Oi, ' + p.nome + '! Fechando nossas contas divididas no Racha Fácil, ficou ' +
       fmt(p.saldo) + ' para você me mandar no Pix quando puder. Obrigado!'
-    : 'Oi, ' + p.nome + '! Fechando nossas contas divididas no Financeiro, eu te devo ' +
+    : 'Oi, ' + p.nome + '! Fechando nossas contas divididas no Racha Fácil, eu te devo ' +
       fmt(-p.saldo) + '. Te mando no Pix.';
 }
 function limparCodigoPareamento(bruto) {
@@ -332,8 +332,8 @@ async function ligarCompartilhado() {
     }));
   // Passo pronto para liberar o webhook no Access, para copiar e mandar.
   const textoPassoAccess = (host, paraOutro) =>
-    (paraOutro ? 'Para os avisos do Financeiro compartilhado chegarem no seu app, ' :
-      'Para os avisos do Financeiro compartilhado chegarem neste app, ') +
+    (paraOutro ? 'Para os avisos de divisão do Racha Fácil chegarem no seu app, ' :
+      'Para os avisos de divisão do Racha Fácil chegarem neste app, ') +
     'abra o Cloudflare em Zero Trust, Access, Applications, Add an application, Self-hosted. ' +
     'Nome: Financeiro Pessoal Compartilhado. Domínio: ' + (host || 'o endereço do seu app') +
     ', caminho: api/muse/compartilhado/webhook. Política: Bypass, incluindo Everyone. ' +

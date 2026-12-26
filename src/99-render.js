@@ -250,7 +250,7 @@ function cabecalho(vazio) {
       'dividir-novo': ['Dividir um gasto', rb('div-cupom-topo', 'cupom', 'Ler cupom ou nota fiscal')],
       convidar: ['Pessoas e grupos', vago],
       ajustes: ['Você', dados ? rb('ver-tour-topo', 'ajuda', 'Ver o tour de novo') : vago]
-    }[view] || ['Financeiro', vago];
+    }[view] || ['Racha Fácil', vago];
     cab.innerHTML = voltar + texto(titulo, '') + acao;
   }
 }

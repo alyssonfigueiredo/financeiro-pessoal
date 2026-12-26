@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Financeiro Pessoal</title>
+<title>Racha Fácil</title>
 <meta name="description" content="Painel financeiro pessoal: movimentações, categorias e cartões.">
 <meta name="theme-color" content="#090b0f">
 <link rel="manifest" href="manifest.webmanifest">
@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Financeiro">
+<meta name="apple-mobile-web-app-title" content="Racha Fácil">
 <style>
 /* Grafite, lima e menta: uma linguagem só, em versão escura (padrão) e clara.
    As variáveis antigas (--card, --teal...) apontam para as novas, para o que
@@ -556,7 +556,7 @@ dialog:focus,dialog:focus-visible{outline:0}
 </head>
 <body>
 <header id="cabecalho">
-  <div class="cab-texto"><h1 id="titulo">Financeiro</h1>
+  <div class="cab-texto"><h1 id="titulo">Racha Fácil</h1>
   <div class="sub" id="cabecalho-sub">seu painel pessoal</div></div>
 </header>
 <main id="app"></main>
@@ -3824,7 +3824,7 @@ async function conectarMeuPluggy() {
 }
 
 
-const VERSAO_APP = '2.0.37';
+const VERSAO_APP = '2.0.38';
 let atualizandoApp = false;
 async function verificarAtualizacao() {
   const status = $('#atualizacao-status');
@@ -5198,7 +5198,7 @@ function gerarCSV(ym) {
 function relatorioImprimivel(ym) {
   const rel = relatorioMensal(ym);
   const r = resumoMes(rel.mes);
-  return '<h1>Financeiro · ' + esc(rotuloMes(rel.mes)) + '</h1>' +
+  return '<h1>Racha Fácil · ' + esc(rotuloMes(rel.mes)) + '</h1>' +
     '<p>Receitas ' + fmt(rel.receitas) + ' · Despesas ' + fmt(rel.despesas) +
     ' · Saldo ' + fmt(rel.saldo) + ' · ' + r.qtd + ' movimentações</p>' +
     '<h2>Maiores mudanças por categoria</h2>' + rel.mudancas.map(c =>
@@ -5534,7 +5534,7 @@ function ligarPlanejamento() {
     const janela = window.open('', '_blank');
     if (!janela) { avisar('O navegador bloqueou a janela do relatório. Permita pop-up para esta página e tente de novo.'); return; }
     janela.document.write('<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">' +
-      '<title>Relatório Financeiro</title><style>body{font-family:sans-serif;margin:24px;color:#111}' +
+      '<title>Relatório do Racha Fácil</title><style>body{font-family:sans-serif;margin:24px;color:#111}' +
       'table{border-collapse:collapse}td,th{padding:4px 8px}</style></head><body>' +
       relatorioImprimivel(mesAtual) + '</body></html>');
     janela.document.close();
@@ -5710,9 +5710,9 @@ async function responderPixCompartilhado(movId, sim) {
 }
 function textoAcertoCompartilhado(p) {
   return p.saldo > 0
-    ? 'Oi, ' + p.nome + '! Fechando nossas contas divididas no Financeiro, ficou ' +
+    ? 'Oi, ' + p.nome + '! Fechando nossas contas divididas no Racha Fácil, ficou ' +
       fmt(p.saldo) + ' para você me mandar no Pix quando puder. Obrigado!'
-    : 'Oi, ' + p.nome + '! Fechando nossas contas divididas no Financeiro, eu te devo ' +
+    : 'Oi, ' + p.nome + '! Fechando nossas contas divididas no Racha Fácil, eu te devo ' +
       fmt(-p.saldo) + '. Te mando no Pix.';
 }
 function limparCodigoPareamento(bruto) {
@@ -5931,8 +5931,8 @@ async function ligarCompartilhado() {
     }));
   // Passo pronto para liberar o webhook no Access, para copiar e mandar.
   const textoPassoAccess = (host, paraOutro) =>
-    (paraOutro ? 'Para os avisos do Financeiro compartilhado chegarem no seu app, ' :
-      'Para os avisos do Financeiro compartilhado chegarem neste app, ') +
+    (paraOutro ? 'Para os avisos de divisão do Racha Fácil chegarem no seu app, ' :
+      'Para os avisos de divisão do Racha Fácil chegarem neste app, ') +
     'abra o Cloudflare em Zero Trust, Access, Applications, Add an application, Self-hosted. ' +
     'Nome: Financeiro Pessoal Compartilhado. Domínio: ' + (host || 'o endereço do seu app') +
     ', caminho: api/muse/compartilhado/webhook. Política: Bypass, incluindo Everyone. ' +
@@ -6250,7 +6250,7 @@ function passosTour() {
       { view: 'ajustes', seletor: '#atualizacao-status', titulo: 'Atualização do app',
         texto: 'A tela do app se atualiza sozinha ao fechar e reabrir. Quando uma versão mexer no servidor da sua cópia, o aviso aparece aqui com o que fazer.' },
       { view: 'ajustes', seletor: null, titulo: 'Modo Muse',
-        texto: 'Se você usa o Muse, dá para ligar seu assistente ao Financeiro para ler resumos, sugerir categorias e criar regras com sua aprovação. O passo a passo está no README do projeto.' });
+        texto: 'Se você usa o Muse, dá para ligar seu assistente ao Racha Fácil para ler resumos, sugerir categorias e criar regras com sua aprovação. O passo a passo está no README do projeto.' });
   }
   passos.push({ view: 'dividir', seletor: '#comp-card', titulo: 'Compartilhado',
     texto: 'Na aba Dividir, ou tocando num gasto do Extrato. Pareie uma vez por código; o app da outra pessoa recebe o aviso sozinho e os dois veem quem deve para quem.' });
@@ -6627,7 +6627,7 @@ function cabecalho(vazio) {
       'dividir-novo': ['Dividir um gasto', rb('div-cupom-topo', 'cupom', 'Ler cupom ou nota fiscal')],
       convidar: ['Pessoas e grupos', vago],
       ajustes: ['Você', dados ? rb('ver-tour-topo', 'ajuda', 'Ver o tour de novo') : vago]
-    }[view] || ['Financeiro', vago];
+    }[view] || ['Racha Fácil', vago];
     cab.innerHTML = voltar + texto(titulo, '') + acao;
   }
 }
