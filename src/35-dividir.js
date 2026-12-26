@@ -186,6 +186,8 @@ function nomesDaEscolha(esc_) {
 
 /* ---------- tela Dividir ---------- */
 let gastoEscolhido = '';
+// Movimentação do cartão ou da conta ligada a um valor digitado à mão (dividir só uma parte da compra).
+let vinculoId = '';
 let escolhaTela = escolhaNova();
 // O que a pessoa já digitou sobrevive a um redesenho da página (resposta a um
 // pedido de ajuste, estado novo vindo do servidor ou da nuvem).
@@ -206,10 +208,10 @@ function abrirDividirNovo(op) {
     mostrarToast('Pareie com alguém para começar a dividir.'); setTimeout(esconderToast, 5000);
     return;
   }
-  if (op?.pessoa) { escolhaTela = escolhaNova(); escolhaTela.pessoas.add(op.pessoa); gastoEscolhido = ''; }
+  if (op?.pessoa) { escolhaTela = escolhaNova(); escolhaTela.pessoas.add(op.pessoa); gastoEscolhido = ''; vinculoId = ''; }
   // Sem nada começado, a página abre limpa: a pessoa marcada numa visita anterior (vinda de um
   // perfil, por exemplo) não fica valendo para o próximo gasto.
-  else if (!rascunhoDividir.valor && !rascunhoDividir.desc && !gastoEscolhido) escolhaTela = escolhaNova();
+  else if (!rascunhoDividir.valor && !rascunhoDividir.desc && !gastoEscolhido && !vinculoId) escolhaTela = escolhaNova();
   cupomAoAbrir = Boolean(op?.cupom);
   abrirPagina('dividir-novo');
 }
@@ -305,6 +307,7 @@ function telaDividirNovo() {
     '<div class="rotulo">Ou escolha do extrato</div><div class="chips rolar">' +
     recentes.map(m => '<button type="button" class="chip gasto' + (gastoEscolhido === String(m.id) ? ' on' : '') +
       '" data-id="' + esc(m.id) + '" aria-pressed="' + (gastoEscolhido === String(m.id)) + '">' + esc(descBonita(m.desc || 'Sem descrição').slice(0, 22)) + '</button>').join('') + '</div>' +
+    '<div id="div-vinculo"></div>' +
     '<button type="button" class="btn sec" id="div-cupom">' + ic('ler') + 'Ler cupom ou nota</button></div>' +
     '<div class="card"><h2>Com quem?</h2><div id="div-escolha"></div></div>' +
     '<button class="btn" id="div-enviar">Dividir</button>';
@@ -356,11 +359,54 @@ function escolherPessoa(titulo, lista, aoEscolher) {
   dlg.querySelectorAll('[data-par]').forEach(b => { b.onclick = () => aoEscolher(lista.find(p => p.id === b.dataset.par), b); });
 }
 
+// Escolhe a movimentação (cartão ou conta) a que o valor digitado pertence. Busca por nome, conta ou valor.
+function escolherMovimentacao(aoEscolher) {
+  const desde = new Date(Date.now() - 120 * 86400000).toISOString().slice(0, 10);
+  const todas = movs().filter(m => m.kind === 'expense' && (+m.amount || 0) < 0 && String(m.date) >= desde)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const dlg = abrirDlg('<h3>Vincular a uma movimentação</h3><p class="small">A compra fica marcada como dividida e só a sua parte conta no mês.</p>' +
+    '<input id="vinc-busca" placeholder="Buscar por nome, conta ou valor" aria-label="Buscar movimentação">' +
+    '<div class="lista" id="vinc-lista"></div><button class="btn sec" data-fechar>Fechar</button>');
+  const lista = dlg.querySelector('#vinc-lista'), busca = dlg.querySelector('#vinc-busca');
+  const desenhar = () => {
+    const t = normDesc(busca.value || ''), num = busca.value.trim();
+    const achadas = todas.filter(m => !t || normDesc((m.desc || '') + ' ' + nomeConta(m.account)).includes(t) ||
+      (/\d/.test(num) && Math.abs(+m.amount).toFixed(2).replace('.', ',').includes(num))).slice(0, 40);
+    lista.innerHTML = achadas.length ? achadas.map(m => '<button type="button" class="item" data-mov="' + esc(m.id) + '">' +
+      '<span class="item-meio"><strong>' + esc(descBonita(m.desc || 'Sem descrição')) + '</strong><span class="small">' + esc(dataBR(m.date).slice(0, 5)) + ' · ' +
+      esc(nomeConta(m.account)) + (m._dividido ? ' · já dividido' : '') + '</span></span><span class="dinheiro">' + fmt(Math.abs(+m.amount)) + '</span></button>').join('')
+      : '<p class="small">Nenhuma despesa encontrada nos últimos 4 meses.</p>';
+    lista.querySelectorAll('[data-mov]').forEach(b => { b.onclick = () => { fecharDlg(); aoEscolher(todas.find(m => String(m.id) === b.dataset.mov)); }; });
+  };
+  busca.addEventListener('input', desenhar);
+  dlg.querySelector('[data-fechar]').onclick = fecharDlg;
+  desenhar();
+}
 function ligarDividirNovo() {
   const desc = $('#div-desc'), valor = $('#div-valor'), botao = $('#div-enviar');
   if (!botao) return;
   const gasto = () => movs().find(m => String(m.id) === gastoEscolhido);
+  const vinculado = () => gasto() ? null : movs().find(m => String(m.id) === vinculoId) || null;
   const rotular = () => { const t = lerValor(valor.value); botao.textContent = t ? 'Dividir ' + fmt(t) : 'Dividir'; };
+  // Valor digitado à mão pode ser ligado a uma compra do cartão ou da conta.
+  const desenharVinculo = () => {
+    const cx = $('#div-vinculo'), v = vinculado();
+    if (!cx) return;
+    cx.innerHTML = gasto() ? '' : v
+      ? '<div class="linha vinculo"><span class="rot">Vinculado a <b>' + esc(descBonita(v.desc || 'Sem descrição')) + '</b> · ' + esc(dataBR(v.date).slice(0, 5)) +
+        ' · ' + esc(nomeConta(v.account)) + ' · <span class="dinheiro">' + fmt(Math.abs(+v.amount)) + '</span></span>' +
+        '<button type="button" class="chip" id="div-desvincular">Tirar</button></div>'
+      : '<button type="button" class="btn sec" id="div-vincular">' + ic('link') + 'Vincular a uma movimentação</button>';
+    $('#div-desvincular')?.addEventListener('click', () => { vinculoId = ''; desenharVinculo(); });
+    $('#div-vincular')?.addEventListener('click', () => escolherMovimentacao(m => {
+      if (!m) return;
+      vinculoId = String(m.id);
+      // Sem valor ou descrição digitados, começa pelos da movimentação; o valor continua editável.
+      if (!lerValor(valor.value)) { valor.value = Math.abs(+m.amount).toFixed(2).replace('.', ','); rascunhoDividir.valor = valor.value; }
+      if (!desc.value.trim()) { desc.value = descBonita(m.desc || ''); rascunhoDividir.desc = desc.value; }
+      ajustarValorzao(valor); rotular(); redesenhar(); desenharVinculo();
+    }));
+  };
   // Leitor de cupom: com uma pessoa escolhida (ou só uma pareada), reparte por
   // item; com grupo ou várias pessoas, entrega só o total e a descrição.
   const abrirCupom = () => {
@@ -397,7 +443,7 @@ function ligarDividirNovo() {
       b.classList.toggle('on', b.dataset.id === gastoEscolhido);
       b.setAttribute('aria-pressed', b.dataset.id === gastoEscolhido);
     });
-    ajustarValorzao(valor); rotular(); redesenhar();
+    ajustarValorzao(valor); rotular(); redesenhar(); desenharVinculo();
   };
   preencher();
   // Tocar de novo no gasto escolhido volta para o valor digitado.
@@ -407,15 +453,17 @@ function ligarDividirNovo() {
   desc.addEventListener('input', () => { if (!gasto()) rascunhoDividir.desc = desc.value; });
   valor.addEventListener('input', () => { if (!gasto()) rascunhoDividir.valor = valor.value; ajustarValorzao(valor); rotular(); redesenhar(); });
   botao.addEventListener('click', async () => {
-    const m = gasto();
+    const v = vinculado(), m = gasto() || v;
+    if (v && lerValor(valor.value) > Math.abs(+v.amount) + 0.005)
+      return avisar('O valor digitado (' + fmt(lerValor(valor.value)) + ') é maior que a movimentação vinculada (' + fmt(Math.abs(+v.amount)) + '). Corrija o valor ou tire o vínculo.');
     if (m?._dividido && !await confirmar('Este gasto já foi dividido com ' + m._dividido + '. Dividir de novo?')) return;
     botao.disabled = true;
     try {
       const nomes = nomesDaEscolha(escolhaTela), marca = parteDividida(m, escolhaTela, lerValor(valor.value));
-      const aviso = await enviarDivisao({ desc: m ? m.desc : desc.value.trim(), data: m?.date || hojeISO(),
+      const aviso = await enviarDivisao({ desc: m && !v ? m.desc : desc.value.trim() || (v ? descBonita(v.desc || '') : ''), data: m?.date || hojeISO(),
         total: lerValor(valor.value) }, escolhaTela);
       if (m) { marcarDividida(m, nomes, marca); await salvar(); }
-      gastoEscolhido = ''; escolhaTela = escolhaNova(); rascunhoDividir = { desc: '', valor: '' };
+      gastoEscolhido = ''; vinculoId = ''; escolhaTela = escolhaNova(); rascunhoDividir = { desc: '', valor: '' };
       irPara('dividir');
       mostrarToast(aviso); setTimeout(esconderToast, 6000);
     } catch (e) { botao.disabled = false; avisar(e.message); }

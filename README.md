@@ -429,6 +429,9 @@ sozinha, e tocar duas vezes em Dividir não lança o gasto em dobro.
 - **Parcelas do cartão**: em Você, Automações e alertas, a opção "Contar
   cada parcela do cartão no mês da fatura" faz toda parcela entrar como
   despesa do mês em que aparece. Vem desligada, como era antes.
+- **Vincular a divisão a uma compra** (v2.0.37): em Dividir, o valor digitado à mão
+  pode ser ligado a uma movimentação do cartão ou da conta (busca por nome, conta
+  ou valor). A compra fica marcada como dividida e só a sua parte conta no mês.
 - **Cupom com desconto por item** (v2.0.36): o item sai com o preço final mesmo
   quando a câmera perde o valor dele, joga os valores para a linha de baixo ou
   erra uma letra de "Desconto"; o item de cima não é mais alterado por engano.
